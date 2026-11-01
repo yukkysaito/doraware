@@ -14,6 +14,17 @@ scenario_manager → planner → trajectory_generator → controller (MPC) → s
 evaluator (metrics, pass/fail) · recorder (MCAP)   — observers, off the control path
 ```
 
+## Results (final run, see [docs/final_report.md](docs/final_report.md))
+
+| Evaluation | Result |
+|---|---|
+| 107 fixed planner scenarios, closed loop | 107 / 107 pass |
+| 100 random scenarios (seed 42), closed loop | 100 / 100 pass |
+| system tests (rates, time step, horizon, delays, faults, determinism, GUI = headless) | 15 / 15 pass |
+| goal error (186 goal-reaching runs) | median 7 mm / 0.19°, max 8.2 cm¹ / 1.76°; 0 collisions |
+
+¹ L-pos0.20 sets a 0.20 m planner tolerance; tracking error vs. the planned end ≤ 5 cm in every run.
+
 ## Requirements
 
 * Linux x86_64, Python 3.12 via [uv](https://docs.astral.sh/uv/), git
@@ -29,6 +40,10 @@ evaluator (metrics, pass/fail) · recorder (MCAP)   — observers, off the contr
 ./scripts/test_all.sh                    # unit/integration + all 107 fixed + 100 random scenarios
 ./scripts/test_regression.sh             # regression set vs. results/regression_baseline.json
 ```
+
+Useful options: `--set timing.controller_hz=20`, `--set actuator.steering_dead_time=0.1`,
+`--set "simulator.screenshot_times=[5.0, 20.0]"` (GUI screenshots), `--no-record`, `--workers N`,
+`--suite fixed|random|all --random 100 --seed 7`. In the GUI: keys 1/2/3 switch top / chase / free camera.
 
 Run outputs go to `results/runs/<timestamp>/<scenario>/` (`result.json`, `recording.mcap`,
 `dora.log`, `godot.log`, the exact `config.yaml` and `dataflow.yml`).
