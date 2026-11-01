@@ -15,8 +15,12 @@ _Started 2026-11-01 23:58 JST. All timestamps from the host clock / git history.
   (D4/D5/N-094 too slow on this host).
 - Closed-loop regression baseline + scripts/test_regression.sh PASSED.
 
+## Final confirmation (final commit, see results/final.commit)
+- Closed loop 207/207 (107 fixed + 100 random seed 42), metrics identical to full_v5.
+- pytest (all tests incl. e2e) 188/188, no skips (results/final_pytest.log).
+
 ## In progress
-- Final confirmation run at the final commit (results/runs/final, results/runs/final_pytest.log).
+- none (completion criteria verified; see docs/final_report.md)
 
 ## Open issues (documented in docs/final_report.md §6)
 - Physical jerk spikes at standstill transitions (brake model without stop smoothing).
@@ -24,7 +28,7 @@ _Started 2026-11-01 23:58 JST. All timestamps from the host clock / git history.
 - Python planner too slow for D4/D5/F-circles-E3 (wall-clock timeout instead of budget exhaustion).
 
 ## Last successful test
-- random seed 142: 100/100 (2026-11-02).
+- Final run at the final commit: 207/207 closed loop, 188/188 pytest (2026-11-02).
 
 ## Next priority
-- Record the final run in docs/final_report.md and results/summary.json.
+- Optional improvements listed in next_steps.md.
