@@ -143,3 +143,11 @@ def test_replay_state_playback_and_command_resimulation():
         assert s[k] == pytest.approx(m[k], abs=1e-9), k
     c = replay_commands(run_dir)
     assert c["compared_states"] > 100 and c["identical"], c
+
+
+def test_planner_crash_restart_recovers():
+    """Dora restarts the crashed planner; the scenario manager re-sends the request; the run succeeds."""
+    r, m = _run("fault_planner_crash", overrides=["fault_injection.planner_crash_once=true"], record=False)
+    _assert_goal(r, m)
+    log = (Path(r["run_dir"]) / "dora.log").read_text()
+    assert "restarting node after failure" in log and "re-sending the outstanding planning request" in log

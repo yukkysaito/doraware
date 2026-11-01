@@ -10,11 +10,15 @@ nodes:
       # Dora 1.1 stops a dataflow after ~120 s without traffic; long plans
       # (first-use heuristic tables) need this heartbeat.
       heartbeat: {source: dora/timer/secs/5, queue_size: 1}
+      planner_diagnostics: {source: planner/diagnostics, queue_size: 100}
+      planning_result: {source: planner/planning_result, queue_size: 10}
     outputs: [scene, planning_request, scenario_info]
 
   - id: planner
     path: ${PYTHON}
     args: -m doraware.nodes.planner
+    restart_policy: on-failure     # stateless per request; the scenario manager re-sends after a restart
+    max_restarts: 2
     inputs:
       planning_request: {source: scenario_manager/planning_request, queue_size: 10}
     outputs: [planning_result, diagnostics]

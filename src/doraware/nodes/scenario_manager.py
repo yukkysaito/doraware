@@ -9,12 +9,13 @@ import json
 import os
 
 from ..evaluation.scenarios import build_bundle
-from ..interfaces.messages import ScenarioDone, ScenarioInfo
+from ..interfaces.messages import Diagnostics, PlanningResult, ScenarioDone, ScenarioInfo
 from .runtime import NodeRuntime
 
 
 def main() -> None:
-    rt = NodeRuntime("scenario_manager", {"scenario_done": ScenarioDone})
+    rt = NodeRuntime("scenario_manager", {"scenario_done": ScenarioDone, "planner_diagnostics": Diagnostics,
+                                          "planning_result": PlanningResult})
     sid = os.environ.get("DORAWARE_SCENARIO", "B2")
     seed = int(os.environ.get("DORAWARE_SEED", "42"))
     dyn = rt.cfg["vehicle"]
@@ -31,8 +32,18 @@ def main() -> None:
     rt.log.info("scenario %s (%s, %s) published", b.scenario_id, b.name, b.expected.scenario_class)
     # Stay alive until the run is over: Dora's shared-memory payloads must
     # outlive the sender until every receiver has mapped them.
+    answered = False
     for ev in rt.events():
-        if ev["type"] == "INPUT" and ev["id"] == "scenario_done":
+        if ev["type"] != "INPUT" or ev["id"] == "heartbeat":
+            continue
+        if ev["id"] == "planning_result":
+            answered = True
+        elif ev["id"] == "planner_diagnostics":
+            d = rt.decode(ev)
+            if json.loads(d.values or "{}").get("restarted") and not answered:
+                rt.log.warning("planner restarted: re-sending the outstanding planning request")
+                rt.send("planning_request", b.request)
+        elif ev["id"] == "scenario_done":
             done = rt.decode(ev)
             rt.log.info("scenario %s finished: %s", done.scenario_id, done.outcome)
             break

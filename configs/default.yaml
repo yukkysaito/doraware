@@ -148,3 +148,4 @@ fault_injection:                # all disabled by default (tests enable them)
   solver_failure_after: null     # [s, sim] force MPC solver failures from this time
   planner_silence_after: null    # [s, sim] trajectory generator stops publishing from this time
   controller_silence_after: null # [s, sim] controller stops publishing commands
+  planner_crash_once: false      # the planner process crashes on its first request (Dora restarts it)

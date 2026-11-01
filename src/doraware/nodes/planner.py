@@ -5,6 +5,7 @@ State Lattice adapter); the node itself is planner-agnostic.
 """
 from __future__ import annotations
 
+import os
 import time
 
 from ..interfaces.messages import DiagnosticLevel, PlanningRequest, PlanningResult, PlanningStatus
@@ -20,10 +21,19 @@ def make_planner(cfg: dict):
 def main() -> None:
     rt = NodeRuntime("planner", {"planning_request": PlanningRequest})
     planner = make_planner(rt.cfg)
+    crash_once = bool(rt.cfg["fault_injection"].get("planner_crash_once"))
+    if rt.node.is_restart():
+        # Dora restarted this node after a failure; inputs are not redelivered, so announce
+        # the restart and let the requester re-send its outstanding request.
+        rt.diagnose(0, DiagnosticLevel.WARN, "planner restarted", restart_count=rt.node.restart_count(),
+                    restarted=True)
     for ev in rt.events():
         if ev["type"] != "INPUT":
             continue
         req: PlanningRequest = rt.decode(ev)
+        if crash_once and not rt.node.is_restart():
+            rt.log.error("fault injection: planner crash")
+            os._exit(3)
         pcfg = rt.cfg.get("planner", {})
         t0 = time.perf_counter()
         try:
