@@ -14,6 +14,7 @@ timing:
   command_validity: 0.1        # [s] a control command expires this long after its stamp
   lockstep: true               # deterministic step-based coordination (see docs/architecture.md)
   lockstep_wall_timeout: 10.0  # [s, wall] max wait for an expected message before declaring a timeout
+  planning_wall_timeout: 600.0 # [s, wall] max wait for the first plan (planning time is not sim time)
   realtime_factor: 0.0         # 0 = as fast as possible; 1.0 = pace the simulation at wall-clock speed
 
 vehicle:                       # dynamic / actuation parameters (geometry comes from the scenario)

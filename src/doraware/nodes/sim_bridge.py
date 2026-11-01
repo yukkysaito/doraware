@@ -109,7 +109,9 @@ class Bridge:
         t = self.coord.time_ns(self.step)
         if self.coord.needs_command(self.step):
             if self.lockstep:
-                ok = self.pump(lambda: t in self.commands, self.wall_timeout)
+                # the first command waits for planning (wall time, not sim time)
+                limit = float(self.timing["planning_wall_timeout"]) if self.cmd is None else self.wall_timeout
+                ok = self.pump(lambda: t in self.commands, limit)
                 if not ok:
                     self.rt.diagnose(t, DiagnosticLevel.ERROR, "control command timeout (lockstep)", step=self.step)
             else:
