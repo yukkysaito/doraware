@@ -73,6 +73,10 @@ trajectory_generator:
   start_stop_duration: 0.5     # [s] standstill before the first motion (gear engagement; plus steering time)
   path_resample_ds: 0.05       # [m]
   revalidation_margin: 0.0     # [m] footprint inflation for the collision revalidation
+  goal_stop_snapping:          # move the final stop onto the goal when the plan ends short/past it on the same line
+    enabled: true
+    max_shift: 0.15            # [m]
+    margin: 0.1                # [m] exact clearance required for an extension (planner safety margin)
 
 controller:
   type: mpc

@@ -20,6 +20,7 @@ from ..interfaces.messages import OccupancyGrid, PlanningResult, PlanningStatus,
 from .limits import ProfileLimits
 from .path_processing import InvalidPathError
 from .profile import TimedProfile, build_profile
+from .stop_point import snap_stop_to_goal
 from .revalidation import RevalidationResult, revalidate
 from .window import empty_trajectory, make_trajectory
 
@@ -81,6 +82,8 @@ class TrajectoryGenerator:
         self.revalidation: Optional[RevalidationResult] = None
         self.generation_time = 0.0
         self._seq = 0
+        self.snap_cfg = dict(generator_config.get("goal_stop_snapping") or {})
+        self.stop_point = None
 
     # ------------------------------------------------------------ input
     def on_planning_result(self, result: PlanningResult, grid: Optional[OccupancyGrid], plan_start_ns: int = 0,
@@ -94,8 +97,15 @@ class TrajectoryGenerator:
         if result.status != PlanningStatus.SUCCESS:
             return self._set(TrajectoryStatus.PLANNING_FAILED,
                              f"planning failed ({result.status.name}): {result.message}", t0)
+        path = result.path
+        self.stop_point = None
+        if self.snap_cfg.get("enabled", True):
+            self.stop_point = snap_stop_to_goal(path, result.goal, grid, self.vehicle,
+                                                max_shift=float(self.snap_cfg.get("max_shift", 0.15)),
+                                                margin=float(self.snap_cfg.get("margin", 0.1)))
+            path = self.stop_point.path
         try:
-            profile = build_profile(result.path, self.vehicle.wheel_base, self.vehicle.max_steer_angle,
+            profile = build_profile(path, self.vehicle.wheel_base, self.vehicle.max_steer_angle,
                                     self.limits, initial_steering)
         except (InvalidPathError, ValueError, RuntimeError) as exc:
             return self._set(TrajectoryStatus.INVALID_PATH, f"cannot time-parameterise the path: {exc}", t0)
@@ -133,6 +143,9 @@ class TrajectoryGenerator:
                              "message": self.message, "generation_time": self.generation_time}
         if self.profile is not None:
             d.update(self.profile.summary())
+        if self.stop_point is not None:
+            d.update(stop_point_snapped=self.stop_point.applied, stop_point_shift=self.stop_point.shift,
+                     stop_point_note=self.stop_point.reason)
         if self.revalidation is not None:
             d.update(revalidation_ok=self.revalidation.ok, revalidation_margin=self.revalidation.check_margin,
                      revalidated_poses=self.revalidation.n_checked)
