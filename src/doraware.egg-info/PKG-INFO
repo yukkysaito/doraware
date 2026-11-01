@@ -1,0 +1,18 @@
+Metadata-Version: 2.4
+Name: doraware
+Version: 0.1.0
+Summary: Dora-based autonomous driving framework with Godot closed-loop simulation and a custom MPC
+License: Apache-2.0
+Requires-Python: >=3.11
+Requires-Dist: dora-rs==1.1.0
+Requires-Dist: dora-rs-cli==1.1.0
+Requires-Dist: numpy==2.5.4
+Requires-Dist: scipy==1.18.1
+Requires-Dist: osqp==1.1.3
+Requires-Dist: pyarrow==26.0.0
+Requires-Dist: pyyaml>=6.0
+Requires-Dist: mcap==1.6.0
+Requires-Dist: shapely==2.2.0
+Requires-Dist: numba==0.68.1
+Requires-Dist: matplotlib==3.11.2
+Requires-Dist: pytest==9.2.0

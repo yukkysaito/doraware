@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+tools/
+results/runs/
+results/tmp/
+*.mcap
+.godot/
+simulator/godot/.godot/
+third_party/state_lattice_based_valet_parking/.cache/
+third_party/state_lattice_based_valet_parking/results/
+out/

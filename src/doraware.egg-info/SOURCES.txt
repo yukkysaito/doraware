@@ -1,0 +1,6 @@
+pyproject.toml
+src/doraware.egg-info/PKG-INFO
+src/doraware.egg-info/SOURCES.txt
+src/doraware.egg-info/dependency_links.txt
+src/doraware.egg-info/requires.txt
+src/doraware.egg-info/top_level.txt

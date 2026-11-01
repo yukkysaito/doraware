@@ -1,0 +1,116 @@
+# Default configuration of the closed-loop system.
+# Every node reads this file (path in $DORAWARE_CONFIG); a run may overlay
+# overrides (scripts/run_sim.sh --set key.path=value).
+
+timing:
+  physics_hz: 100.0            # Godot fixed physics step
+  controller_hz: 50.0          # MPC command rate (sim time)
+  planner_hz: 10.0             # trajectory publication rate (sim time)
+  state_hz: 50.0               # vehicle state publication rate (sim time); multiple of controller_hz not required
+  visualization_hz: 20.0       # rate of visualization updates sent to Godot (sim time)
+  trajectory_time_step: 0.05   # [s] fixed sample spacing of Trajectory points
+  trajectory_horizon: 5.0      # [s] length of each published Trajectory window
+  trajectory_validity: 1.0     # [s] a trajectory expires this long after its stamp
+  command_validity: 0.1        # [s] a control command expires this long after its stamp
+  lockstep: true               # deterministic step-based coordination (see docs/architecture.md)
+  lockstep_wall_timeout: 10.0  # [s, wall] max wait for an expected message before declaring a timeout
+  realtime_factor: 0.0         # 0 = as fast as possible; 1.0 = pace the simulation at wall-clock speed
+
+vehicle:                       # dynamic / actuation parameters (geometry comes from the scenario)
+  vehicle_height: 1.5
+  max_steer_rate: 0.6
+  max_acceleration: 1.5
+  max_deceleration: 3.0
+  max_jerk: 3.0
+  mass: 1500.0
+  cog_x: 1.30
+  cog_height: 0.55
+  yaw_inertia: 2500.0
+  tire_friction: 0.9
+  cornering_stiffness: 60000.0
+
+actuator:                      # simulated actuator dynamics (Godot side)
+  steering_dead_time: 0.0
+  steering_time_constant: 0.05
+  steering_rate_limit: 0.6
+  steering_angle_limit: null   # null = vehicle max_steer_angle
+  acceleration_dead_time: 0.0
+  acceleration_time_constant: 0.05
+  acceleration_limit: 1.5
+  deceleration_limit: 3.0
+  jerk_limit: 10.0
+  gear_shift_time: 0.3         # [s] standstill time needed to engage a gear
+  gear_shift_max_speed: 0.05   # [m/s] gear requests above this speed are refused
+  rolling_resistance: 0.0      # coefficient (force = c * m * g opposing motion)
+  steering_noise_std: 0.0      # [rad]
+  acceleration_noise_std: 0.0  # [m/s^2]
+  noise_seed: 0
+
+trajectory_generator:
+  max_forward_speed: 1.5       # [m/s]
+  max_reverse_speed: 1.0       # [m/s]
+  max_acceleration: 0.6        # [m/s^2] planning limits (kept below the actuator limits)
+  max_deceleration: 0.6
+  max_jerk: 1.0                # [m/s^3]
+  max_lateral_acceleration: 0.6
+  max_steer_rate: 0.35         # [rad/s] planning limit for steering transitions (< actuator limit)
+  steer_transition_length: 0.6 # [m] curvature steps are ramped over this distance
+  stop_duration: 1.0           # [s] minimum standstill at a gear change (plus steering time)
+  path_resample_ds: 0.05       # [m]
+  revalidation_margin: 0.0     # [m] footprint inflation for the collision revalidation
+
+controller:
+  type: mpc
+  mpc:
+    horizon_steps: 30
+    dt: 0.1                    # [s] prediction step
+    weights:
+      longitudinal: 20.0
+      lateral: 60.0
+      yaw: 40.0
+      velocity: 4.0
+      steering: 0.2
+      acceleration: 0.5
+      steering_rate: 2.0
+      jerk: 0.5
+      terminal_scale: 5.0
+      velocity_slack: 1.0e4
+    max_iterations: 4000
+    eps_abs: 1.0e-4
+    eps_rel: 1.0e-4
+    time_limit: 0.02           # [s] OSQP time limit
+  gear_change_speed: 0.03      # [m/s] request a gear only below this speed
+  stop_hold_acceleration: 0.8  # [m/s^2] brake magnitude while holding at standstill
+  fallback_deceleration: 2.0   # [m/s^2] safe-stop deceleration (no valid trajectory / solver failure)
+  max_consecutive_failures: 3  # reuse the previous solution at most this many times
+  delay_compensation: true
+
+simulator:
+  godot_binary: tools/godot
+  project_dir: simulator/godot
+  headless: true
+  host: 127.0.0.1
+  port: 0                      # 0 = pick a free port
+  physics_engine: jolt
+  connect_timeout: 30.0
+
+evaluation:
+  goal_position_tolerance: 0.10    # [m]
+  goal_yaw_tolerance_deg: 2.0
+  final_speed_tolerance: 0.02      # [m/s]
+  settle_time: 1.0                 # [s] standstill required at the goal before declaring success
+  rejection_hold_time: 3.0         # [s] the vehicle must stay still this long after a rejection
+  rejection_max_motion: 0.01       # [m]
+  timeout_margin: 30.0             # [s] beyond the planned duration
+  max_sim_time: 300.0              # [s] absolute cap
+  min_controller_hz: 20.0
+  out_of_bounds_check: true
+
+recording:
+  enabled: true
+  format: mcap
+
+fault_injection:                # all disabled by default (tests enable them)
+  solver_failure_after: null     # [s, sim] force MPC solver failures from this time
+  planner_silence_after: null    # [s, sim] trajectory generator stops publishing from this time
+  controller_silence_after: null # [s, sim] controller stops publishing commands
