@@ -92,13 +92,13 @@ controller:
     weights:
       longitudinal: 20.0
       lateral: 60.0
-      yaw: 40.0
+      yaw: 200.0
       velocity: 4.0
       steering: 0.2
       acceleration: 0.5
       steering_rate: 2.0
       jerk: 0.5
-      terminal_scale: 5.0
+      terminal_scale: 10.0
       velocity_slack: 1.0e4
     max_iterations: 4000
     eps_abs: 1.0e-4
