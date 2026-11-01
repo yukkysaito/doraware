@@ -18,6 +18,10 @@ timing:
   realtime_factor: 0.0         # 0 = as fast as possible; 1.0 = pace the simulation at wall-clock speed
 
 vehicle:                       # dynamic / actuation parameters (geometry comes from the scenario)
+  # The scenario's max_steer_angle is the PLANNING limit (sent unchanged to the planner).
+  # The physical steering actuator (and the MPC bound) gets this extra authority so the
+  # tracking controller can correct errors on arcs the planner draws at full lock.
+  steering_control_margin: 0.05   # [rad]
   vehicle_height: 1.5
   max_steer_rate: 0.6
   max_acceleration: 1.5
@@ -46,6 +50,15 @@ actuator:                      # simulated actuator dynamics (Godot side)
   steering_noise_std: 0.0      # [rad]
   acceleration_noise_std: 0.0  # [m/s^2]
   noise_seed: 0
+
+planner:
+  type: state_lattice
+  # Base planner parameters under the scenario's own overrides (the scenario wins).
+  # The planner's deterministic budget is its node-expansion limit (product spec);
+  # its wall-clock limit (default 20 s) is raised so results do not depend on host
+  # load when many closed loops run in parallel (same as upstream run_tests --time-limit).
+  base_config:
+    max_planning_time: 120.0
 
 trajectory_generator:
   max_forward_speed: 1.5       # [m/s]

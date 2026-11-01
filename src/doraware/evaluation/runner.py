@@ -75,7 +75,7 @@ def run_scenario(scenario_id: str, out_dir: Path, overrides: List[str] = (), gui
 
 
 def run_suite(ids: List[str], out_root: Path, overrides: List[str], workers: int, seed: int,
-              record: Optional[bool], progress=print) -> List[Dict]:
+              record: Optional[bool], progress=lambda s: print(s, flush=True)) -> List[Dict]:
     results: List[Dict] = []
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {ex.submit(run_scenario, sid, out_root / sid, overrides, False, seed, record): sid for sid in ids}

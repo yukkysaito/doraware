@@ -187,3 +187,22 @@ recording, fault injection). Nodes read the file named by
 `$DORAWARE_CONFIG`; runs overlay dotted overrides
 (`--set timing.controller_hz=20`). Scenario-specific data (vehicle geometry,
 map, start, goal, planner overrides) comes from the scenario, not the config.
+
+## 8. Design decisions from closed-loop evaluation
+
+* **Steering control margin.** The scenario's `max_steer_angle` is the planner's limit and is sent to the
+  planner unchanged. The planner draws arcs at exactly that limit, so a tracking controller would have no
+  authority left to correct a heading error on such an arc: the steering actuator's lag at a full-lock
+  reversal (τ = 50 ms, rate limit) produced an unrecoverable heading deficit of ~0.03 rad and 12 cm lateral
+  error in B1, although the Godot car's steady-state curvature equals the kinematic one within 0.3 %.
+  The physical actuator limit (and the MPC's steering bound) is therefore `max_steer_angle +
+  vehicle.steering_control_margin` (0.05 rad). Result on B1: lateral error 12.3 cm → 1.4 cm.
+* **Planner wall-clock limit.** The planner's deterministic budget is its node-expansion limit (product
+  spec). Its wall-clock limit (default 20 s) made results depend on host load when many closed loops ran in
+  parallel; `planner.base_config.max_planning_time` raises it to 120 s (the same knob as the upstream
+  `run_tests.py --time-limit`). Scenario overrides still take precedence; the original `max_time`
+  expectations are still checked.
+* **Dora idle stop.** Dora 1.1 stops a dataflow after ~120 s without traffic; the scenario manager has a 5 s
+  timer heartbeat so long plans do not end the run.
+* **Shared-memory lifetime.** A Dora sender must stay alive until receivers map large (SHM) messages; the
+  scenario manager therefore lives until `scenario_done`.

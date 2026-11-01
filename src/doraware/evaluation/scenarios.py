@@ -10,6 +10,7 @@ occupied cells), so the simulated world equals the planner's map exactly.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import math
 import sys
@@ -176,6 +177,9 @@ def build_bundle(scenario_id: str, seed: int = 42, dynamics: Optional[dict] = No
     # only the planner input is corrupted, the simulated vehicle is the default one.
     sim_vehicle = planner_vehicle if valid else vehicle_parameters(vehicle_params_of(default_vehicle()),
                                                                      dynamics or {})
+    margin = float((dynamics or {}).get("steering_control_margin", 0.0))
+    if margin:
+        sim_vehicle = dataclasses.replace(sim_vehicle, max_steer_angle=sim_vehicle.max_steer_angle + margin)
     xmin, xmax, ymin, ymax = grid.extent
     boxes = grid_to_boxes(grid.data, grid.resolution, grid.origin)
     scene = SimulationScene(

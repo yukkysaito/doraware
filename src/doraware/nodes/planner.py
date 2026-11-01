@@ -5,6 +5,7 @@ State Lattice adapter); the node itself is planner-agnostic.
 """
 from __future__ import annotations
 
+import json
 import time
 
 from ..interfaces.messages import DiagnosticLevel, PlanningRequest, PlanningResult, PlanningStatus
@@ -23,6 +24,8 @@ def main() -> None:
         if ev["type"] != "INPUT":
             continue
         req: PlanningRequest = rt.decode(ev)
+        base = dict(rt.cfg.get("planner", {}).get("base_config") or {})
+        req.planner_config = json.dumps({**base, **json.loads(req.planner_config or "{}")})
         t0 = time.perf_counter()
         try:
             res: PlanningResult = planner.plan(req)
