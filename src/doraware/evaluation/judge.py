@@ -121,6 +121,8 @@ class ScenarioJudge:
 
     def _safety_reasons(self) -> List[str]:
         m, r = self.m, []
+        if m.pre_existing_collision_only(self.cfg["rejection_max_motion"]):
+            return r   # the start pose itself overlaps the map (input scenario); nothing moved
         if m.physics_contacts:
             r.append(f"physics contact x{m.physics_contacts} ({','.join(sorted(m.contact_objects))})")
         if m.geometric_collisions:
@@ -167,8 +169,21 @@ class ScenarioJudge:
         if g.get("path_end_yaw_error_deg", 0.0) > c["goal_yaw_tolerance_deg"] + 1e-9:
             r.append(f"terminal yaw tracking error {g['path_end_yaw_error_deg']:.2f} deg")
         s = self.m.summary()
+        r += self._constraint_reasons(s)
         if s.get("controller_frequency", 0.0) < c["min_controller_hz"]:
             r.append(f"controller frequency {s.get('controller_frequency', 0):.1f} Hz")
+        return r
+
+    def _constraint_reasons(self, s: Dict) -> List[str]:
+        """Issued commands must respect the configured vehicle limits."""
+        v, r, eps = self.m.vehicle, [], 1e-6
+        checks = [("cmd_max_steering_angle", v.max_steer_angle), ("cmd_max_steering_rate", v.max_steer_rate),
+                  ("cmd_max_jerk", v.max_jerk), ("cmd_max_acceleration", max(v.max_acceleration, v.max_deceleration))]
+        for key, lim in checks:
+            if s.get(key, 0.0) > lim + eps:
+                r.append(f"{key} {s[key]:.3f} > limit {lim:.3f}")
+        if -s.get("cmd_min_acceleration", 0.0) > max(v.max_acceleration, v.max_deceleration) + eps:
+            r.append(f"cmd_min_acceleration {s['cmd_min_acceleration']:.3f} beyond limit")
         return r
 
     def _rejected_reasons(self) -> List[str]:

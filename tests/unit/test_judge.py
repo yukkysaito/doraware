@@ -104,3 +104,17 @@ def test_footprint_overlap_detected():
     m = ClosedLoopMetrics(_grid(), VehicleParameters(), GOAL)
     m.on_state(_state(0.0, 10.0, y=2.5))   # half width ~0.95 -> overlaps the wall below y=2
     assert m.geometric_collisions == 1 and m.min_clearance == 0.0
+
+
+def test_start_in_collision_without_motion_is_not_a_system_collision():
+    j, m = _judge({"scenario_class": "invalid_input", "plan_expected": False,
+                   "expected_status": "start_in_collision"})
+    j.on_plan(_plan(False, PlanningStatus.START_IN_COLLISION), 0.0)
+    for k in range(200):
+        m.on_state(_state(k / 50, 10.0, y=2.5))   # overlapping from the first state, never moving
+        m.on_sim_status(SimulationStatus(header=Header(stamp=to_ns(k / 50)), collision_count=1,
+                                         collision_objects="wall"))
+        v = j.update(k / 50)
+        if v.done:
+            break
+    assert v.done and v.passed and v.outcome == "rejected", v.reasons

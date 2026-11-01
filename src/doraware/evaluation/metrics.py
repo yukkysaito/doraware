@@ -121,6 +121,7 @@ class ClosedLoopMetrics:
         self.modes: Dict[str, int] = {}
         self.first_collision_time: Optional[float] = None
         self._n_states = 0
+        self.initial_overlap: Optional[bool] = None   # the scenario itself starts in collision (e.g. G4)
 
     # ------------------------------------------------------------- inputs
     def on_plan(self, result: PlanningResult) -> None:
@@ -144,6 +145,8 @@ class ClosedLoopMetrics:
         self.accel.append(s.acceleration.x)
         self.steer.append(s.steering_angle)
         self.gear.append(int(s.gear))
+        if self.initial_overlap is None:
+            self.initial_overlap = self.field.overlaps(x, y, yaw)
         if self._n_states % self.clearance_every == 0 or s.twist.linear.x != 0.0:
             c = self.field.clearance(x, y, yaw)
             self.min_clearance = min(self.min_clearance, c)
@@ -187,8 +190,10 @@ class ClosedLoopMetrics:
         self.cmd_gear.append(int(c.gear_request))
 
     def on_debug(self, d: ControlDebug) -> None:
-        self.solver_total += 1
         self.modes[d.mode] = self.modes.get(d.mode, 0) + 1
+        if d.solver_status in ("", "no_valid_trajectory"):
+            return   # no QP was solved in this step (hold / gear change / fallback without trajectory)
+        self.solver_total += 1
         if d.solver_status in ("solved", "solved inaccurate", "solved_inaccurate"):
             self.solver_ok += 1
         if d.solve_time > 0:
@@ -203,8 +208,15 @@ class ClosedLoopMetrics:
         self.command_timeouts = max(self.command_timeouts, s.command_timeouts)
 
     # ------------------------------------------------------------- queries
+    def pre_existing_collision_only(self, max_motion: float = 0.01) -> bool:
+        """Contacts/overlap exist only because the scenario starts in collision
+        and the vehicle never moved: not caused by the system."""
+        return bool(self.initial_overlap) and self.max_displacement() <= max_motion
+
     @property
     def collided(self) -> bool:
+        if self.pre_existing_collision_only():
+            return False
         return self.physics_contacts > 0 or self.geometric_collisions > 0
 
     def displacement_since(self, t0: float) -> float:
@@ -277,6 +289,7 @@ class ClosedLoopMetrics:
         out["geometric_collisions"] = self.geometric_collisions
         out["physics_contacts"] = self.physics_contacts
         out["collision_count"] = int(self.collided)
+        out["initial_overlap"] = bool(self.initial_overlap)
         out["contact_objects"] = ",".join(sorted(self.contact_objects))
         out["out_of_bounds_events"] = self.out_of_bounds
         out["command_timeouts"] = self.command_timeouts
