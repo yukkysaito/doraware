@@ -81,11 +81,18 @@ def _states(run_dir):
 def test_determinism():
     """Same scenario and seed twice -> identical vehicle state sequences."""
     states = _states
-    r1, _ = _run("det_1")
-    r2, _ = _run("det_2")
+    r1, m1 = _run("det_1")
+    r2, m2 = _run("det_2")
     a, b = states(r1["run_dir"]), states(r2["run_dir"])
+    # the evaluator's verdict time is deterministic; after it the bridge may run a few
+    # extra (asynchronous) ticks before it receives scenario_done, so compare up to it
+    assert r1["end_sim_time"] == r2["end_sim_time"]
+    t_end = int(round(r1["end_sim_time"] * 1e9))
+    a, b = a[a[:, 0] <= t_end], b[b[:, 0] <= t_end]
     assert len(a) == len(b) and len(a) > 100
     assert np.array_equal(a, b)
+    for k in ("final_position_error", "final_yaw_error_deg", "lateral_error_max", "min_clearance_actual"):
+        assert m1[k] == m2[k]
 
 
 def test_solver_failure_safe_stop():
