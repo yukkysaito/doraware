@@ -1,0 +1,35 @@
+"""Dora node: publishes one scenario (scene, planning request, expectation).
+
+Env: DORAWARE_SCENARIO (id, e.g. B2 or N-007), DORAWARE_SEED (random scenes).
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import os
+
+from ..evaluation.scenarios import build_bundle
+from ..interfaces.messages import ScenarioInfo
+from .runtime import NodeRuntime
+
+
+def main() -> None:
+    rt = NodeRuntime("scenario_manager", {})
+    sid = os.environ.get("DORAWARE_SCENARIO", "B2")
+    seed = int(os.environ.get("DORAWARE_SEED", "42"))
+    dyn = rt.cfg["vehicle"]
+    b = build_bundle(sid, seed=seed, dynamics=dyn, obstacle_height=float(dyn.get("vehicle_height", 1.5)))
+    info = {"scenario_id": b.scenario_id, "name": b.name, "category": b.category, "description": b.description,
+            "difficulty": b.difficulty, "tags": list(b.tags), "seed": seed,
+            "planner_vehicle_valid": b.planner_vehicle_valid, "expected": dataclasses.asdict(b.expected),
+            "planner_config": json.loads(b.request.planner_config), **b.extra}
+    rt.write_json("scenario.json", info)
+    rt.send("scenario_info", ScenarioInfo(header=rt.header(0, "scenario_info"), scenario_id=b.scenario_id,
+                                          description=json.dumps(info, default=str)))
+    rt.send("scene", b.scene)
+    rt.send("planning_request", b.request)
+    rt.log.info("scenario %s (%s, %s) published", b.scenario_id, b.name, b.expected.scenario_class)
+
+
+if __name__ == "__main__":
+    main()

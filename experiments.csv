@@ -1,0 +1,2 @@
+timestamp,experiment,hypothesis,change,scenarios,passed,total,key_metrics,result,notes
+2026-11-02T00:10,planner_baseline,planner repo works as-is,none,regression+pytest,6/301,6/301,regression PASSED; pytest 301 passed,ok,PYTHONPATH must be unset (ROS)

@@ -420,7 +420,15 @@ class ScenarioDone:
     summary: str = "{}"                     # JSON metrics
 
 
+@dataclass
+class ScenarioInfo:
+    """Scenario identity and expected behaviour (evaluation only, JSON payload)."""
+    header: Header = field(default_factory=Header)
+    scenario_id: str = ""
+    description: str = "{}"                 # JSON: name, category, class, expectation, ...
+
+
 MESSAGE_TYPES: Dict[str, type] = {cls.__name__: cls for cls in (
     VehicleState, Trajectory, ControlCommand, ControlDebug, VehicleParameters, OccupancyGrid,
-    PlanningRequest, PlanningResult, SimulationStatus, SimulationScene, Diagnostics, ScenarioDone,
+    PlanningRequest, PlanningResult, SimulationStatus, SimulationScene, Diagnostics, ScenarioDone, ScenarioInfo,
 )}

@@ -1,0 +1,180 @@
+"""Scenario outcome judge: terminal conditions + pass/fail against the
+expected behaviour (pure logic, unit-testable, no Dora).
+
+Acceptance (docs/test_plan.md):
+* plan produced → the vehicle must come to rest at the goal:
+  position error ≤ max(0.10 m, scenario goal tolerance), yaw ≤ max(2°, …),
+  |v| ≤ 0.02 m/s, terminal error w.r.t. the planned path end ≤ 0.10 m / 2°,
+  no physics contact, no footprint overlap with the map, no out-of-bounds,
+  controller ≥ 20 Hz, and the original planner expectation (gear changes,
+  directions) must hold;
+* plan rejected → the rejection must be expected (status matches when the
+  original test names one) and the vehicle must stay still and collision-free.
+"""
+from __future__ import annotations
+
+import json
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional
+
+import numpy as np
+
+from ..interfaces.messages import Gear, PlanningResult, PlanningStatus
+from .metrics import ClosedLoopMetrics, count_gear_changes
+
+STATUS_NAMES = {  # PlanningStatus -> planner status strings of the original tests
+    PlanningStatus.NO_PATH: ("no_path", "max_expansions"),
+    PlanningStatus.UNREACHABLE: ("unreachable",),
+    PlanningStatus.START_IN_COLLISION: ("start_in_collision",),
+    PlanningStatus.GOAL_IN_COLLISION: ("goal_in_collision",),
+    PlanningStatus.INVALID_INPUT: ("invalid_input", "invalid_vehicle"),
+    PlanningStatus.TIMEOUT: ("timeout",),
+    PlanningStatus.ERROR: ("error",),
+}
+
+
+@dataclass
+class Verdict:
+    done: bool = False
+    outcome: str = ""
+    passed: bool = False
+    reasons: List[str] = field(default_factory=list)
+
+
+class ScenarioJudge:
+    def __init__(self, expected: Dict, eval_cfg: Dict, metrics: ClosedLoopMetrics):
+        self.exp = expected
+        self.cfg = eval_cfg
+        self.m = metrics
+        self.plan: Optional[PlanningResult] = None
+        self.plan_time: Optional[float] = None      # sim time the plan outcome became known
+        self.plan_end_time: Optional[float] = None  # sim time the trajectory reaches the goal
+        self.settle_start: Optional[float] = None
+        self.verdict = Verdict()
+
+    # ------------------------------------------------------------- inputs
+    def on_plan(self, res: PlanningResult, t_sim: float) -> None:
+        self.plan = res
+        self.plan_time = t_sim
+
+    def on_plan_timing(self, plan_start: float, duration: float) -> None:
+        self.plan_end_time = plan_start + duration
+
+    # ------------------------------------------------------------- update
+    def update(self, t: float) -> Verdict:
+        """Call after each vehicle state; returns the verdict once terminal."""
+        if self.verdict.done:
+            return self.verdict
+        m, c = self.m, self.cfg
+        if t >= c["max_sim_time"]:
+            return self._finish("timeout", ["absolute sim time cap reached"])
+        if m.collided and m.first_collision_time is not None and t >= m.first_collision_time + 0.5:
+            return self._finish("collision", [])
+        if self.plan is None:
+            return self.verdict
+        if not self.plan.success:
+            if t >= self.plan_time + c["rejection_hold_time"]:
+                return self._finish("rejected", [])
+            return self.verdict
+        if self.plan_end_time is None:
+            return self.verdict
+        if t > self.plan_end_time + c["timeout_margin"]:
+            return self._finish("timeout", ["did not settle at the goal in time"])
+        stopped = bool(m.speed) and abs(m.speed[-1]) <= c["final_speed_tolerance"]
+        if t >= self.plan_end_time and stopped:
+            if self.settle_start is None:
+                self.settle_start = t
+            if t - self.settle_start >= c["settle_time"]:
+                return self._finish("stopped", [])
+        else:
+            self.settle_start = None
+        return self.verdict
+
+    # ------------------------------------------------------------- verdict
+    def _finish(self, outcome: str, reasons: List[str]) -> Verdict:
+        reasons = list(reasons)
+        reasons += self._safety_reasons()
+        if self.plan is None:
+            reasons.append("no planning result")
+        else:
+            limit = self.exp.get("max_planning_time")
+            if limit is not None and self.plan.planning_time > limit:
+                reasons.append(f"planning took {self.plan.planning_time:.1f} s > {limit:g} s")
+        if self.plan is None:
+            pass
+        elif self.plan.success:
+            reasons += self._planned_reasons(outcome)
+        else:
+            reasons += self._rejected_reasons()
+        if outcome == "stopped" and not reasons:
+            outcome = "goal_reached"
+        self.verdict = Verdict(True, outcome, not reasons, reasons)
+        return self.verdict
+
+    def _safety_reasons(self) -> List[str]:
+        m, r = self.m, []
+        if m.physics_contacts:
+            r.append(f"physics contact x{m.physics_contacts} ({','.join(sorted(m.contact_objects))})")
+        if m.geometric_collisions:
+            r.append(f"footprint overlapped the map {m.geometric_collisions} times")
+        if self.cfg.get("out_of_bounds_check", True) and m.out_of_bounds:
+            r.append(f"out of map bounds {m.out_of_bounds} times")
+        return r
+
+    def _planned_reasons(self, outcome: str) -> List[str]:
+        e, c, r = self.exp, self.cfg, []
+        if e.get("plan_expected") is False:
+            r.append(f"planner succeeded but failure was expected ({e.get('expected_status')})")
+        path = self.plan.path
+        gears = np.asarray(path.gear)
+        changes = count_gear_changes(gears)
+        if e.get("max_direction_changes") is not None and changes > e["max_direction_changes"]:
+            r.append(f"{changes} gear changes > {e['max_direction_changes']}")
+        if e.get("min_direction_changes") is not None and changes < e["min_direction_changes"]:
+            r.append(f"{changes} gear changes < {e['min_direction_changes']}")
+        if e.get("allowed_directions") == "forward" and (gears[1:] == int(Gear.REVERSE)).any():
+            r.append("used reverse")
+        if e.get("allowed_directions") == "reverse" and (gears[1:] == int(Gear.DRIVE)).any():
+            r.append("used forward")
+        if outcome != "stopped":
+            r.append(f"run ended with {outcome}")
+            return r
+        g = self.m.goal_errors()
+        pos_tol = max(c["goal_position_tolerance"], float(e.get("position_tolerance") or 0.0))
+        yaw_tol = max(c["goal_yaw_tolerance_deg"], math.degrees(float(e.get("yaw_tolerance") or 0.0)))
+        if g["final_position_error"] > pos_tol + 1e-9:
+            r.append(f"goal position error {g['final_position_error']:.3f} m > {pos_tol:.2f}")
+        if g["final_yaw_error_deg"] > yaw_tol + 1e-9:
+            r.append(f"goal yaw error {g['final_yaw_error_deg']:.2f} deg > {yaw_tol:.1f}")
+        if g["final_speed"] > c["final_speed_tolerance"] + 1e-9:
+            r.append(f"final speed {g['final_speed']:.3f} m/s")
+        if g.get("path_end_position_error", 0.0) > c["goal_position_tolerance"] + 1e-9:
+            r.append(f"terminal tracking error {g['path_end_position_error']:.3f} m")
+        if g.get("path_end_yaw_error_deg", 0.0) > c["goal_yaw_tolerance_deg"] + 1e-9:
+            r.append(f"terminal yaw tracking error {g['path_end_yaw_error_deg']:.2f} deg")
+        s = self.m.summary()
+        if s.get("controller_frequency", 0.0) < c["min_controller_hz"]:
+            r.append(f"controller frequency {s.get('controller_frequency', 0):.1f} Hz")
+        return r
+
+    def _rejected_reasons(self) -> List[str]:
+        e, c, r = self.exp, self.cfg, []
+        st = self.plan.status
+        try:
+            raw = json.loads(self.plan.details or "{}").get("raw_status")
+        except (ValueError, AttributeError):
+            raw = None
+        names = (raw,) if raw else STATUS_NAMES.get(st, (st.name.lower(),))
+        if e.get("plan_expected") is True:
+            r.append(f"planning failed ({st.name}: {self.plan.message[:120]})")
+        elif e.get("expected_status") and e["expected_status"] not in names:
+            r.append(f"expected {e['expected_status']}, got {names[0]}")
+        elif e.get("scenario_class") == "randomized" and not e.get("rejection_allowed"):
+            r.append(f"random scene not solved ({names[0]}) and rejection is not allowed by the spec")
+        if st == PlanningStatus.ERROR:
+            r.append(f"planner error: {self.plan.message[:120]}")
+        moved = self.m.max_displacement()
+        if moved > c["rejection_max_motion"]:
+            r.append(f"vehicle moved {moved:.3f} m after a rejection")
+        return r

@@ -1,0 +1,81 @@
+# Closed-loop dataflow: scenario -> planner -> trajectory generator -> MPC -> Godot.
+# ${PYTHON} is replaced by the runner with the venv interpreter (absolute path).
+# Large queues: in lockstep mode no message may be dropped.
+nodes:
+  - id: scenario_manager
+    path: ${PYTHON}
+    args: -m doraware.nodes.scenario_manager
+    outputs: [scene, planning_request, scenario_info]
+
+  - id: planner
+    path: ${PYTHON}
+    args: -m doraware.nodes.planner
+    inputs:
+      planning_request: {source: scenario_manager/planning_request, queue_size: 10}
+    outputs: [planning_result, diagnostics]
+
+  - id: trajectory_generator
+    path: ${PYTHON}
+    args: -m doraware.nodes.trajectory_generator
+    inputs:
+      planning_request: {source: scenario_manager/planning_request, queue_size: 10}
+      planning_result: {source: planner/planning_result, queue_size: 10}
+      vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
+    outputs: [trajectory, trajectory_status]
+
+  - id: controller
+    path: ${PYTHON}
+    args: -m doraware.nodes.controller
+    inputs:
+      scene: {source: scenario_manager/scene, queue_size: 10}
+      vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
+      trajectory: {source: trajectory_generator/trajectory, queue_size: 100000}
+    outputs: [control_command, control_debug, diagnostics]
+
+  - id: sim_bridge
+    path: ${PYTHON}
+    args: -m doraware.nodes.sim_bridge
+    inputs:
+      scene: {source: scenario_manager/scene, queue_size: 10}
+      control_command: {source: controller/control_command, queue_size: 100000}
+      scenario_done: {source: evaluator/scenario_done, queue_size: 10}
+      trajectory: {source: trajectory_generator/trajectory, queue_size: 100000}
+      control_debug: {source: controller/control_debug, queue_size: 100000}
+      planning_result: {source: planner/planning_result, queue_size: 10}
+    outputs: [vehicle_state, sim_status, diagnostics]
+
+  - id: evaluator
+    path: ${PYTHON}
+    args: -m doraware.nodes.evaluator
+    inputs:
+      scenario_info: {source: scenario_manager/scenario_info, queue_size: 10}
+      planning_request: {source: scenario_manager/planning_request, queue_size: 10}
+      scene: {source: scenario_manager/scene, queue_size: 10}
+      planning_result: {source: planner/planning_result, queue_size: 10}
+      trajectory: {source: trajectory_generator/trajectory, queue_size: 100000}
+      trajectory_status: {source: trajectory_generator/trajectory_status, queue_size: 100000}
+      vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
+      control_command: {source: controller/control_command, queue_size: 100000}
+      control_debug: {source: controller/control_debug, queue_size: 100000}
+      sim_status: {source: sim_bridge/sim_status, queue_size: 100000}
+      diagnostics: {source: controller/diagnostics, queue_size: 100000}
+    outputs: [scenario_done]
+#RECORDER_BEGIN
+  - id: recorder
+    path: ${PYTHON}
+    args: -m doraware.nodes.recorder
+    inputs:
+      scene: {source: scenario_manager/scene, queue_size: 10}
+      planning_request: {source: scenario_manager/planning_request, queue_size: 10}
+      planning_result: {source: planner/planning_result, queue_size: 10}
+      trajectory: {source: trajectory_generator/trajectory, queue_size: 100000}
+      trajectory_status: {source: trajectory_generator/trajectory_status, queue_size: 100000}
+      vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
+      control_command: {source: controller/control_command, queue_size: 100000}
+      control_debug: {source: controller/control_debug, queue_size: 100000}
+      sim_status: {source: sim_bridge/sim_status, queue_size: 100000}
+      scenario_done: {source: evaluator/scenario_done, queue_size: 10}
+      planner_diagnostics: {source: planner/diagnostics, queue_size: 1000}
+      controller_diagnostics: {source: controller/diagnostics, queue_size: 100000}
+      sim_diagnostics: {source: sim_bridge/diagnostics, queue_size: 1000}
+#RECORDER_END
