@@ -1,38 +1,30 @@
 # Progress
 
-_Started 2026-11-01 23:58 JST._
+_Started 2026-11-01 23:58 JST. All timestamps from the host clock / git history._
 
-## Done
-- Environment: uv venv (Python 3.12), dora-rs 1.1.0, osqp 1.1.3, Godot 4.7.2-stable (tools/godot → local official binary).
-- Planner submodule (0444fe3) baseline: pytest 301 passed; run_tests --regression PASSED.
-- Interfaces + typed Arrow codec; config; rational tick scheduler; time-based sampling.
-- Godot simulator (Jolt RigidBody, implicit tires, Ackermann, actuators w/ dead time/lag/limits/noise, gears/brakes,
-  collisions, lockstep TCP, GUI viz/cameras) — 41 integration/unit tests (bit-identical determinism, GUI==headless).
-- Planner adapter + trajectory generator (QP speed profile with accel/jerk/lat-acc/steer-rate limits, steering
-  ramps, cusp dwell, revalidation) — 55 tests.
-- LTV-MPC (OSQP, z=[x,y,yaw,v,δ,a], u=[δ̇,j]), gear manager, follower, delay compensation, fallback — 42 tests.
-- Dora nodes, dataflow, runner, evaluator (metrics/judge), recorder (MCAP), scripts.
-- FIRST CLOSED LOOP B2 PASS (2026-11-02 00:34): pos 6 mm, yaw 0.79°, min clearance 0.144 m.
-- Batch of 12: 10 pass; fixed G4 (scenario starts in collision → judged as pre-existing) and H3
-  (Dora 1.1 stops dataflows after ~120 s without traffic → 5 s heartbeat timer).
-
-- fixed_v1 (mixed config): 103/107. Fixes: steering control margin, planner wall limit, revalidation density.
-- Independent review (12 findings) addressed: tick-accurate limiter, empty trajectory = stop, initial steering,
-  stricter judge (timeouts, gear change while moving, actual directions, real-time compute, propulsion/braking).
-- e2e system tests: 14/14 (timing variants, rates, delays, faults, determinism, GUI==headless).
-- GUI verified with screenshots (results/runs/gui_b2/B2/*.png).
-- full_v2: 201/207 (all 107 fixed pass); 6 random failures = planner end tolerance consuming the goal budget
-  → stop-point snapping + planner tolerance allocation 0.05 m / 1°.
+## Completed
+- Environment: Python 3.12 venv (uv), dora-rs 1.1.0, osqp 1.1.3, Godot 4.7.2-stable official (tools/godot).
+- Interfaces (typed Arrow), Dora nodes (scenario manager, planner, trajectory generator, MPC controller,
+  sim bridge, evaluator, recorder), lockstep coordination, Godot physics simulator (Jolt), MPC, trajectory
+  generator, evaluation (metrics/judge/report/regression), replay (state playback, command re-simulation),
+  planner restart handshake, scripts, docs (architecture, mpc, test plan, development plan, final report).
+- Closed-loop results: full_v5 207/207 (107 fixed + 100 random seed 42); seed 7 100/100; seed 142 100/100.
+- e2e system tests 16/16 (timing, rates incl. non-integer, delays, faults incl. planner crash/restart,
+  determinism, GUI == headless, replay). Unit 148 + Godot integration 23.
+- Upstream planner: pytest 301 passed; --regression PASSED; --all --random 100: tests 60/60, spec 151/154
+  (D4/D5/N-094 too slow on this host).
+- Closed-loop regression baseline + scripts/test_regression.sh PASSED.
 
 ## In progress
-- Clean full run v3 (results/runs/full_v3), then regression baseline, upstream planner run_tests --all --random 100.
+- Final confirmation run at the final commit (results/runs/final, results/runs/final_pytest.log).
 
-## Known issues / observations
-- Measured jerk at stop instants is large (physical stop transient); commanded jerk respects 3 m/s³.
-- Dora 1.1 idle-stop (~120 s) must be kept in mind for long computations.
+## Open issues (documented in docs/final_report.md §6)
+- Physical jerk spikes at standstill transitions (brake model without stop smoothing).
+- Actual clearance can be up to 2.9 cm below the planned clearance (N-091: 2 mm below the 0.1 m margin).
+- Python planner too slow for D4/D5/F-circles-E3 (wall-clock timeout instead of budget exhaustion).
 
 ## Last successful test
-- B2 closed loop pass; unit tests 140 passed.
+- random seed 142: 100/100 (2026-11-02).
 
 ## Next priority
-- Analyze fixed-suite failures; random 100; e2e tests (timing, faults, determinism); GUI screenshot.
+- Record the final run in docs/final_report.md and results/summary.json.
