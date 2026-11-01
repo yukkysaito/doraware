@@ -1,26 +1,30 @@
 # Progress
 
-_Started 2026-11-01 ~23:58 JST (loop start 2026-11-01T14:58Z)._
+_Started 2026-11-01 23:58 JST._
 
 ## Done
-- Environment: uv venv (.venv, Python 3.12), dora-rs / dora-rs-cli 1.1.0, numpy 2.5, osqp 1.1.3, pyarrow 26, mcap 1.6.
-- Godot 4.7.2-stable (official binary, local copy linked at tools/godot).
-- Planner submodule cloned (commit 0444fe3). Baseline: `pytest tests` 301 passed; `run_tests.py --regression` PASSED.
-- Interfaces (`src/doraware/interfaces`): messages + typed Arrow codec; config loader; tick scheduler; sampling.
-- Scenario conversion (`evaluation/scenarios.py`): grid → obstacle boxes (verified exact), classification.
-- Evaluation: metrics (actual states, shapely clearance), judge (terminal conditions/pass-fail), report.
-- Nodes: scenario_manager, planner, sim_bridge, evaluator, recorder; dataflow template; runner.
+- Environment: uv venv (Python 3.12), dora-rs 1.1.0, osqp 1.1.3, Godot 4.7.2-stable (tools/godot → local official binary).
+- Planner submodule (0444fe3) baseline: pytest 301 passed; run_tests --regression PASSED.
+- Interfaces + typed Arrow codec; config; rational tick scheduler; time-based sampling.
+- Godot simulator (Jolt RigidBody, implicit tires, Ackermann, actuators w/ dead time/lag/limits/noise, gears/brakes,
+  collisions, lockstep TCP, GUI viz/cameras) — 41 integration/unit tests (bit-identical determinism, GUI==headless).
+- Planner adapter + trajectory generator (QP speed profile with accel/jerk/lat-acc/steer-rate limits, steering
+  ramps, cusp dwell, revalidation) — 55 tests.
+- LTV-MPC (OSQP, z=[x,y,yaw,v,δ,a], u=[δ̇,j]), gear manager, follower, delay compensation, fallback — 42 tests.
+- Dora nodes, dataflow, runner, evaluator (metrics/judge), recorder (MCAP), scripts.
+- FIRST CLOSED LOOP B2 PASS (2026-11-02 00:34): pos 6 mm, yaw 0.79°, min clearance 0.144 m.
+- Batch of 12: 10 pass; fixed G4 (scenario starts in collision → judged as pre-existing) and H3
+  (Dora 1.1 stops dataflows after ~120 s without traffic → 5 s heartbeat timer).
 
-## In progress (parallel agents)
-- Simulation agent: Godot project + GodotSimulator + frame tests.
-- Control agent: LTV-MPC + gear manager + follower + docs/mpc.md.
-- Planning agent: planner adapter + trajectory generator.
+## In progress
+- Full fixed-suite run (results/runs/fixed_v1).
 
-## Open issues
-- Trajectory generator / controller Dora nodes pending agent APIs.
+## Known issues / observations
+- Measured jerk at stop instants is large (physical stop transient); commanded jerk respects 3 m/s³.
+- Dora 1.1 idle-stop (~120 s) must be kept in mind for long computations.
 
 ## Last successful test
-- Planner baseline (pytest 301 passed, regression passed).
+- B2 closed loop pass; unit tests 140 passed.
 
 ## Next priority
-- Integrate agent outputs; first B2 closed-loop run.
+- Analyze fixed-suite failures; random 100; e2e tests (timing, faults, determinism); GUI screenshot.
