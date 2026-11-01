@@ -31,6 +31,7 @@ var contacts := 0
 var contact_names: Array[String] = []
 var quitting := false
 var _chunk_t0 := 0
+var last_state: Dictionary = {}
 
 
 func _ready() -> void:
@@ -116,8 +117,8 @@ func _do_step() -> void:
 
 
 func _process(_delta: float) -> void:
-	if viz != null and vehicle != null:
-		viz.update_vehicle(vehicle, step_count * dt)
+	if viz != null and vehicle != null and not last_state.is_empty():
+		viz.update_vehicle(vehicle, last_state)
 
 
 func _quit() -> void:
@@ -135,6 +136,7 @@ func _send_state() -> void:
 	s["contact_names"] = contact_names
 	s["step_wall_time"] = (Time.get_ticks_usec() - _chunk_t0) * 1e-6
 	proto.send(s)
+	last_state = s
 	if viz != null and vehicle != null:
 		viz.add_trail_point(s.x, s.z)
 
