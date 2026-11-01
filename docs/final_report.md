@@ -11,13 +11,16 @@ committed under `results/`.
 |---|---|---|
 | All fixed planner scenarios, closed loop (107) | **107 / 107 pass** | `results/full_v5_summary.{json,md}` |
 | 100 random scenarios, seed 42, closed loop | **100 / 100 pass** (94 goal reached, 6 accepted rejections) | same |
-| 100 random scenarios, seed 7, closed loop | SEED7_RESULT | `results/random_seed7_summary.{json,md}` |
+| 100 random scenarios, seed 7, closed loop | **100 / 100 pass** (90 goal reached, 10 accepted rejections)² | `results/random_seed7_summary.{json,md}` |
 | End-to-end system tests (§9.3 items 1–10) | **15 / 15 pass** | `tests/e2e`, `results/runs/e2e_final.log` |
 | Unit + integration tests | **171 pass** (148 unit, 23 Godot integration) | `pytest tests -m "not e2e"` |
 | Closed-loop regression vs. baseline | **PASSED** | `scripts/test_regression.sh` |
 | Upstream planner unit tests | **301 pass** | `results/planner_baseline/pytest.txt` |
 | Upstream planner `run_tests.py --regression` | **PASSED** | `results/planner_baseline/regression.txt` |
 | Upstream planner `run_tests.py --all --random 100` | behaviour tests **60 / 60**; product spec 151 / 154 (see §5) | `results/planner_upstream_all.log` |
+
+² Upstream generates random scene *i* from `seed + i`: seeds 7 and 42 share 65 scenes, which gave identical
+results in both independent suite runs (cross-run reproducibility); seed 142 adds 100 non-overlapping scenes.
 
 Final full run `full_v5` was produced by commit recorded in `results/runs/full_v5.commit` with
 `configs/default.yaml` (planner 10 Hz, trajectory 0.05 s × 5 s, controller 50 Hz, physics 100 Hz, lockstep).

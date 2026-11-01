@@ -188,6 +188,22 @@ recording, fault injection). Nodes read the file named by
 (`--set timing.controller_hz=20`). Scenario-specific data (vehicle geometry,
 map, start, goal, planner overrides) comes from the scenario, not the config.
 
+## 7b. Lifecycle, shutdown, restart and reset
+
+* **Start:** all nodes start with the dataflow; the scenario manager publishes scene / request / info and
+  stays alive (heartbeat) until `scenario_done`.
+* **Graceful shutdown:** the evaluator publishes `scenario_done` → the bridge quits Godot (`quit`, then kill
+  on timeout) and exits → downstream inputs close → every node leaves its event loop (`STOP`).
+* **Timeouts:** every lockstep barrier has a wall-clock timeout with a diagnostic; trajectories and
+  commands carry `valid_until` (sim time) and expire → controller safe stop / simulator emergency braking.
+* **Restart:** the planner runs with Dora `restart_policy: on-failure` (`max_restarts: 2`). Dora does not
+  redeliver inputs to a restarted node, so the restarted planner announces itself (`diagnostics`,
+  `restarted: true`) and the scenario manager re-sends the outstanding request (e2e test with
+  `fault_injection.planner_crash_once`).
+* **Reset:** the simulator protocol `reset` rebuilds vehicle and scene deterministically (tested with
+  repeated resets in one process); each closed-loop run is a fresh dataflow, so node state never leaks
+  between scenarios.
+
 ## 7a. Recording and replay
 
 The recorder node writes every dataflow edge to MCAP: topic = Dora input id, schema name = message class,
