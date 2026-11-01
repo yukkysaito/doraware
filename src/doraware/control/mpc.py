@@ -9,6 +9,7 @@ Nominal (linearisation) trajectory, step k = 0..N-1:
 """
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -102,7 +103,6 @@ class LtvMpc:
     # -------------------------------------------------------------- solve
     def solve(self, z0: np.ndarray, ref: HorizonReference, gear_dir: int, t0: float,
               force_failure: bool = False) -> MpcSolution:
-        import time
         tic = time.perf_counter()
         p, n = self.p, self.n
         ub = self._nominal_inputs(ref, t0)
@@ -140,14 +140,3 @@ class LtvMpc:
         if k < 0 or k >= self.n:
             return None
         return self.prev.u[k]
-
-    def previous_state_at(self, t: float) -> Optional[np.ndarray]:
-        """Linear interpolation of the last successful plan's states at time t."""
-        if self.prev is None:
-            return None
-        s = (t - self.prev.t0) / self.p.dt
-        if s < 0 or s > self.n:
-            return None
-        i = min(int(np.floor(s)), self.n - 1)
-        w = s - i
-        return (1 - w) * self.prev.z[i] + w * self.prev.z[i + 1]
