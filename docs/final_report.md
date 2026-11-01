@@ -9,11 +9,11 @@ committed under `results/`.
 
 | Evaluation | Result | Evidence |
 |---|---|---|
-| All fixed planner scenarios, closed loop (107) | **107 / 107 pass** | `results/full_v5_summary.{json,md}` |
+| All fixed planner scenarios, closed loop (107) | **107 / 107 pass** | `results/final_summary.{json,md}` (final commit) |
 | 100 random scenarios, seed 42, closed loop | **100 / 100 pass** (94 goal reached, 6 accepted rejections) | same |
+| 100 random scenarios, seed 142 (no overlap with 42), closed loop | **100 / 100 pass** (89 goal reached, 11 accepted rejections) | `results/random_seed142_summary.{json,md}` |
 | 100 random scenarios, seed 7, closed loop | **100 / 100 pass** (90 goal reached, 10 accepted rejections)² | `results/random_seed7_summary.{json,md}` |
-| End-to-end system tests (§9.3 items 1–10) | **15 / 15 pass** | `tests/e2e`, `results/runs/e2e_final.log` |
-| Unit + integration tests | **171 pass** (148 unit, 23 Godot integration) | `pytest tests -m "not e2e"` |
+| Complete pytest suite at the final commit | **188 / 188 pass** (148 unit, 23 Godot integration, 17 end-to-end system tests) | `results/final_pytest.log` |
 | Closed-loop regression vs. baseline | **PASSED** | `scripts/test_regression.sh` |
 | Upstream planner unit tests | **301 pass** | `results/planner_baseline/pytest.txt` |
 | Upstream planner `run_tests.py --regression` | **PASSED** | `results/planner_baseline/regression.txt` |
@@ -22,10 +22,10 @@ committed under `results/`.
 ² Upstream generates random scene *i* from `seed + i`: seeds 7 and 42 share 65 scenes, which gave identical
 results in both independent suite runs (cross-run reproducibility); seed 142 adds 100 non-overlapping scenes.
 
-Final full run `full_v5` was produced by commit recorded in `results/runs/full_v5.commit` with
+The final run (`results/runs/final`, commit in `results/final.commit`) reproduced `full_v5` metric-for-metric. Configuration:
 `configs/default.yaml` (planner 10 Hz, trajectory 0.05 s × 5 s, controller 50 Hz, physics 100 Hz, lockstep).
 
-## 2. Scenario classes (full_v5)
+## 2. Scenario classes (final run)
 
 | Class | Runs | Pass | Outcomes |
 |---|---|---|---|
@@ -84,6 +84,8 @@ One random scene (N-091) ended with 0.098 m actual clearance versus the planner'
 | + | independent / non-integer rates (20/5, 100/20, 30/10 Hz) | `test_independent_rates` | pass |
 | + | actuator delays (0.1 s dead time, 0.2/0.3 s lags) | `test_actuator_delays` | pass |
 | + | controller silent → simulator emergency braking | `test_controller_silence_emergency_brake` | pass |
+| + | planner process crash → Dora restart → request re-sent → goal | `test_planner_crash_restart_recovers` | pass |
+| + | replay: state playback = online metrics; command re-simulation bit-identical | `test_replay_state_playback_and_command_resimulation` | pass |
 
 ## 5. Failures found during development and their causes
 
@@ -95,6 +97,7 @@ One random scene (N-091) ended with 0.098 m actual clearance versus the planner'
 | full_v3 | 206/207 | N-014 → MPC tracking (heading weight at slow in-slot shuffles) → heading/terminal weights (evaluated on 14 scenes) |
 | full_v4 | 207/207¹ | N-088 → infrastructure (Dora startup hang) → startup watchdog; review of rejections: N-030 rejected by timeout (stricter tolerance) → accuracy fallback; judge aligned with upstream spec |
 | full_v5 | 207/207 | — |
+| final (final commit, incl. planner restart handshake + replay) | 207/207 | identical metrics to full_v5 |
 
 All experiments with hypotheses and outcomes: `experiments.csv`. An independent review agent audited the code
 (12 findings, all addressed: see git history "Address independent review").

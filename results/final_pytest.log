@@ -1,0 +1,205 @@
+........................................................................ [ 38%]
+........................................................................ [ 76%]
+............................................                             [100%]
+==================================== PASSES ====================================
+______________ test_warm_start_reduces_iterations_and_solve_time _______________
+----------------------------- Captured stdout call -----------------------------
+
+MPC total step time median 0.64 ms, p95 0.83 ms, iterations median 10.0
+_______________________________ test_b2_profile ________________________________
+----------------------------- Captured stdout call -----------------------------
+
+B2 profile: duration 31.43 s, segments 2 gears [4, 2], lengths [8.85, 7.04] m, segment durations [14.55, 13.24] s, max|v| 1.50 m/s, holds [0.5, 3.14] s, generation 143 ms
+_____________________________ test_generation_time _____________________________
+----------------------------- Captured stdout call -----------------------------
+profile generation (28 m path): 203.8 ms
+=========================== short test summary info ============================
+PASSED tests/e2e/test_closed_loop.py::test_b2_default_rates
+PASSED tests/e2e/test_closed_loop.py::test_trajectory_time_step[0.02]
+PASSED tests/e2e/test_closed_loop.py::test_trajectory_time_step[0.1]
+PASSED tests/e2e/test_closed_loop.py::test_trajectory_horizon[2.0]
+PASSED tests/e2e/test_closed_loop.py::test_trajectory_horizon[10.0]
+PASSED tests/e2e/test_closed_loop.py::test_independent_rates[rates0]
+PASSED tests/e2e/test_closed_loop.py::test_independent_rates[rates1]
+PASSED tests/e2e/test_closed_loop.py::test_independent_rates[rates2]
+PASSED tests/e2e/test_closed_loop.py::test_actuator_delays
+PASSED tests/e2e/test_closed_loop.py::test_determinism
+PASSED tests/e2e/test_closed_loop.py::test_solver_failure_safe_stop
+PASSED tests/e2e/test_closed_loop.py::test_planner_silence_safe_stop
+PASSED tests/e2e/test_closed_loop.py::test_controller_silence_emergency_brake
+PASSED tests/e2e/test_closed_loop.py::test_infeasible_scenario_rejected
+PASSED tests/e2e/test_closed_loop.py::test_gui_matches_headless
+PASSED tests/e2e/test_closed_loop.py::test_replay_state_playback_and_command_resimulation
+PASSED tests/e2e/test_closed_loop.py::test_planner_crash_restart_recovers
+PASSED tests/integration/test_godot_vehicle.py::test_reset_reports_initial_pose
+PASSED tests/integration/test_godot_vehicle.py::test_park_holds_and_initial_gear_shift_takes_shift_time
+PASSED tests/integration/test_godot_vehicle.py::test_forward_accel_at_yaw0_moves_plus_x
+PASSED tests/integration/test_godot_vehicle.py::test_forward_at_yaw_90_moves_plus_y
+PASSED tests/integration/test_godot_vehicle.py::test_left_steer_forward_turns_left
+PASSED tests/integration/test_godot_vehicle.py::test_right_steer_forward_turns_right
+PASSED tests/integration/test_godot_vehicle.py::test_reverse_gear_negative_accel_moves_backwards
+PASSED tests/integration/test_godot_vehicle.py::test_reverse_with_left_steer_yaw_decreases
+PASSED tests/integration/test_godot_vehicle.py::test_full_lock_circle_radius_matches_kinematics[1.0]
+PASSED tests/integration/test_godot_vehicle.py::test_full_lock_circle_radius_matches_kinematics[-1.0]
+PASSED tests/integration/test_godot_vehicle.py::test_steering_step_response_dead_time_and_lag
+PASSED tests/integration/test_godot_vehicle.py::test_steering_rate_and_angle_limit
+PASSED tests/integration/test_godot_vehicle.py::test_acceleration_step_response_dead_time_and_lag
+PASSED tests/integration/test_godot_vehicle.py::test_jerk_and_acceleration_limits
+PASSED tests/integration/test_godot_vehicle.py::test_braking_stops_and_holds_never_reverses
+PASSED tests/integration/test_godot_vehicle.py::test_brake_request_against_gear_at_standstill_does_not_push
+PASSED tests/integration/test_godot_vehicle.py::test_reverse_brake_while_moving_backwards
+PASSED tests/integration/test_godot_vehicle.py::test_emergency_brake
+PASSED tests/integration/test_godot_vehicle.py::test_gear_change_refused_while_moving
+PASSED tests/integration/test_godot_vehicle.py::test_collision_with_box_is_reported
+PASSED tests/integration/test_godot_vehicle.py::test_determinism_same_process_and_new_process
+PASSED tests/integration/test_godot_vehicle.py::test_gui_matches_headless
+PASSED tests/integration/test_godot_vehicle.py::test_disconnect_raises_clear_error
+PASSED tests/unit/test_clock_coordinator.py::test_tick_schedule_integer_ratio
+PASSED tests/unit/test_clock_coordinator.py::test_tick_schedule_non_integer_ratio
+PASSED tests/unit/test_clock_coordinator.py::test_time_conversion
+PASSED tests/unit/test_clock_coordinator.py::test_coordinator_chunks_cover_all_events
+PASSED tests/unit/test_controller_faults.py::test_solver_failure_reuses_previous_then_safe_stop
+PASSED tests/unit/test_controller_faults.py::test_expired_trajectory_safe_stop
+PASSED tests/unit/test_controller_faults.py::test_moving_end_without_update_safe_stop
+PASSED tests/unit/test_controller_faults.py::test_no_trajectory_stays_still
+PASSED tests/unit/test_controller_faults.py::test_republished_windows_cause_no_command_jumps
+PASSED tests/unit/test_controller_faults.py::test_late_trajectory_arrival_is_time_consistent
+PASSED tests/unit/test_controller_faults.py::test_stale_and_out_of_order_trajectories_are_ignored
+PASSED tests/unit/test_controller_faults.py::test_command_header_and_validity
+PASSED tests/unit/test_controller_sim.py::test_plant_gear_semantics
+PASSED tests/unit/test_controller_sim.py::test_master_profile_consistent
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[straight_forward]
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[straight_reverse]
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[arc_left]
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[arc_right]
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[reverse_arc_left]
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[reverse_arc_right]
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[s_curve]
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[cusp_forward_reverse]
+PASSED tests/unit/test_controller_tracking.py::test_scenario_tracking[yaw_wrap]
+PASSED tests/unit/test_controller_tracking.py::test_cusp_gear_change_only_at_standstill
+PASSED tests/unit/test_controller_tracking.py::test_independent_of_trajectory_time_step[0.02]
+PASSED tests/unit/test_controller_tracking.py::test_independent_of_trajectory_time_step[0.05]
+PASSED tests/unit/test_controller_tracking.py::test_independent_of_trajectory_time_step[0.1]
+PASSED tests/unit/test_controller_tracking.py::test_independent_of_trajectory_horizon[2.0]
+PASSED tests/unit/test_controller_tracking.py::test_independent_of_trajectory_horizon[5.0]
+PASSED tests/unit/test_controller_tracking.py::test_independent_of_trajectory_horizon[10.0]
+PASSED tests/unit/test_controller_tracking.py::test_controller_rates[20.0]
+PASSED tests/unit/test_controller_tracking.py::test_controller_rates[50.0]
+PASSED tests/unit/test_controller_tracking.py::test_controller_rates[100.0]
+PASSED tests/unit/test_controller_tracking.py::test_actuator_delay_compensation
+PASSED tests/unit/test_controller_tracking.py::test_longitudinal_error_at_stationary_reference_is_corrected
+PASSED tests/unit/test_godot_frame.py::test_point_roundtrip_and_axes
+PASSED tests/unit/test_godot_frame.py::test_forward_direction_matches_map_yaw[0.0]
+PASSED tests/unit/test_godot_frame.py::test_forward_direction_matches_map_yaw[1.5707963267948966]
+PASSED tests/unit/test_godot_frame.py::test_forward_direction_matches_map_yaw[-1.5707963267948966]
+PASSED tests/unit/test_godot_frame.py::test_forward_direction_matches_map_yaw[2.5]
+PASSED tests/unit/test_godot_frame.py::test_forward_direction_matches_map_yaw[-3.0]
+PASSED tests/unit/test_godot_frame.py::test_yaw_zero_forward_is_plus_x_and_yaw_90_is_plus_y
+PASSED tests/unit/test_godot_frame.py::test_left_is_ccw_of_forward[0.0]
+PASSED tests/unit/test_godot_frame.py::test_left_is_ccw_of_forward[1.0]
+PASSED tests/unit/test_godot_frame.py::test_left_is_ccw_of_forward[-2.0]
+PASSED tests/unit/test_godot_frame.py::test_yaw_direction_positive_rot_y_is_ccw
+PASSED tests/unit/test_godot_frame.py::test_pose_roundtrip_wraps_yaw
+PASSED tests/unit/test_godot_frame.py::test_local_vectors_and_reverse
+PASSED tests/unit/test_godot_frame.py::test_vehicle_to_map_and_godot_world_agree
+PASSED tests/unit/test_godot_frame.py::test_rear_axle_footprint_center
+PASSED tests/unit/test_godot_frame.py::test_state_to_vehicle_state
+PASSED tests/unit/test_godot_frame.py::test_reset_request_scene_conversion
+PASSED tests/unit/test_godot_frame.py::test_viz_and_step_requests
+PASSED tests/unit/test_interfaces.py::test_roundtrip_all_types
+PASSED tests/unit/test_interfaces.py::test_schema_mismatch_rejected
+PASSED tests/unit/test_interfaces.py::test_quaternion_yaw
+PASSED tests/unit/test_interfaces.py::test_time_conversion
+PASSED tests/unit/test_interfaces.py::test_sampling_time_based
+PASSED tests/unit/test_interfaces.py::test_sampling_yaw_wrap
+PASSED tests/unit/test_judge.py::test_goal_reached_passes
+PASSED tests/unit/test_judge.py::test_goal_missed_fails
+PASSED tests/unit/test_judge.py::test_expected_rejection_with_still_vehicle_passes
+PASSED tests/unit/test_judge.py::test_rejection_with_motion_or_wrong_status_fails
+PASSED tests/unit/test_judge.py::test_collision_terminates_and_fails
+PASSED tests/unit/test_judge.py::test_footprint_overlap_detected
+PASSED tests/unit/test_judge.py::test_start_in_collision_without_motion_is_not_a_system_collision
+PASSED tests/unit/test_mpc_core.py::test_discretisation_equals_matrix_exponential
+PASSED tests/unit/test_mpc_core.py::test_linearisation_first_order_accurate
+PASSED tests/unit/test_mpc_core.py::test_rk4_constant_curvature_circle
+PASSED tests/unit/test_mpc_core.py::test_accel_bounds_mirror_in_reverse
+PASSED tests/unit/test_mpc_core.py::test_qp_consistent_reference_gives_zero_effort
+PASSED tests/unit/test_mpc_core.py::test_qp_respects_hard_and_soft_constraints
+PASSED tests/unit/test_mpc_core.py::test_qp_reverse_keeps_velocity_nonpositive
+PASSED tests/unit/test_mpc_core.py::test_warm_start_reduces_iterations_and_solve_time
+PASSED tests/unit/test_mpc_core.py::test_reference_yaw_unwrap_and_cusp_clamp
+PASSED tests/unit/test_mpc_core.py::test_reference_undefined_beyond_moving_end
+PASSED tests/unit/test_mpc_core.py::test_gear_manager_lookahead_and_phases
+PASSED tests/unit/test_planner_adapter.py::test_b2_success_one_gear_change
+PASSED tests/unit/test_planner_adapter.py::test_geometric_path_is_planner_agnostic
+PASSED tests/unit/test_planner_adapter.py::test_yaw_wrapped
+PASSED tests/unit/test_planner_adapter.py::test_g4_start_in_collision
+PASSED tests/unit/test_planner_adapter.py::test_g6_invalid_vehicle
+PASSED tests/unit/test_planner_adapter.py::test_g9_unnormalised_yaw
+PASSED tests/unit/test_planner_adapter.py::test_tuple_override_sweep_scenario
+PASSED tests/unit/test_planner_adapter.py::test_planner_config_parsing
+PASSED tests/unit/test_planner_adapter.py::test_invalid_planner_config[{"no_such_field": 1}]
+PASSED tests/unit/test_planner_adapter.py::test_invalid_planner_config[{"planner": "rrt"}]
+PASSED tests/unit/test_planner_adapter.py::test_invalid_planner_config[not json]
+PASSED tests/unit/test_planner_adapter.py::test_invalid_planner_config[[1, 2]]
+PASSED tests/unit/test_planner_adapter.py::test_invalid_planner_config[{"heuristic_weight": 0.5}]
+PASSED tests/unit/test_planner_adapter.py::test_forward_planner_selectable
+PASSED tests/unit/test_planner_adapter.py::test_grid_conversion_row_major
+PASSED tests/unit/test_planner_adapter.py::test_bad_grid_is_invalid_input
+PASSED tests/unit/test_planner_adapter.py::test_start_equals_goal
+PASSED tests/unit/test_planning_policy.py::test_success_first_try_uses_tight_tolerance
+PASSED tests/unit/test_planning_policy.py::test_fallback_after_no_path_drops_tightened_keys
+PASSED tests/unit/test_planning_policy.py::test_no_fallback_on_proofs_or_scenario_tolerance
+PASSED tests/unit/test_planning_policy.py::test_no_fallback_when_search_space_exhausted
+PASSED tests/unit/test_scenario_conversion.py::test_grid_to_boxes_exact_random
+PASSED tests/unit/test_scenario_conversion.py::test_scene_matches_planner_grid[B2]
+PASSED tests/unit/test_scenario_conversion.py::test_scene_matches_planner_grid[C2]
+PASSED tests/unit/test_scenario_conversion.py::test_scene_matches_planner_grid[E10]
+PASSED tests/unit/test_scenario_conversion.py::test_scene_matches_planner_grid[N-003]
+PASSED tests/unit/test_scenario_conversion.py::test_classification_covers_all_fixed
+PASSED tests/unit/test_scenario_conversion.py::test_invalid_vehicle_reaches_planner_unchanged
+PASSED tests/unit/test_trajectory_b2.py::test_b2_profile
+PASSED tests/unit/test_trajectory_b2.py::test_b2_windows
+PASSED tests/unit/test_trajectory_profile.py::test_limits_respected_on_sampled_profile
+PASSED tests/unit/test_trajectory_profile.py::test_signed_velocity_and_gear_on_reverse_segment
+PASSED tests/unit/test_trajectory_profile.py::test_cusp_stop_and_dwell
+PASSED tests/unit/test_trajectory_profile.py::test_stop_duration_dominates_when_steering_matches
+PASSED tests/unit/test_trajectory_profile.py::test_profile_ends_exactly_at_path_end_and_holds
+PASSED tests/unit/test_trajectory_profile.py::test_start_hold_and_initial_steering
+PASSED tests/unit/test_trajectory_profile.py::test_split_at_cusps_shares_cusp_point
+PASSED tests/unit/test_trajectory_profile.py::test_steering_ramp_is_continuous_and_bounded
+PASSED tests/unit/test_trajectory_profile.py::test_limits_for_other_settings[cfg_change0]
+PASSED tests/unit/test_trajectory_profile.py::test_limits_for_other_settings[cfg_change1]
+PASSED tests/unit/test_trajectory_profile.py::test_limits_for_other_settings[cfg_change2]
+PASSED tests/unit/test_trajectory_profile.py::test_limits_for_other_settings[cfg_change3]
+PASSED tests/unit/test_trajectory_profile.py::test_limits_for_other_settings[cfg_change4]
+PASSED tests/unit/test_trajectory_profile.py::test_limits_for_other_settings[cfg_change5]
+PASSED tests/unit/test_trajectory_profile.py::test_short_segment_and_start_equals_goal
+PASSED tests/unit/test_trajectory_profile.py::test_generation_time
+PASSED tests/unit/test_trajectory_revalidation.py::test_exact_rectangle_vs_cell
+PASSED tests/unit/test_trajectory_revalidation.py::test_outside_map_is_collision
+PASSED tests/unit/test_trajectory_revalidation.py::test_revalidation_catches_obstacle_on_path
+PASSED tests/unit/test_trajectory_revalidation.py::test_sweep_bound_applied
+PASSED tests/unit/test_trajectory_stop_point.py::test_undershoot_is_extended_forward
+PASSED tests/unit/test_trajectory_stop_point.py::test_overshoot_is_truncated_in_reverse
+PASSED tests/unit/test_trajectory_stop_point.py::test_arc_extension_follows_curvature
+PASSED tests/unit/test_trajectory_stop_point.py::test_lateral_residual_is_not_touched
+PASSED tests/unit/test_trajectory_stop_point.py::test_extension_respects_safety_margin
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[2.0-0.02]
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[2.0-0.05]
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[2.0-0.1]
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[5.0-0.02]
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[5.0-0.05]
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[5.0-0.1]
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[10.0-0.02]
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[10.0-0.05]
+PASSED tests/unit/test_trajectory_window.py::test_fixed_step_and_start_time[10.0-0.1]
+PASSED tests/unit/test_trajectory_window.py::test_windows_are_mutually_consistent
+PASSED tests/unit/test_trajectory_window.py::test_window_before_start_and_after_end
+PASSED tests/unit/test_trajectory_window.py::test_generator_success_and_status
+PASSED tests/unit/test_trajectory_window.py::test_generator_failed_plan_gives_empty_trajectory
+PASSED tests/unit/test_trajectory_window.py::test_generator_invalid_path
+PASSED tests/unit/test_trajectory_window.py::test_generator_timing_config[0.02-2.0]
+PASSED tests/unit/test_trajectory_window.py::test_generator_timing_config[0.1-10.0]
+188 passed in 234.39s (0:03:54)

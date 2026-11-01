@@ -20,7 +20,8 @@ evaluator (metrics, pass/fail) · recorder (MCAP)   — observers, off the contr
 |---|---|
 | 107 fixed planner scenarios, closed loop | 107 / 107 pass |
 | 100 random scenarios (seed 42), closed loop | 100 / 100 pass |
-| system tests (rates, time step, horizon, delays, faults, determinism, GUI = headless) | 15 / 15 pass |
+| 100 random scenarios (seed 142), closed loop | 100 / 100 pass |
+| complete pytest suite (unit, Godot integration, 17 e2e system tests: rates, time step, horizon, delays, faults, restart, determinism, GUI = headless, replay) | 188 / 188 pass |
 | goal error (186 goal-reaching runs) | median 7 mm / 0.19°, max 8.2 cm¹ / 1.76°; 0 collisions |
 
 ¹ L-pos0.20 sets a 0.20 m planner tolerance; tracking error vs. the planned end ≤ 5 cm in every run.

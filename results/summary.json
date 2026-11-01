@@ -1,1 +1,124 @@
-{"status": "in_progress", "closed_loop": null, "planner_baseline": {"pytest": "301 passed", "regression": "PASSED"}}
+{
+  "status": "complete",
+  "final_commit": "f242668",
+  "closed_loop_final": {
+    "runs": 207,
+    "passed": 207,
+    "by_class": {
+      "feasible": {
+        "runs": 52,
+        "passed": 52,
+        "outcome:goal_reached": 52
+      },
+      "infeasible": {
+        "runs": 4,
+        "passed": 4,
+        "outcome:rejected": 4
+      },
+      "parameter": {
+        "runs": 47,
+        "passed": 47,
+        "outcome:rejected": 7,
+        "outcome:goal_reached": 40
+      },
+      "invalid_input": {
+        "runs": 4,
+        "passed": 4,
+        "outcome:rejected": 4
+      },
+      "randomized": {
+        "runs": 100,
+        "passed": 100,
+        "outcome:goal_reached": 94,
+        "outcome:rejected": 6
+      }
+    },
+    "goal_reached_metrics": {
+      "final_position_error": {
+        "mean": 0.011717906714009662,
+        "median": 0.007296723909329174,
+        "p95": 0.0278068464194009,
+        "max": 0.0821343004776574,
+        "min": 0.0,
+        "n": 186
+      },
+      "final_yaw_error_deg": {
+        "mean": 0.21353937072953721,
+        "median": 0.19267317102972034,
+        "p95": 0.4107849663483062,
+        "max": 1.7587407915926292,
+        "min": 0.0,
+        "n": 186
+      },
+      "path_end_position_error": {
+        "mean": 0.010553616827581106,
+        "median": 0.007216031355321379,
+        "p95": 0.026049666156786822,
+        "max": 0.05035741567770916,
+        "min": 0.0,
+        "n": 186
+      },
+      "path_end_yaw_error_deg": {
+        "mean": 0.1868996849682141,
+        "median": 0.19267317102972034,
+        "p95": 0.38657506064161484,
+        "max": 0.7587407915926405,
+        "min": 0.0,
+        "n": 186
+      },
+      "lateral_error_max": {
+        "mean": 0.007765646250055897,
+        "median": 0.007906776036186555,
+        "p95": 0.011107345870251958,
+        "max": 0.015008270027071727,
+        "min": 0.0,
+        "n": 186
+      },
+      "min_clearance_actual": {
+        "mean": 0.19071689418812382,
+        "median": 0.15520063787654625,
+        "p95": 0.3219630439872757,
+        "max": 1.4319916200872147,
+        "min": 0.020746618195474298,
+        "n": 180
+      },
+      "mpc_solve_time_p95_ms": {
+        "mean": 0.47064485295640646,
+        "median": 0.4664728534407913,
+        "p95": 0.6679518468445167,
+        "max": 0.7343606383074074,
+        "min": 0.0,
+        "n": 186
+      },
+      "controller_frequency": {
+        "mean": 50.0,
+        "median": 50.0,
+        "p95": 50.00000000000001,
+        "max": 50.00000000000001,
+        "min": 49.99999999999999,
+        "n": 186
+      }
+    }
+  },
+  "random_seed7": {
+    "runs": 100,
+    "passed": 100,
+    "failed": 0
+  },
+  "random_seed142": {
+    "runs": 100,
+    "passed": 100,
+    "failed": 0
+  },
+  "pytest_all": "188 passed (148 unit, 23 Godot integration, 17 e2e)",
+  "closed_loop_regression": "PASSED",
+  "planner_upstream": {
+    "pytest": "301 passed",
+    "regression": "PASSED",
+    "run_tests_all_random100": {
+      "behaviour_tests": "60/60",
+      "product_spec": "151/154 (D4, D5, N-094: wall-clock too slow on this host)"
+    }
+  },
+  "report": "docs/final_report.md"
+}
