@@ -213,6 +213,15 @@ map, start, goal, planner overrides) comes from the scenario, not the config.
   (`planner.base_config`), leaving 0.05 m / 1.0° for tracking. Acceptance thresholds are unchanged;
   scenarios with their own tolerance settings (L-*) keep them and are judged with the documented rule in
   test_plan.md. The upstream planner test-suite is still run with upstream defaults.
+  **Accuracy fallback:** a tighter tolerance can make a scene unsolvable within the planner's budget (N-030:
+  NO_PATH after 200k expansions at 1°, solved in 20 s at the default 2°). The planner node therefore re-plans
+  once with the planner's default tolerance when the tight attempt ran out of budget (timeout /
+  max_expansions) — never after a proof (unreachable, start/goal in collision, invalid input) or an
+  exhausted search space. Planning capability is thus never below the upstream defaults; the result records
+  `tolerance_fallback` and the summed planning time.
+* **Random-scene rejections** are accepted only as upstream's spec accepts them (`no_path` /
+  `max_expansions` within the budget, and only where the spec allows a rejection); a wall-clock timeout is
+  a failure.
 * **Final stop-point generation.** When the plan ends short of / past the goal on the same line (longitudinal
   residual only), the trajectory generator moves the final stop onto the goal's projection (truncate, or
   extend along the final curvature after an exact footprint check with the planner's 0.1 m margin).

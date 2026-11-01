@@ -213,6 +213,9 @@ class ScenarioJudge:
             r.append(f"expected {e['expected_status']}, got {names[0]}")
         elif e.get("scenario_class") == "randomized" and not e.get("rejection_allowed"):
             r.append(f"random scene not solved ({names[0]}) and rejection is not allowed by the spec")
+        elif e.get("scenario_class") == "randomized" and names[0] not in ("no_path", "max_expansions"):
+            # upstream spec_check: a rejection counts only as an answer within the search budget
+            r.append(f"random scene rejected by {names[0]}, not within the expansion budget")
         if st == PlanningStatus.ERROR:
             r.append(f"planner error: {self.plan.message[:120]}")
         moved = self.m.max_displacement()

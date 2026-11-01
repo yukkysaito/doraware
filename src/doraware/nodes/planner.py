@@ -5,10 +5,10 @@ State Lattice adapter); the node itself is planner-agnostic.
 """
 from __future__ import annotations
 
-import json
 import time
 
 from ..interfaces.messages import DiagnosticLevel, PlanningRequest, PlanningResult, PlanningStatus
+from ..planning.policy import plan_with_policy
 from .runtime import NodeRuntime
 
 
@@ -24,11 +24,11 @@ def main() -> None:
         if ev["type"] != "INPUT":
             continue
         req: PlanningRequest = rt.decode(ev)
-        base = dict(rt.cfg.get("planner", {}).get("base_config") or {})
-        req.planner_config = json.dumps({**base, **json.loads(req.planner_config or "{}")})
+        pcfg = rt.cfg.get("planner", {})
         t0 = time.perf_counter()
         try:
-            res: PlanningResult = planner.plan(req)
+            res: PlanningResult = plan_with_policy(planner, req, dict(pcfg.get("base_config") or {}),
+                                                   pcfg.get("accuracy_fallback_keys") or ())
         except Exception as exc:  # report, never crash silently
             rt.log.exception("planner crashed")
             res = PlanningResult(request_id=req.request_id, status=PlanningStatus.ERROR,

@@ -65,6 +65,9 @@ planner:
     # Scenarios that set their own tolerance (L-*) override this.
     position_tolerance: 0.05
     yaw_tolerance: 0.017453292519943295   # 1.0 deg
+  # If planning with the tighter tolerance runs out of budget (timeout / max_expansions;
+  # not a proof, not an exhausted search), re-plan once without these keys (planner defaults).
+  accuracy_fallback_keys: [position_tolerance, yaw_tolerance]
 
 trajectory_generator:
   max_forward_speed: 1.5       # [m/s]
