@@ -6,6 +6,7 @@ Results are kept under results/runs/e2e/<test>/ for inspection.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -66,19 +67,20 @@ def test_actuator_delays():
     _assert_goal(r, m)
 
 
+def _states(run_dir):
+    from mcap.reader import make_reader
+    out = []
+    with open(Path(run_dir) / "recording.mcap", "rb") as f:
+        for _, ch, msg in make_reader(f).iter_messages(topics=["vehicle_state"]):
+            d = json.loads(msg.data)
+            p = d["pose"]["position"]
+            out.append((d["header"]["stamp"], p["x"], p["y"], d["twist"]["linear"]["x"], d["steering_angle"]))
+    return np.array(out)
+
+
 def test_determinism():
     """Same scenario and seed twice -> identical vehicle state sequences."""
-    from mcap.reader import make_reader
-
-    def states(run_dir):
-        out = []
-        with open(Path(run_dir) / "recording.mcap", "rb") as f:
-            for _, ch, msg in make_reader(f).iter_messages(topics=["vehicle_state"]):
-                d = json.loads(msg.data)
-                p = d["pose"]["position"]
-                out.append((d["header"]["stamp"], p["x"], p["y"], d["twist"]["linear"]["x"]))
-        return np.array(out)
-
+    states = _states
     r1, _ = _run("det_1")
     r2, _ = _run("det_2")
     a, b = states(r1["run_dir"]), states(r2["run_dir"])
@@ -110,3 +112,14 @@ def test_controller_silence_emergency_brake():
 def test_infeasible_scenario_rejected():
     r, m = _run("g1", sid="G1", record=False)
     assert r["passed"] and r["outcome"] == "rejected", r.get("reasons")
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="GUI needs a display")
+def test_gui_matches_headless():
+    """Rendering (GUI, real-time pacing) must not change the physics."""
+    rh = run_scenario("B2", OUT / "gui_vs_headless" / "headless", [], False, 42, True)
+    rg = run_scenario("B2", OUT / "gui_vs_headless" / "gui", ["timing.realtime_factor=4.0"], True, 42, True)
+    a, b = _states(rh["run_dir"]), _states(rg["run_dir"])
+    n = min(len(a), len(b))
+    assert n > 100 and rh["passed"] and rg["passed"]
+    assert np.array_equal(a[:n], b[:n])

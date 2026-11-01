@@ -151,6 +151,10 @@ class GodotSimulator:
         """Map-frame (x, y) polylines; no reply."""
         self._send(gf.viz_request(planned, predicted, path, text))
 
+    def screenshot(self, path: str, camera: int = 0) -> None:
+        """GUI only: save an upcoming rendered frame (camera 0 top, 1 chase, 2 free); no reply."""
+        self._send({"type": "screenshot", "path": str(path), "camera": int(camera)})
+
     def close(self, timeout: float = 5.0) -> None:
         if self._sock is not None:
             try:

@@ -113,6 +113,7 @@ simulator:
   port: 0                      # 0 = pick a free port
   physics_engine: jolt
   connect_timeout: 30.0
+  screenshot_times: []         # [s, sim] GUI only: save top/chase PNGs into the run directory
 
 evaluation:
   goal_position_tolerance: 0.10    # [m]

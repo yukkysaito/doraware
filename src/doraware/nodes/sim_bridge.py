@@ -49,6 +49,8 @@ class Bridge:
         self.last_state = None
         self.scene: Optional[SimulationScene] = None
         self.controller_silent = False
+        self.shots = sorted(float(x) for x in (self.sim_cfg.get("screenshot_times") or []))
+        self.shots_done = []
 
     # ---------------------------------------------------------- events
     def handle(self, ev) -> None:
@@ -150,6 +152,18 @@ class Bridge:
                     f"lat={self.debug.lateral_error:+.3f} head={self.debug.heading_error:+.3f}"
         self.sim.send_viz(planned=planned, predicted=predicted, path=path, text=text)
 
+    def maybe_screenshot(self) -> None:
+        if self.sim_cfg.get("headless", True):
+            return
+        t = self.step * self.coord.dt
+        for ts in list(self.shots):
+            if t >= ts:
+                self.shots.remove(ts)
+                cam = len(self.shots_done) % 2
+                path = os.path.join(self.rt.run_dir or ".", f"screenshot_{ts:05.1f}s_{'top' if cam == 0 else 'chase'}.png")
+                self.sim.screenshot(path, cam)
+                self.shots_done.append(path)
+
     def run(self) -> None:
         self.pump(lambda: self.scene is not None, 600.0)
         if self.scene is None:
@@ -173,6 +187,7 @@ class Bridge:
                     self.publish()
                 if self.coord.sends_viz(self.step):
                     self.send_viz()
+                    self.maybe_screenshot()
                 if self.rtf > 0:
                     lag = self.step * self.coord.dt / self.rtf - (time.monotonic() - wall0)
                     if lag > 0:
