@@ -206,3 +206,13 @@ map, start, goal, planner overrides) comes from the scenario, not the config.
   timer heartbeat so long plans do not end the run.
 * **Shared-memory lifetime.** A Dora sender must stay alive until receivers map large (SHM) messages; the
   scenario manager therefore lives until `scenario_done`.
+* **Goal-accuracy budget allocation.** The system requirement (0.10 m / 2.0°, measured on the simulated
+  car) cannot be met if the planner may itself end 0.10 m / 2.0° from the goal — in the first full random run
+  six scenes failed exactly that way (plan end error = tolerance, controller error vs. the plan end
+  0.5–2.8 cm / 0.2–1.9°). The planner's terminal tolerance is therefore configured to 0.05 m / 1.0°
+  (`planner.base_config`), leaving 0.05 m / 1.0° for tracking. Acceptance thresholds are unchanged;
+  scenarios with their own tolerance settings (L-*) keep them and are judged with the documented rule in
+  test_plan.md. The upstream planner test-suite is still run with upstream defaults.
+* **Final stop-point generation.** When the plan ends short of / past the goal on the same line (longitudinal
+  residual only), the trajectory generator moves the final stop onto the goal's projection (truncate, or
+  extend along the final curvature after an exact footprint check with the planner's 0.1 m margin).

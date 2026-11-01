@@ -59,6 +59,12 @@ planner:
   # load when many closed loops run in parallel (same as upstream run_tests --time-limit).
   base_config:
     max_planning_time: 120.0
+    # Goal-accuracy budget allocation (system: 0.10 m / 2.0 deg for the physical car):
+    # planner terminal tolerance 0.05 m / 1.0 deg + tracking allowance 0.05 m / 1.0 deg.
+    # With the planner default (0.10 m / 2.0 deg) the plan alone can use the whole budget.
+    # Scenarios that set their own tolerance (L-*) override this.
+    position_tolerance: 0.05
+    yaw_tolerance: 0.017453292519943295   # 1.0 deg
 
 trajectory_generator:
   max_forward_speed: 1.5       # [m/s]
