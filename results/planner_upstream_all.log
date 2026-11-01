@@ -1,0 +1,406 @@
+running 207 scenarios with 12 worker(s) ...
+heuristic tables ready for 23 configuration(s) in 1.8 s
+  [  1/207] ok   A1             success                235 ms  
+  [  2/207] ok   A2             success                165 ms  
+  [  3/207] ok   A3             success                273 ms  
+  [  4/207] ok   A4             success                279 ms  
+  [  5/207] ok   A5             success                312 ms  
+  [  6/207] ok   B1             success                577 ms  
+  [  7/207] ok   B2             success                871 ms  
+  [  8/207] ok   B3             success               1099 ms  
+  [  9/207] ok   B4             success              20185 ms  
+  [ 10/207] ok   B5             success               2553 ms  
+  [ 11/207] ok   B6             success                885 ms  
+  [ 12/207] ok   B7             success                164 ms  
+  [ 13/207] ok   B8             success                872 ms  
+  [ 14/207] ok   B9             success               1242 ms  
+  [ 15/207] ok   B10            success                639 ms  
+  [ 16/207] ok   C1             success                 43 ms  
+  [ 17/207] ok   C2             success               2191 ms  
+  [ 18/207] ok   C3             no_path                967 ms  
+  [ 19/207] ok   C4             no_path                106 ms  
+  [ 20/207] ok   C5             success               4736 ms  
+  [ 21/207] ok   C6             success               2992 ms  
+  [ 22/207] ok   D1             success               2353 ms  
+  [ 23/207] ok   D2             success              20296 ms  
+  [ 24/207] ok   D3             success                886 ms  
+  [ 25/207] ok   D4             timeout              20029 ms  
+  [ 26/207] ok   D5             timeout              20023 ms  
+  [ 27/207] ok   E1             success                417 ms  
+  [ 28/207] ok   E2             success                473 ms  
+  [ 29/207] ok   E3             success                 80 ms  
+  [ 30/207] ok   E4             success               5909 ms  
+  [ 31/207] ok   E5             success                568 ms  
+  [ 32/207] ok   E6             success               1030 ms  
+  [ 33/207] ok   E7             success              14245 ms  
+  [ 34/207] ok   E8             success               2966 ms  
+  [ 35/207] ok   E9             success                281 ms  
+  [ 36/207] ok   E10            success               2254 ms  
+  [ 37/207] ok   F1             success              15290 ms  
+  [ 38/207] ok   F2             success               2516 ms  
+  [ 39/207] ok   F3             success              16249 ms  
+  [ 40/207] ok   F4             success                577 ms  
+  [ 41/207] ok   F5             success                531 ms  
+  [ 42/207] ok   G1             unreachable             50 ms  
+  [ 43/207] ok   G2             unreachable             48 ms  
+  [ 44/207] ok   G3             no_path              20012 ms  
+  [ 45/207] ok   G4             start_in_collision       4 ms  
+  [ 46/207] ok   G5             goal_in_collision        6 ms  
+  [ 47/207] ok   G6             invalid_vehicle          0 ms  
+  [ 48/207] ok   G7             goal_in_collision       13 ms  
+  [ 49/207] ok   G8             success                 45 ms  
+  [ 50/207] ok   G9             success                782 ms  
+  [ 51/207] ok   H1             success               1144 ms  
+  [ 52/207] ok   H2             success                779 ms  
+  [ 53/207] ok   H3             success                521 ms  
+  [ 54/207] ok   H4             success                637 ms  
+  [ 55/207] ok   H5             success                401 ms  
+  [ 56/207] ok   I-xy0.05       success               1286 ms  
+  [ 57/207] ok   I-xy0.10       success               1037 ms  
+  [ 58/207] ok   I-xy0.20       success                901 ms  
+  [ 59/207] ok   I-yaw2.5       success               1337 ms  
+  [ 60/207] ok   I-yaw5         success               1039 ms  
+  [ 61/207] ok   I-yaw10        success                594 ms  
+  [ 62/207] ok   J-steer3       success                463 ms  
+  [ 63/207] ok   J-steer5       success                772 ms  
+  [ 64/207] ok   J-steer7       success                462 ms  
+  [ 65/207] ok   J-len-s        success                886 ms  
+  [ 66/207] ok   J-len-sm       success                903 ms  
+  [ 67/207] ok   J-len-sml      success                791 ms  
+  [ 68/207] ok   K-switch0      success               4227 ms  
+  [ 69/207] ok   K-switch5      success                879 ms  
+  [ 70/207] ok   K-switch20     success               2381 ms  
+  [ 71/207] ok   K-reverse1     success                745 ms  
+  [ 72/207] ok   K-reverse1.5   success                886 ms  
+  [ 73/207] ok   K-reverse3     success               1082 ms  
+  [ 74/207] ok   K-steer0       success               1641 ms  
+  [ 75/207] ok   K-steer0.3     success                871 ms  
+  [ 76/207] ok   K-steer1       success                773 ms  
+  [ 77/207] ok   K-steerchange0 success                927 ms  
+  [ 78/207] ok   K-steerchange0.5 success                885 ms  
+  [ 79/207] ok   K-steerchange2 success                869 ms  
+  [ 80/207] ok   K-clearance0   success                858 ms  
+  [ 81/207] ok   K-clearance1   success                885 ms  
+  [ 82/207] ok   K-clearance5   success                909 ms  
+  [ 83/207] ok   F-rectangle-B3 success               1027 ms  
+  [ 84/207] ok   F-circles-B3   goal_in_collision       13 ms  
+  [ 85/207] ok   F-rectangle-E3 success                 83 ms  
+  [ 86/207] ok   F-circles-E3   timeout              20011 ms  
+  [ 87/207] ok   K-switchB4-0   success              21419 ms  
+  [ 88/207] ok   K-switchB4-5   success              20159 ms  
+  [ 89/207] ok   K-switchB4-20  timeout              20016 ms  
+  [ 90/207] ok   K-margin0.00   success               9060 ms  
+  [ 91/207] ok   K-margin0.05   no_path               1813 ms  
+  [ 92/207] ok   K-margin0.10   no_path                971 ms  
+  [ 93/207] ok   L-pos0.05      success                775 ms  
+  [ 94/207] ok   L-pos0.10      success                799 ms  
+  [ 95/207] ok   L-pos0.20      success                782 ms  
+  [ 96/207] ok   L-yaw1         success                785 ms  
+  [ 97/207] ok   L-yaw3         success                784 ms  
+  [ 98/207] ok   L-yaw5         success                807 ms  
+  [ 99/207] ok   L-noanalytic   success                855 ms  
+  [100/207] ok   M1-L           success               2405 ms  
+  [101/207] ok   M1-R           success               2386 ms  
+  [102/207] ok   M2-L           success               2934 ms  
+  [103/207] ok   M2-R           success               2128 ms  
+  [104/207] ok   M3-L           success                414 ms  
+  [105/207] ok   M3-R           success                368 ms  
+  [106/207] ok   M4-L           success               1601 ms  
+  [107/207] ok   M4-R           success               5993 ms  
+  [108/207] ok   N-000          success               2213 ms  
+  [109/207] ok   N-001          no_path               1193 ms  
+  [110/207] ok   N-002          success                118 ms  
+  [111/207] ok   N-003          success               1316 ms  
+  [112/207] ok   N-004          success              12477 ms  
+  [113/207] ok   N-005          success               1965 ms  
+  [114/207] ok   N-006          success               1661 ms  
+  [115/207] ok   N-007          success               2460 ms  
+  [116/207] ok   N-008          success               1747 ms  
+  [117/207] ok   N-009          success               7348 ms  
+  [118/207] ok   N-010          success              20070 ms  
+  [119/207] ok   N-011          success                418 ms  
+  [120/207] ok   N-012          success                341 ms  
+  [121/207] ok   N-013          success                814 ms  
+  [122/207] ok   N-014          success               4878 ms  
+  [123/207] ok   N-015          success                925 ms  
+  [124/207] ok   N-016          success               2334 ms  
+  [125/207] ok   N-017          success               6491 ms  
+  [126/207] ok   N-018          success               2416 ms  
+  [127/207] ok   N-019          success                235 ms  
+  [128/207] ok   N-020          success               1558 ms  
+  [129/207] ok   N-021          success              11974 ms  
+  [130/207] ok   N-022          success               1288 ms  
+  [131/207] ok   N-023          success                658 ms  
+  [132/207] ok   N-024          no_path               2801 ms  
+  [133/207] ok   N-025          success                825 ms  
+  [134/207] ok   N-026          success                729 ms  
+  [135/207] ok   N-027          success                519 ms  
+  [136/207] ok   N-028          success               2968 ms  
+  [137/207] ok   N-029          success               1331 ms  
+  [138/207] ok   N-030          success              20166 ms  
+  [139/207] ok   N-031          success                523 ms  
+  [140/207] ok   N-032          success               3701 ms  
+  [141/207] ok   N-033          success                566 ms  
+  [142/207] ok   N-034          success               2748 ms  
+  [143/207] ok   N-035          success              20091 ms  
+  [144/207] ok   N-036          success                466 ms  
+  [145/207] ok   N-037          success               7175 ms  
+  [146/207] ok   N-038          success                764 ms  
+  [147/207] ok   N-039          success                405 ms  
+  [148/207] ok   N-040          success              20030 ms  
+  [149/207] ok   N-041          success                800 ms  
+  [150/207] ok   N-042          success                482 ms  
+  [151/207] ok   N-043          success                 83 ms  
+  [152/207] ok   N-044          success               1136 ms  
+  [153/207] ok   N-045          success              16661 ms  
+  [154/207] ok   N-046          success                720 ms  
+  [155/207] ok   N-047          success                981 ms  
+  [156/207] ok   N-048          success                187 ms  
+  [157/207] ok   N-049          success                445 ms  
+  [158/207] ok   N-050          success                196 ms  
+  [159/207] ok   N-051          success               1038 ms  
+  [160/207] ok   N-052          success                564 ms  
+  [161/207] ok   N-053          success              14791 ms  
+  [162/207] ok   N-054          success               3434 ms  
+  [163/207] ok   N-055          success               9994 ms  
+  [164/207] ok   N-056          no_path               1787 ms  
+  [165/207] ok   N-057          success                815 ms  
+  [166/207] ok   N-058          success               1477 ms  
+  [167/207] ok   N-059          success               1404 ms  
+  [168/207] ok   N-060          success                499 ms  
+  [169/207] ok   N-061          success               1044 ms  
+  [170/207] ok   N-062          success              20025 ms  
+  [171/207] ok   N-063          no_path               2317 ms  
+  [172/207] ok   N-064          success               1766 ms  
+  [173/207] ok   N-065          success                442 ms  
+  [174/207] ok   N-066          success                883 ms  
+  [175/207] ok   N-067          success               3077 ms  
+  [176/207] ok   N-068          success               1408 ms  
+  [177/207] ok   N-069          success               2950 ms  
+  [178/207] ok   N-070          success                456 ms  
+  [179/207] ok   N-071          success                656 ms  
+  [180/207] ok   N-072          success               1093 ms  
+  [181/207] ok   N-073          success               2689 ms  
+  [182/207] ok   N-074          success                463 ms  
+  [183/207] ok   N-075          success                822 ms  
+  [184/207] ok   N-076          success               8370 ms  
+  [185/207] ok   N-077          success                311 ms  
+  [186/207] ok   N-078          success              11811 ms  
+  [187/207] ok   N-079          success                447 ms  
+  [188/207] ok   N-080          success               5345 ms  
+  [189/207] ok   N-081          success                605 ms  
+  [190/207] ok   N-082          success               1331 ms  
+  [191/207] ok   N-083          success               1212 ms  
+  [192/207] ok   N-084          success               3740 ms  
+  [193/207] ok   N-085          success               2482 ms  
+  [194/207] ok   N-086          success               5014 ms  
+  [195/207] ok   N-087          success                484 ms  
+  [196/207] ok   N-088          success               2362 ms  
+  [197/207] ok   N-089          success               1635 ms  
+  [198/207] ok   N-090          success                 98 ms  
+  [199/207] ok   N-091          success               2821 ms  
+  [200/207] ok   N-092          success                973 ms  
+  [201/207] ok   N-093          success               6576 ms  
+  [202/207] ok   N-094          timeout              20029 ms  
+  [203/207] ok   N-095          success               6701 ms  
+  [204/207] ok   N-096          success              20031 ms  
+  [205/207] ok   N-097          success               9995 ms  
+  [206/207] ok   N-098          success               8260 ms  
+  [207/207] ok   N-099          no_path               1551 ms  
+
+== Tests: 60/60 passed ==
+  test                          expected                                    result                            pass
+  A1 Straight forward           success, <= 0 gear changes, forward only    success, 0 gear change(s)         ok
+  A2 Straight reverse           success, <= 0 gear changes, reverse only    success, 0 gear change(s)         ok
+  A3 Gentle turn (40 deg)       success, <= 0 gear changes, forward only    success, 0 gear change(s)         ok
+  A4 90 deg turn                success, <= 0 gear changes, forward only    success, 0 gear change(s)         ok
+  A5 180 deg heading change     success, <= 2 gear changes                  success, 0 gear change(s)         ok
+  B1 Wide slot, no neighbours   success, >= 1                               success, 1 gear change(s)         ok
+  B2 Normal slot, neighbours bo success, >= 1                               success, 1 gear change(s)         ok
+  B3 Narrow slot                success, >= 1                               success, 1 gear change(s)         ok
+  B4 Very narrow slot (near lim success, >= 1                               success, 3 gear change(s)         ok
+  B5 Start offset left          success, >= 1                               success, 1 gear change(s)         ok
+  B6 Start offset right         success, >= 1                               success, 1 gear change(s)         ok
+  B7 Start too close to slot    success, >= 1                               success, 1 gear change(s)         ok
+  B8 Far start                  success, >= 1                               success, 1 gear change(s)         ok
+  B9 Initial yaw +15 deg        success, >= 1                               success, 1 gear change(s)         ok
+  B10 Initial yaw -15 deg       success, >= 1                               success, 1 gear change(s)         ok
+  C1 Wide parallel space        success, <= 2 gear changes                  success, 0 gear change(s)         ok
+  C2 Normal parallel space      success, >= 1                               success, 1 gear change(s)         ok
+  C3 Tight parallel space       reject: no_path within 20 s                 no_path                           ok
+  C5 Start very close to parked success, >= 1                               success, 1 gear change(s)         ok
+  C6 Parallel, other side of th success, >= 1                               success, 1 gear change(s)         ok
+  D1 One switch required        success, >= 1                               success, 1 gear change(s)         ok
+  D2 Two switches required      success, >= 2                               success, 2 gear change(s)         ok
+  D3 Narrow aisle perpendicular success, >= 1                               success, 1 gear change(s)         ok
+  E1 Single obstacle            success, <= 0 gear changes                  success, 0 gear change(s)         ok
+  E2 Two obstacles              success, <= 0 gear changes                  success, 0 gear change(s)         ok
+  E3 Narrow passage             success, <= 0 gear changes                  success, 0 gear change(s)         ok
+  E4 Offset narrow passages     success                                     success, 0 gear change(s)         ok
+  E5 Pillar at slot entrance    success, >= 1                               success, 1 gear change(s)         ok
+  E6 Pillars at rear corners    success, >= 1                               success, 1 gear change(s)         ok
+  E7 Wall on one side           success                                     success, 0 gear change(s)         ok
+  E8 Narrow corridor (walls bot success, <= 0 gear changes                  success, 0 gear change(s)         ok
+  E9 L-shaped obstacle          success                                     success, 0 gear change(s)         ok
+  E10 U-shaped trap             success                                     success, 0 gear change(s)         ok
+  F1 Front outer corner close   success                                     success, 1 gear change(s)         ok
+  F2 Rear corners close (garage success, >= 1                               success, 1 gear change(s)         ok
+  F3 Side swipe                 success                                     success, 0 gear change(s)         ok
+  F4 Rotation collision         success                                     success, 0 gear change(s)         ok
+  F5 Thin obstacles (intermedia success                                     success, 0 gear change(s)         ok
+  G1 Goal fully enclosed        fail safely within 60 s                     unreachable                       ok
+  G2 Passage narrower than vehi fail safely within 60 s                     unreachable                       ok
+  G3 Turn-around impossible     fail safely within 60 s                     no_path                           ok
+  G4 Start in collision         reject: start_in_collision within 5 s       start_in_collision                ok
+  G5 Goal in collision          reject: goal_in_collision within 5 s        goal_in_collision                 ok
+  G6 Invalid vehicle parameter  raise InvalidVehicleParameterError          invalid_vehicle                   ok
+  G7 Goal outside the map       reject: goal_in_collision within 5 s        goal_in_collision                 ok
+  G8 Start equals goal          success, <= 0 gear changes                  success, 0 gear change(s)         ok
+  G9 Unnormalised goal yaw      success, <= 3 gear changes                  success, 1 gear change(s)         ok
+  H1 Small car                  success, >= 1                               success, 1 gear change(s)         ok
+  H2 Standard sedan             success, >= 1                               success, 1 gear change(s)         ok
+  H3 Large SUV                  success, >= 1                               success, 1 gear change(s)         ok
+  H4 Long wheelbase             success, >= 1                               success, 1 gear change(s)         ok
+  H5 Sedan, reduced steering    success, >= 1                               success, 1 gear change(s)         ok
+  M1-L Perpendicular (left)     success, >= 1                               success, 1 gear change(s)         ok
+  M1-R Perpendicular (right)    success, >= 1                               success, 1 gear change(s)         ok
+  M2-L Parallel (left)          success, >= 1                               success, 1 gear change(s)         ok
+  M2-R Parallel (right)         success, >= 1                               success, 1 gear change(s)         ok
+  M3-L Obstacle avoidance (left success, <= 0 gear changes                  success, 0 gear change(s)         ok
+  M3-R Obstacle avoidance (righ success, <= 0 gear changes                  success, 0 gear change(s)         ok
+  M4-L Offset passages (left)   success                                     success, 0 gear change(s)         ok
+  M4-R Offset passages (right)  success                                     success, 0 gear change(s)         ok
+
+== Product specification compliance ==
+  difficulty           pass
+  easy           32/32   100%
+  normal         86/86   100%
+  hard           33/36    92%
+  all           151/154   98%
+  FAIL D4             (hard, spec <= 3 changes): not solved (timeout) [rejection allowed but too slow]
+  FAIL D5             (hard, spec <= 3 changes): not solved (timeout) [rejection allowed but too slow]
+  FAIL N-094          (hard, spec <= 3 changes): not solved (timeout)
+
+== Benchmark (198 scenarios; tests and benchmark overlap) ==
+
+  Quality (solved cases). road/slot manoeuvre: shortest move before a gear change in the
+  aisle / within half a vehicle length of the slot; steer hold: shortest distance a steering
+  direction is kept (a few cm = steering spike)
+  difficulty       solved  <=1 change   gear changes  road move  slot move  steer hold  min clear  goal err   length
+  easy         32/32 100%        100%   0.66 (max 1)     4.95 m     0.43 m      0.31 m     0.12 m     0.067     15.1
+  normal      122/124 98%         98%   0.93 (max 2)     1.04 m     0.42 m      0.30 m     0.11 m     0.100     16.1
+  hard          29/42 69%         55%   1.72 (max 3)     1.02 m     0.43 m      0.30 m     0.03 m     0.075     15.0
+  all         183/198 92%         91%   1.01 (max 3)     1.02 m     0.42 m      0.30 m     0.03 m     0.100     15.8
+
+  Gear changes per solved case (number of cases)
+  difficulty      0     1     2     3   >=4   unsolved
+  easy           11    21     0     0     0        0
+  normal         11   108     3     0     0        2
+  hard            1    15     4     9     0       13
+  all            23   144     7     9     0       15
+
+  Planning time (all cases)
+  difficulty     median       p95       max
+  easy            542ms    9231ms   14245ms
+  normal         1028ms    9734ms   20296ms
+  hard           2939ms   20166ms   21419ms
+  all            1038ms   20029ms   21419ms
+
+  Mean gear changes by scene type (solved / cases)
+  scene                               easy          normal            hard
+  basic                         0.00 (5/5)                                
+  collision                                     0.43 (7/9)                
+  cost                                        1.00 (15/15)      3.00 (3/6)
+  maneuver                                      1.33 (3/3)         - (0/2)
+  obstacle                      0.00 (4/4)      0.40 (5/5)      0.00 (1/1)
+  parallel                      0.00 (1/1)      1.00 (3/3)         - (0/2)
+  perpendicular                 1.00 (1/1)      1.00 (7/7)      2.00 (2/2)
+  primitive                                     1.00 (6/6)                
+  random-parallel             0.92 (12/12)    1.07 (28/28)    2.08 (13/18)
+  random-perpendicular          1.00 (9/9)    1.00 (22/22)    1.00 (10/11)
+  resolution                                    1.00 (6/6)                
+  symmetry                                      0.50 (8/8)                
+  tolerance                                     1.00 (7/7)                
+  vehicle                                       1.00 (5/5)                
+
+  Unsolved: C3(hard, no_path), C4(hard, no_path), D4(hard, timeout), D5(hard, timeout), F-circles-B3(normal, goal_in_collision), F-circles-E3(normal, timeout), K-switchB4-20(hard, timeout), K-margin0.05(hard, no_path), K-margin0.10(hard, no_path), N-001(hard, no_path), N-024(hard, no_path), N-056(hard, no_path), N-063(hard, no_path), N-094(hard, timeout), N-099(hard, no_path)
+
+== Parameter sweeps ==
+[I-xy]    ok  time ms   nodes changes road move  length
+  I-xy0.05           yes     1286    1066       1      7.43    17.0
+  I-xy0.10           yes     1037     898       1      7.10    16.3
+  I-xy0.20           yes      901     742       1      7.40    16.9
+[I-yaw]    ok  time ms   nodes changes road move  length
+  I-yaw2.5           yes     1337    1204       1      7.36    16.9
+  I-yaw5             yes     1039     898       1      7.10    16.3
+  I-yaw10            yes      594     483       1      7.46    16.9
+[J-steer]    ok  time ms   nodes changes road move  length
+  J-steer3           yes      463     506       1      7.51    16.9
+  J-steer5           yes      772     689       1      7.04    15.9
+  J-steer7           yes      462     404       1      7.13    16.2
+[J-len]    ok  time ms   nodes changes road move  length
+  J-len-s            yes      886    1392       1      7.37    16.3
+  J-len-sm           yes      903     825       1      7.43    16.5
+  J-len-sml          yes      791     689       1      7.04    15.9
+[K-switch]    ok  time ms   nodes changes road move  length
+  K-switch0          yes     4227    3414       1      8.31    18.8
+  K-switch5          yes      879     748       1      7.20    16.7
+  K-switch20         yes     2381    2473       1      7.01    16.6
+[K-reverse]    ok  time ms   nodes changes road move  length
+  K-reverse1         yes      745     658       1      7.12    16.7
+  K-reverse1.5       yes      886     750       1      7.12    16.7
+  K-reverse3         yes     1082     981       1      7.11    16.7
+[K-steer]    ok  time ms   nodes changes road move  length
+  K-steer0           yes     1641    1383       1      7.11    16.7
+  K-steer0.3         yes      871     750       1      7.12    16.7
+  K-steer1           yes      773     657       1      7.12    16.7
+[K-steerchange]    ok  time ms   nodes changes road move  length
+  K-steerchange0     yes      927     818       1      6.81    16.0
+  K-steerchange0.5   yes      885     750       1      7.12    16.7
+  K-steerchange2     yes      869     767       1      6.82    16.2
+[K-clearance]    ok  time ms   nodes changes road move  length
+  K-clearance0       yes      858     739       1      7.10    16.6
+  K-clearance1       yes      885     750       1      7.12    16.7
+  K-clearance5       yes      909     777       1      7.12    16.7
+[F-method-B3]    ok  time ms   nodes changes road move  length
+  F-rectangle-B3     yes     1027     898       1      7.10    16.3
+  F-circles-B3        no       13       0       -         -       -
+[F-method-E3]    ok  time ms   nodes changes road move  length
+  F-rectangle-E3     yes       83       2       0         -    29.0
+  F-circles-E3        no    20011   31296       -         -       -
+[K-switch-narrow]    ok  time ms   nodes changes road move  length
+  K-switchB4-0       yes    21419   15635       3      1.09    20.9
+  K-switchB4-5       yes    20159   24706       3      1.03    17.7
+  K-switchB4-20       no    20016   27656       -         -       -
+[K-margin]    ok  time ms   nodes changes road move  length
+  K-margin0.00       yes     9060    7949       3         -     8.2
+  K-margin0.05        no     1813    2365       -         -       -
+  K-margin0.10        no      971    1290       -         -       -
+[L-pos]    ok  time ms   nodes changes road move  length
+  L-pos0.05          yes      775     689       1      7.04    15.9
+  L-pos0.10          yes      799     689       1      7.04    15.9
+  L-pos0.20          yes      782     689       1      7.04    15.9
+[L-yaw]    ok  time ms   nodes changes road move  length
+  L-yaw1             yes      785     689       1      7.04    15.9
+  L-yaw3             yes      784     689       1      7.04    15.9
+  L-yaw5             yes      807     689       1      7.04    15.9
+[L-noanalytic]    ok  time ms   nodes changes road move  length
+  L-noanalytic       yes      855     878       1      7.53    17.0
+[M-perp]    ok  time ms   nodes changes road move  length
+  M1-L               yes     2405    2608       1      7.77    16.9
+  M1-R               yes     2386    2599       1      7.77    16.9
+[M-par]    ok  time ms   nodes changes road move  length
+  M2-L               yes     2934    2842       1         -     8.0
+  M2-R               yes     2128    2305       1         -     8.1
+[M-obs]    ok  time ms   nodes changes road move  length
+  M3-L               yes      414     411       0         -    32.0
+  M3-R               yes      368     411       0         -    32.0
+[M-obs2]    ok  time ms   nodes changes road move  length
+  M4-L               yes     1601    1353       0         -    35.9
+  M4-R               yes     5993    5307       0         -    35.9
+
+wall time 78.2 s (12 workers)
+
+real	1m27.636s
+user	13m9.878s
+sys	0m12.865s
