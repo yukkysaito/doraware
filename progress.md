@@ -16,8 +16,16 @@ _Started 2026-11-01 23:58 JST._
 - Batch of 12: 10 pass; fixed G4 (scenario starts in collision → judged as pre-existing) and H3
   (Dora 1.1 stops dataflows after ~120 s without traffic → 5 s heartbeat timer).
 
+- fixed_v1 (mixed config): 103/107. Fixes: steering control margin, planner wall limit, revalidation density.
+- Independent review (12 findings) addressed: tick-accurate limiter, empty trajectory = stop, initial steering,
+  stricter judge (timeouts, gear change while moving, actual directions, real-time compute, propulsion/braking).
+- e2e system tests: 14/14 (timing variants, rates, delays, faults, determinism, GUI==headless).
+- GUI verified with screenshots (results/runs/gui_b2/B2/*.png).
+- full_v2: 201/207 (all 107 fixed pass); 6 random failures = planner end tolerance consuming the goal budget
+  → stop-point snapping + planner tolerance allocation 0.05 m / 1°.
+
 ## In progress
-- Full fixed-suite run (results/runs/fixed_v1).
+- Clean full run v3 (results/runs/full_v3), then regression baseline, upstream planner run_tests --all --random 100.
 
 ## Known issues / observations
 - Measured jerk at stop instants is large (physical stop transient); commanded jerk respects 3 m/s³.

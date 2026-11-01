@@ -1,7 +1,6 @@
 # Next steps
-1. Integrate Godot simulator, MPC, trajectory generator (agents).
-2. Write trajectory_generator and controller Dora nodes.
-3. First B2 closed-loop run (headless), fix integration issues.
-4. Run all fixed scenarios, analyze failures, iterate.
-5. Random 100, determinism / timing / fault-injection tests, GUI check.
-6. Docs: README, test_plan, final report.
+1. Analyze full_v3 (fixed 107 + random 100); fix any failure with a recorded hypothesis.
+2. Regression baseline (`python -m doraware.evaluation.regression --update-baseline`).
+3. Upstream planner: run_tests.py --all --random 100 (Phase 4 requirement).
+4. Multi-seed random runs (seeds 1, 2) for additional coverage.
+5. Final report docs/final_report.md, results/summary.json, README polish.
