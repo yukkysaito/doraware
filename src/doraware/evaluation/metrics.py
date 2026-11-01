@@ -118,6 +118,9 @@ class ClosedLoopMetrics:
         self.solver_ok = 0
         self.solver_total = 0
         self.solve_times: List[float] = []
+        self.compute_times: List[float] = []
+        self.cmd_propulsion: List[float] = []
+        self.cmd_braking: List[float] = []
         self.modes: Dict[str, int] = {}
         self.first_collision_time: Optional[float] = None
         self._n_states = 0
@@ -188,9 +191,16 @@ class ClosedLoopMetrics:
         self.cmd_acc.append(c.target_acceleration)
         self.cmd_steer.append(c.target_steering_angle)
         self.cmd_gear.append(int(c.gear_request))
+        # sign relative to the engaged gear: + propels in the gear's direction, - brakes
+        d = Gear(self.gear[-1]).direction if self.gear else 0
+        if d:
+            (self.cmd_propulsion if c.target_acceleration * d >= 0 else self.cmd_braking).append(
+                abs(c.target_acceleration))
 
     def on_debug(self, d: ControlDebug) -> None:
         self.modes[d.mode] = self.modes.get(d.mode, 0) + 1
+        if d.compute_time > 0:
+            self.compute_times.append(d.compute_time)
         if d.solver_status in ("", "no_valid_trajectory"):
             return   # no QP was solved in this step (hold / gear change / fallback without trajectory)
         self.solver_total += 1
@@ -272,6 +282,10 @@ class ClosedLoopMetrics:
             # a gear change while moving is a defect (should be impossible in the simulator)
             g = np.asarray(self.gear)
             out["gear_changes_while_moving"] = int(np.count_nonzero((g[1:] != g[:-1]) & moving[1:]))
+            ds = np.hypot(np.diff(np.asarray(self.pose)[:, 0]), np.diff(np.asarray(self.pose)[:, 1]))
+            sp = np.asarray(self.speed)[1:]
+            out["driven_forward_distance"] = float(ds[sp > 0.02].sum())
+            out["driven_reverse_distance"] = float(ds[sp < -0.02].sum())
         ct = np.asarray(self.cmd_t)
         if len(ct) > 2:
             ca, cs = np.asarray(self.cmd_acc), np.asarray(self.cmd_steer)
@@ -298,6 +312,11 @@ class ClosedLoopMetrics:
         out["mpc_solve_time_mean_ms"] = float(st.mean() * 1e3)
         out["mpc_solve_time_p95_ms"] = float(np.percentile(st, 95) * 1e3)
         out["mpc_solve_time_max_ms"] = float(st.max() * 1e3)
+        ct = np.asarray(self.compute_times) if self.compute_times else np.zeros(1)
+        out["controller_compute_time_p95_ms"] = float(np.percentile(ct, 95) * 1e3)
+        out["controller_compute_time_max_ms"] = float(ct.max() * 1e3)
+        out["cmd_max_propulsion"] = max(self.cmd_propulsion, default=0.0)
+        out["cmd_max_braking"] = max(self.cmd_braking, default=0.0)
         out["controller_modes"] = dict(self.modes)
         out["sim_duration"] = float(self.t[-1]) if self.t else 0.0
         return out

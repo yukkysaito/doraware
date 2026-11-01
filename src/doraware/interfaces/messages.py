@@ -245,7 +245,8 @@ class ControlDebug:
     header: Header = field(default_factory=Header)
     mode: str = ""                          # e.g. "track", "gear_change", "hold", "fallback"
     solver_status: str = ""
-    solve_time: float = 0.0                 # [s, wall]
+    solve_time: float = 0.0                 # [s, wall] QP solve only
+    compute_time: float = 0.0               # [s, wall] whole controller step
     iterations: int = 0
     cost: float = 0.0
     reference_time: int = 0                 # [ns, sim] trajectory time used for this step

@@ -28,6 +28,8 @@ def main() -> None:
     have_result = False
     status_sent = False
     current_t = [0]
+    current_steer = [None]   # measured steering: the start hold rotates the wheels from here
+    gave_up = False
 
     def on_event(ev):
         nonlocal request, gen, have_result
@@ -39,7 +41,7 @@ def main() -> None:
             if gen is None:
                 rt.log.error("planning result before request")
                 return
-            gen.on_planning_result(msg, request.map, plan_start_ns=current_t[0])
+            gen.on_planning_result(msg, request.map, plan_start_ns=current_t[0], initial_steering=current_steer[0])
             have_result = True
         return msg
 
@@ -52,15 +54,17 @@ def main() -> None:
         state: VehicleState = rt.decode(ev)
         t_ns = state.header.stamp
         current_t[0] = t_ns
+        current_steer[0] = float(state.steering_angle)
         if not ticks.is_tick(ns_to_step(t_ns, physics_hz)):
             continue
         if silence_after is not None and to_sec(t_ns) >= float(silence_after):
             continue  # fault injection: the planning pipeline went silent
-        while not have_result:
+        while not have_result and not gave_up:
             got, timed_out = rt.wait_for(lambda e: e["id"] in ("planning_request", "planning_result"), plan_wait)
             if got is None:
                 rt.diagnose(t_ns, DiagnosticLevel.ERROR, "no planning result (timeout)" if timed_out else "closed",
                             output="trajectory_status")
+                gave_up = True   # do not block every later tick; the controller stops safely
                 break
             on_event(got)
         if gen is None:

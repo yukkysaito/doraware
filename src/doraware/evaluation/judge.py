@@ -170,6 +170,18 @@ class ScenarioJudge:
             r.append(f"terminal yaw tracking error {g['path_end_yaw_error_deg']:.2f} deg")
         s = self.m.summary()
         r += self._constraint_reasons(s)
+        if s.get("command_timeouts", 0):
+            r.append(f"{s['command_timeouts']} control command timeouts (emergency braking / lockstep broken)")
+        if s.get("gear_changes_while_moving", 0):
+            r.append(f"{s['gear_changes_while_moving']} gear changes while moving")
+        if e.get("allowed_directions") == "forward" and s.get("driven_reverse_distance", 0.0) > 0.05:
+            r.append(f"vehicle reversed {s['driven_reverse_distance']:.2f} m (forward only)")
+        if e.get("allowed_directions") == "reverse" and s.get("driven_forward_distance", 0.0) > 0.05:
+            r.append(f"vehicle drove forward {s['driven_forward_distance']:.2f} m (reverse only)")
+        budget_ms = 1e3 / c["min_controller_hz"]
+        if s.get("controller_compute_time_p95_ms", 0.0) > budget_ms:
+            r.append(f"controller p95 compute {s['controller_compute_time_p95_ms']:.1f} ms > {budget_ms:.0f} ms "
+                     f"(not real-time capable at {c['min_controller_hz']:g} Hz)")
         if s.get("controller_frequency", 0.0) < c["min_controller_hz"]:
             r.append(f"controller frequency {s.get('controller_frequency', 0):.1f} Hz")
         return r
@@ -178,7 +190,8 @@ class ScenarioJudge:
         """Issued commands must respect the configured vehicle limits."""
         v, r, eps = self.m.vehicle, [], 1e-6
         checks = [("cmd_max_steering_angle", v.max_steer_angle), ("cmd_max_steering_rate", v.max_steer_rate),
-                  ("cmd_max_jerk", v.max_jerk), ("cmd_max_acceleration", max(v.max_acceleration, v.max_deceleration))]
+                  ("cmd_max_jerk", v.max_jerk), ("cmd_max_propulsion", v.max_acceleration),
+                  ("cmd_max_braking", v.max_deceleration)]
         for key, lim in checks:
             if s.get(key, 0.0) > lim + eps:
                 r.append(f"{key} {s[key]:.3f} > limit {lim:.3f}")

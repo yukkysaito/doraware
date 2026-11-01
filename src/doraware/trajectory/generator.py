@@ -24,6 +24,38 @@ from .revalidation import RevalidationResult, revalidate
 from .window import empty_trajectory, make_trajectory
 
 
+REVALIDATION_DS = 0.005   # [m] pose spacing of the revalidation (sweep bound ~ 5 mm)
+
+
+def densify_poses(poses: np.ndarray, ds: float) -> np.ndarray:
+    """Linear interpolation (yaw on the circle) so consecutive poses are <= ds apart;
+    the original poses are kept."""
+    p = np.asarray(poses, dtype=float)
+    if len(p) < 2:
+        return p
+    out = [p[:1]]
+    for a, b in zip(p[:-1], p[1:]):
+        n = max(1, int(np.ceil(np.hypot(b[0] - a[0], b[1] - a[1]) / ds)))
+        w = np.arange(1, n + 1)[:, None] / n
+        dyaw = (b[2] - a[2] + np.pi) % (2 * np.pi) - np.pi
+        out.append(np.column_stack([a[0] + w[:, 0] * (b[0] - a[0]), a[1] + w[:, 0] * (b[1] - a[1]),
+                                    a[2] + w[:, 0] * dyaw]))
+    return np.vstack(out)
+
+
+def pose_curvature_bound(poses: np.ndarray) -> float:
+    """max |d yaw| / ds between consecutive poses: the yaw rate per distance that the
+    linear interpolation between them actually has (sound sweep bound, no reliance on
+    the curvature array being consistent with the poses)."""
+    p = np.asarray(poses, dtype=float)
+    if len(p) < 2:
+        return 0.0
+    ds = np.hypot(np.diff(p[:, 0]), np.diff(p[:, 1]))
+    dyaw = np.abs((np.diff(p[:, 2]) + np.pi) % (2 * np.pi) - np.pi)
+    ok = ds > 1e-9
+    return float(np.max(dyaw[ok] / ds[ok])) if ok.any() else 0.0
+
+
 class TrajectoryStatus(IntEnum):
     WAITING = 0                 # no PlanningResult received yet
     OK = 1
@@ -68,9 +100,9 @@ class TrajectoryGenerator:
         except (InvalidPathError, ValueError, RuntimeError) as exc:
             return self._set(TrajectoryStatus.INVALID_PATH, f"cannot time-parameterise the path: {exc}", t0)
         if grid is not None:
-            k_max = max((float(np.max(np.abs(s.kappa_int))) for s in profile.segments), default=0.0)
-            self.revalidation = revalidate([s.poses() for s in profile.segments], grid, self.vehicle,
-                                           self.limits.revalidation_margin, k_max)
+            dense = [densify_poses(s.poses(), REVALIDATION_DS) for s in profile.segments]
+            k_max = max((pose_curvature_bound(p) for p in dense), default=0.0)
+            self.revalidation = revalidate(dense, grid, self.vehicle, self.limits.revalidation_margin, k_max)
             if not self.revalidation.ok:
                 return self._set(TrajectoryStatus.REVALIDATION_FAILED,
                                  f"collision revalidation failed: {self.revalidation.message}", t0)

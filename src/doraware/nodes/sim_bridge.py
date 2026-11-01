@@ -117,6 +117,8 @@ class Bridge:
                 if self.controller_silent:
                     limit = 0.05   # controller already declared unresponsive: do not stall the simulation
                 ok = self.pump(lambda: t in self.commands, limit)
+                if not ok:
+                    self.timeouts += 1   # any late/missing command breaks lockstep: reported, fails nominal runs
                 if not ok and not self.controller_silent:
                     self.rt.diagnose(t, DiagnosticLevel.ERROR, "control command timeout (lockstep)", step=self.step)
                 self.controller_silent = not ok
@@ -170,7 +172,7 @@ class Bridge:
             self.rt.log.error("no scene received")
             return
         log_path = os.path.join(self.rt.run_dir or ".", "godot.log")
-        self.sim = GodotSimulator(self.sim_cfg, log_path=log_path)
+        self.sim = GodotSimulator(self.sim_cfg, log_path=log_path, physics_hz=self.coord.physics_hz)
         try:
             self.last_state = self.sim.reset(self.scene, self.actuator, self.coord.physics_hz, self.seed)
             self.publish()

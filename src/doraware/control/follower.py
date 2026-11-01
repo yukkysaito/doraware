@@ -40,6 +40,7 @@ class TrajectoryFollower:
         self.trajectory: Optional[Trajectory] = None
         self.prev_delta: Optional[float] = None
         self.prev_accel: float = 0.0
+        self.prev_t: Optional[float] = None
         self.failures = 0
         self.holding = False
         self.seq = 0
@@ -50,8 +51,8 @@ class TrajectoryFollower:
     def on_trajectory(self, traj: Trajectory) -> bool:
         """Keep the newest trajectory (by header stamp). Returns False if ignored
         (stale / out of order / malformed)."""
-        n = len(traj)
-        if n == 0 or traj.time_step <= 0.0 or any(len(a) != n for a in (
+        n = len(traj)   # n == 0 is valid: an empty trajectory means "stop" (planning failed)
+        if traj.time_step <= 0.0 or any(len(a) != n for a in (
                 traj.y, traj.yaw, traj.longitudinal_velocity, traj.longitudinal_acceleration,
                 traj.curvature, traj.front_wheel_angle, traj.gear)):
             return False
@@ -111,7 +112,7 @@ class TrajectoryFollower:
                 if decision.phase == GearPhase.STOPPING:
                     mode = "gear_change"
 
-        cmd_delta, cmd_acc = self._limit(d_t, a_t, state.gear.direction)
+        cmd_delta, cmd_acc = self._limit(d_t, a_t, state.gear.direction, t)
         self.history.push(t, cmd_delta, cmd_acc)
         self.prev_delta, self.prev_accel = cmd_delta, cmd_acc
         self.seq += 1
@@ -189,9 +190,12 @@ class TrajectoryFollower:
         return "fallback", d_t, a_t
 
     # -------------------------------------------------------- output stage
-    def _limit(self, delta: float, accel: float, gear_dir: int) -> Tuple[float, float]:
+    def _limit(self, delta: float, accel: float, gear_dir: int, t: float) -> Tuple[float, float]:
         p, m = self.params, self.params.mpc
-        T = p.control_period
+        # rate/jerk limits over the time actually elapsed since the previous command
+        # (controller ticks are not equidistant when physics_hz / controller_hz is not an integer)
+        T = p.control_period if self.prev_t is None else max(t - self.prev_t, 0.0)
+        self.prev_t = t
         dd = m.max_steer_rate * T
         delta = float(np.clip(delta, self.prev_delta - dd, self.prev_delta + dd))
         delta = float(np.clip(delta, -m.max_steer_angle, m.max_steer_angle))

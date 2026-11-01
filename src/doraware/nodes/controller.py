@@ -75,6 +75,7 @@ def main() -> None:
         wall = time.perf_counter() - w0
         cmd.header = rt.header(t_ns, "control_command", frame_id="base_link")
         dbg.header = rt.header(t_ns, "control_debug")
+        dbg.compute_time = wall
         rt.send("control_command", cmd)
         rt.send("control_debug", dbg)
         if wall > 1.0 / float(timing["controller_hz"]):
