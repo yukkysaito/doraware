@@ -188,6 +188,14 @@ recording, fault injection). Nodes read the file named by
 (`--set timing.controller_hz=20`). Scenario-specific data (vehicle geometry,
 map, start, goal, planner overrides) comes from the scenario, not the config.
 
+## 7a. Recording and replay
+
+The recorder node writes every dataflow edge to MCAP: topic = Dora input id, schema name = message class,
+encoding JSON with a JSON-Schema derived from the same dataclass as the Arrow schema, log time = header stamp
+(sim clock). Replay (`doraware.evaluation.replay`) distinguishes **state playback** (recorded VehicleState →
+offline metrics/plots, no physics) from **command re-simulation** (recorded ControlCommand → fresh Godot
+physics with the recorded scene, actuator config and seed; verified bit-identical to the recording).
+
 ## 8. Design decisions from closed-loop evaluation
 
 * **Steering control margin.** The scenario's `max_steer_angle` is the planner's limit and is sent to the

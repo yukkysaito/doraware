@@ -130,3 +130,16 @@ def test_gui_matches_headless():
     n = min(len(a), len(b))
     assert n > 100 and rh["passed"] and rg["passed"]
     assert np.array_equal(a[:n], b[:n])
+
+
+def test_replay_state_playback_and_command_resimulation():
+    """Recording/replay: (a) state playback reproduces the online metrics without physics;
+    (b) re-injecting the recorded commands into fresh physics reproduces the recorded states."""
+    from doraware.evaluation.replay import replay_commands, replay_states
+    r, m = _run("replay_src")
+    run_dir = Path(r["run_dir"])
+    s = replay_states(run_dir, plot=True)
+    for k in ("final_position_error", "final_yaw_error_deg", "lateral_error_max", "min_clearance_actual"):
+        assert s[k] == pytest.approx(m[k], abs=1e-9), k
+    c = replay_commands(run_dir)
+    assert c["compared_states"] > 100 and c["identical"], c

@@ -146,6 +146,25 @@ def to_json_dict(msg) -> Dict[str, Any]:
     return conv(msg)
 
 
+def from_json_dict(cls: Type[T], d: Dict[str, Any]) -> T:
+    """Inverse of :func:`to_json_dict` (MCAP JSON -> message); null floats -> NaN."""
+    hints = _resolve_hints(cls)
+    fixed = {}
+    for f in dataclasses.fields(cls):
+        tp, v = hints[f.name], d[f.name]
+        if dataclasses.is_dataclass(tp):
+            fixed[f.name] = v
+        elif tp is float and v is None:
+            fixed[f.name] = float("nan")
+        else:
+            fixed[f.name] = v
+    obj = _from_py(cls, {k: v for k, v in fixed.items()})
+    for f in dataclasses.fields(cls):
+        if dataclasses.is_dataclass(hints[f.name]):
+            setattr(obj, f.name, from_json_dict(hints[f.name], d[f.name]))
+    return obj
+
+
 def json_schema(cls) -> Dict[str, Any]:
     """JSON Schema (draft 2020-12) of a message class, for MCAP channels."""
     hints = _resolve_hints(cls)

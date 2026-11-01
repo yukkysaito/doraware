@@ -48,6 +48,18 @@ Useful options: `--set timing.controller_hz=20`, `--set actuator.steering_dead_t
 Run outputs go to `results/runs/<timestamp>/<scenario>/` (`result.json`, `recording.mcap`,
 `dora.log`, `godot.log`, the exact `config.yaml` and `dataflow.yml`).
 
+## Recording and replay
+
+Every run writes `recording.mcap` (JSON messages, JSON-Schema channels; topic = Dora input id, schema =
+message type — open it in Foxglove). Two replay modes are deliberately separate:
+
+```bash
+python -m doraware.evaluation.replay states   results/runs/<run>/<scenario>   # playback: offline metrics + plot, no physics
+python -m doraware.evaluation.replay commands results/runs/<run>/<scenario>   # re-simulation: recorded commands -> fresh Godot physics
+```
+
+The re-simulation reproduces the recorded states bit-identically (deterministic lockstep simulator).
+
 ## Configuration
 
 `configs/default.yaml` — timing (physics/controller/planner/state/visualization rates,
