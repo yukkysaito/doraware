@@ -32,6 +32,8 @@ var contact_names: Array[String] = []
 var quitting := false
 var _chunk_t0 := 0
 var last_state: Dictionary = {}
+var _shot_path := ""
+var _shot_frames := 0
 
 
 func _ready() -> void:
@@ -101,6 +103,11 @@ func _physics_process(_delta: float) -> void:
 			"viz":
 				if viz != null:
 					viz.update_viz(msg)
+			"screenshot":   # debug (GUI only): save the next rendered frames to a PNG
+				_shot_path = str(msg.get("path", ""))
+				_shot_frames = 3
+				if viz != null and msg.has("camera"):
+					viz.cam.mode = int(msg.camera)
 			"quit":
 				_quit()
 				return
@@ -119,6 +126,11 @@ func _do_step() -> void:
 func _process(_delta: float) -> void:
 	if viz != null and vehicle != null and not last_state.is_empty():
 		viz.update_vehicle(vehicle, last_state)
+	if _shot_path != "" and viz != null:
+		_shot_frames -= 1
+		if _shot_frames <= 0:
+			get_viewport().get_texture().get_image().save_png(_shot_path)
+			_shot_path = ""
 
 
 func _quit() -> void:

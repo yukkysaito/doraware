@@ -137,6 +137,23 @@ in the **Godot frame** (see §3), rear-axle reference.
 `state`: `{"type":"state","step","time","x","z","rot_y","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","contacts","contact_names":[…],"step_wall_time"}`
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes).
 
+Details fixed by the implementation (`simulator/godot`, `doraware.simulation.godot_sim`):
+
+* `gear` (command and state) is the integer `Gear` value (0 = keep current gear).
+  `reset.initial` may carry an optional `gear` (default `PARK`).
+* `contacts` is the cumulative number of new contacts (Jolt `body_entered`) with
+  obstacle bodies; `contact_names` the unique obstacle names (`obstacle_<i>`,
+  index in the `obstacles` list) in order of first contact.
+* `state` additionally carries `shifting` (gear engagement in progress) and
+  `gear_refusals` (cumulative gear requests refused because the car was moving).
+* `viz` may carry `"path":[[x,z],…]` (the full planned geometric path); a debug
+  request `{"type":"screenshot","path":…,"camera":0|1|2}` (GUI only, no reply)
+  saves a rendered frame.
+* Godot runs with `--fixed-fps <physics_hz>` (no real-time sync). Headless, the
+  physics tick blocks until the next request; in GUI mode a tick without a
+  pending step deactivates the physics server so the window keeps rendering.
+  Exactly one physics step is executed per requested step in both modes.
+
 ## 6. Vehicle physics (Godot)
 
 * `RigidBody3D` chassis (Jolt), mass, yaw inertia and custom center of mass

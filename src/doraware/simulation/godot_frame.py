@@ -25,6 +25,12 @@ from doraware.interfaces import (Gear, Header, Pose, SimulationScene, Twist, Vec
                                  VehicleParameters, VehicleState, to_ns)
 
 
+def _wrap(a: float) -> float:
+    """Wrap to [-pi, pi), leaving in-range values bit-exact."""
+    a = float(a)
+    return a if -math.pi <= a < math.pi else float(wrap_angle(a))
+
+
 # ------------------------------------------------------------------ points / poses
 def map_to_godot_point(x: float, y: float) -> Tuple[float, float]:
     """Map (x, y) -> Godot (X, Z) on the ground plane."""
@@ -38,12 +44,12 @@ def godot_to_map_point(gx: float, gz: float) -> Tuple[float, float]:
 def map_to_godot_pose(x: float, y: float, yaw: float) -> Dict[str, float]:
     """base_link pose in map -> Godot body pose ``{"x", "z", "rot_y"}`` (rear axle)."""
     gx, gz = map_to_godot_point(x, y)
-    return {"x": gx, "z": gz, "rot_y": float(wrap_angle(yaw))}
+    return {"x": gx, "z": gz, "rot_y": _wrap(yaw)}
 
 
 def godot_to_map_pose(gx: float, gz: float, rot_y: float) -> Tuple[float, float, float]:
     x, y = godot_to_map_point(gx, gz)
-    return x, y, float(wrap_angle(rot_y))
+    return x, y, _wrap(rot_y)
 
 
 def map_to_godot_polyline(points: Iterable[Sequence[float]]) -> List[List[float]]:

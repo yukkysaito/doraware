@@ -35,3 +35,11 @@ common/physics_interpolation=false
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
+
+
+
+[threading]
+
+; Jolt job synchronisation over many worker threads costs ~0.3 ms per step
+; for a single body; one worker gives ~3x higher lockstep throughput.
+worker_pool/max_threads=1
