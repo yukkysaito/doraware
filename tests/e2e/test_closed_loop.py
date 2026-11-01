@@ -52,7 +52,7 @@ def test_trajectory_horizon(horizon):
     _assert_goal(r, m)
 
 
-@pytest.mark.parametrize("rates", [(20, 5), (100, 20)])
+@pytest.mark.parametrize("rates", [(20, 5), (100, 20), (30, 10)])
 def test_independent_rates(rates):
     ctrl, plan = rates
     r, m = _run(f"b2_rates_{ctrl}_{plan}", overrides=[f"timing.controller_hz={ctrl}", f"timing.planner_hz={plan}",
