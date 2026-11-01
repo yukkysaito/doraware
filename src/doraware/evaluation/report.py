@@ -9,7 +9,8 @@ from typing import Dict, List
 
 import numpy as np
 
-METRIC_KEYS = ["final_position_error", "final_yaw_error_deg", "final_speed", "lateral_error_max", "lateral_error_rms",
+METRIC_KEYS = ["final_position_error", "final_yaw_error_deg", "final_speed", "path_end_position_error",
+               "path_end_yaw_error_deg", "planned_goal_position_error", "lateral_error_max", "lateral_error_rms",
                "heading_error_rad_max", "cross_track_error_max", "velocity_error_rms", "min_clearance_actual",
                "min_clearance_planned", "max_jerk", "max_steering_rate", "cmd_max_jerk", "cmd_max_steering_rate",
                "mpc_solve_time_mean_ms", "mpc_solve_time_p95_ms", "mpc_solver_success_rate", "controller_frequency",

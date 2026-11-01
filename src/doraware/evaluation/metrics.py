@@ -253,6 +253,9 @@ class ClosedLoopMetrics:
             px, py, pyaw = self.path.x[-1], self.path.y[-1], self.path.yaw[-1]
             out["path_end_position_error"] = math.hypot(x - px, y - py)
             out["path_end_yaw_error_deg"] = abs(math.degrees(angle_diff(yaw, pyaw)))
+            # error of the plan itself (planner tolerance), to separate it from tracking error
+            out["planned_goal_position_error"] = math.hypot(px - gx, py - gy)
+            out["planned_goal_yaw_error_deg"] = abs(math.degrees(angle_diff(pyaw, gyaw)))
         return out
 
     def summary(self) -> Dict[str, float]:
