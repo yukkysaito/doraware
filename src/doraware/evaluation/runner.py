@@ -35,6 +35,43 @@ def render_dataflow(record: bool) -> str:
     return text
 
 
+STARTUP_TIMEOUT = 60.0   # [s, wall] Dora must log "starting dataflow" within this time
+STARTUP_RETRIES = 2
+
+
+def _dora_run(out_dir: Path, env: Dict, wall_timeout: float):
+    """Run the dataflow; returns the exit code, "wall_timeout" or "startup_hang"."""
+    log_path = out_dir / "dora.log"
+    with open(log_path, "w") as log:
+        proc = subprocess.Popen(["dora", "run", str(out_dir / "dataflow.yml")], cwd=out_dir, env=env,
+                                stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        t0, started = time.time(), False
+        while proc.poll() is None:
+            time.sleep(0.5)
+            if not started:
+                started = "starting dataflow" in log_path.read_text(errors="ignore")
+                if not started and time.time() - t0 > STARTUP_TIMEOUT:
+                    _kill(proc)
+                    return "startup_hang"
+            if time.time() - t0 > wall_timeout:
+                _kill(proc)
+                return "wall_timeout"
+        return proc.returncode
+
+
+def _kill(proc: subprocess.Popen) -> None:
+    import signal
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=10)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+
+
 def run_scenario(scenario_id: str, out_dir: Path, overrides: List[str] = (), gui: bool = False, seed: int = 42,
                  record: Optional[bool] = None, wall_timeout: float = 1800.0) -> Dict:
     out_dir = Path(out_dir).resolve()
@@ -52,13 +89,13 @@ def run_scenario(scenario_id: str, out_dir: Path, overrides: List[str] = (), gui
                DORAWARE_RUN_DIR=str(out_dir), DORAWARE_SEED=str(seed), DORAWARE_GUI="1" if gui else "0",
                PATH=f"{Path(sys.executable).parent}:{env.get('PATH', '')}")
     t0 = time.time()
-    with open(out_dir / "dora.log", "w") as log:
-        try:
-            proc = subprocess.run(["dora", "run", str(out_dir / "dataflow.yml")], cwd=out_dir, env=env,
-                                  stdout=log, stderr=subprocess.STDOUT, timeout=wall_timeout)
-            code = proc.returncode
-        except subprocess.TimeoutExpired:
-            code = "wall_timeout"
+    retries = 0
+    while True:
+        code = _dora_run(out_dir, env, wall_timeout)
+        if code != "startup_hang" or retries >= STARTUP_RETRIES:
+            break
+        retries += 1   # infrastructure flake (Dora never started the dataflow): retry, and report it
+        (out_dir / "dora.log").rename(out_dir / f"dora.startup_hang{retries}.log")
     wall = time.time() - t0
     res_path = out_dir / "result.json"
     if res_path.exists():
@@ -66,6 +103,7 @@ def run_scenario(scenario_id: str, out_dir: Path, overrides: List[str] = (), gui
     else:
         result = {"scenario_id": scenario_id, "passed": False, "outcome": "no_result",
                   "reasons": [f"no result.json (dora exit {code}); see {out_dir / 'dora.log'}"]}
+    result.update(infra_retries=retries)
     result.update(run_dir=str(out_dir), dora_exit=code, run_wall_time=wall, seed=seed, overrides=list(overrides))
     if code not in (0, "0") and result.get("passed"):
         result["passed"] = False
