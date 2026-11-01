@@ -52,10 +52,17 @@ class ScenarioJudge:
         self.plan_end_time: Optional[float] = None  # sim time the trajectory reaches the goal
         self.settle_start: Optional[float] = None
         self.verdict = Verdict()
+        self.trajectory_failure: Optional[str] = None
 
     # ------------------------------------------------------------- inputs
     def on_plan(self, res: PlanningResult, t_sim: float) -> None:
         self.plan = res
+        self.plan_time = t_sim
+
+    def on_trajectory_failure(self, message: str, t_sim: float) -> None:
+        """The path could not be turned into a trajectory (e.g. revalidation):
+        the system must stop safely; judged like a rejection that was not expected."""
+        self.trajectory_failure = message
         self.plan_time = t_sim
 
     def on_plan_timing(self, plan_start: float, duration: float) -> None:
@@ -73,7 +80,7 @@ class ScenarioJudge:
             return self._finish("collision", [])
         if self.plan is None:
             return self.verdict
-        if not self.plan.success:
+        if not self.plan.success or self.trajectory_failure:
             if t >= self.plan_time + c["rejection_hold_time"]:
                 return self._finish("rejected", [])
             return self.verdict
@@ -137,6 +144,12 @@ class ScenarioJudge:
             r.append("used reverse")
         if e.get("allowed_directions") == "reverse" and (gears[1:] == int(Gear.DRIVE)).any():
             r.append("used forward")
+        if self.trajectory_failure:
+            r.append(f"trajectory generation failed: {self.trajectory_failure[:150]}")
+            moved = self.m.max_displacement()
+            if moved > c["rejection_max_motion"]:
+                r.append(f"vehicle moved {moved:.3f} m without a valid trajectory")
+            return r
         if outcome != "stopped":
             r.append(f"run ended with {outcome}")
             return r

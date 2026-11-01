@@ -1,2 +1,3 @@
 timestamp,experiment,hypothesis,change,scenarios,passed,total,key_metrics,result,notes
 2026-11-02T00:10,planner_baseline,planner repo works as-is,none,regression+pytest,6/301,6/301,regression PASSED; pytest 301 passed,ok,PYTHONPATH must be unset (ROS)
+2026-11-02T00:34,first_b2_closed_loop,full pipeline works end to end,keep scenario_manager alive (shm payloads lost when sender exits),B2,1,1,pos 0.006 m yaw 0.79 deg lat_max 0.028 clr 0.144,PASS,first closed-loop success

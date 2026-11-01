@@ -9,12 +9,12 @@ import json
 import os
 
 from ..evaluation.scenarios import build_bundle
-from ..interfaces.messages import ScenarioInfo
+from ..interfaces.messages import ScenarioDone, ScenarioInfo
 from .runtime import NodeRuntime
 
 
 def main() -> None:
-    rt = NodeRuntime("scenario_manager", {})
+    rt = NodeRuntime("scenario_manager", {"scenario_done": ScenarioDone})
     sid = os.environ.get("DORAWARE_SCENARIO", "B2")
     seed = int(os.environ.get("DORAWARE_SEED", "42"))
     dyn = rt.cfg["vehicle"]
@@ -29,6 +29,13 @@ def main() -> None:
     rt.send("scene", b.scene)
     rt.send("planning_request", b.request)
     rt.log.info("scenario %s (%s, %s) published", b.scenario_id, b.name, b.expected.scenario_class)
+    # Stay alive until the run is over: Dora's shared-memory payloads must
+    # outlive the sender until every receiver has mapped them.
+    for ev in rt.events():
+        if ev["type"] == "INPUT" and ev["id"] == "scenario_done":
+            done = rt.decode(ev)
+            rt.log.info("scenario %s finished: %s", done.scenario_id, done.outcome)
+            break
 
 
 if __name__ == "__main__":

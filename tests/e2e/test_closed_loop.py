@@ -1,0 +1,112 @@
+"""End-to-end closed-loop tests: full Dora dataflow + MPC + Godot physics.
+
+Slow (each case is a complete simulation). Run with ``pytest tests/e2e -m e2e``.
+Results are kept under results/runs/e2e/<test>/ for inspection.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from doraware.common.config import REPO_ROOT
+from doraware.evaluation.runner import run_scenario
+
+pytestmark = pytest.mark.e2e
+OUT = REPO_ROOT / "results" / "runs" / "e2e"
+
+
+def _run(name, sid="B2", overrides=(), record=True, seed=42):
+    r = run_scenario(sid, OUT / name, list(overrides), False, seed, record)
+    return r, r.get("metrics") or {}
+
+
+def _assert_goal(r, m):
+    assert r["passed"], r.get("reasons")
+    assert r["outcome"] == "goal_reached"
+    assert m["final_position_error"] <= 0.10 and m["final_yaw_error_deg"] <= 2.0 and m["final_speed"] <= 0.02
+    assert m["collision_count"] == 0 and m["out_of_bounds_events"] == 0
+
+
+def test_b2_default_rates():
+    """Planner 10 Hz, controller 50 Hz, physics 100 Hz; reverse parking with a gear change."""
+    r, m = _run("b2_default")
+    _assert_goal(r, m)
+    assert m["gear_changes"] >= 1 and m["gear_changes_while_moving"] == 0
+    assert 49.0 <= m["controller_frequency"] <= 51.0
+    assert (Path(r["run_dir"]) / "recording.mcap").stat().st_size > 0
+
+
+@pytest.mark.parametrize("dt", [0.02, 0.1])
+def test_trajectory_time_step(dt):
+    r, m = _run(f"b2_dt_{dt}", overrides=[f"timing.trajectory_time_step={dt}"], record=False)
+    _assert_goal(r, m)
+
+
+@pytest.mark.parametrize("horizon", [2.0, 10.0])
+def test_trajectory_horizon(horizon):
+    r, m = _run(f"b2_h_{horizon}", overrides=[f"timing.trajectory_horizon={horizon}"], record=False)
+    _assert_goal(r, m)
+
+
+@pytest.mark.parametrize("rates", [(20, 5), (100, 20)])
+def test_independent_rates(rates):
+    ctrl, plan = rates
+    r, m = _run(f"b2_rates_{ctrl}_{plan}", overrides=[f"timing.controller_hz={ctrl}", f"timing.planner_hz={plan}",
+                                                      f"timing.state_hz={ctrl}"], record=False)
+    _assert_goal(r, m)
+
+
+def test_actuator_delays():
+    r, m = _run("b2_delays", overrides=["actuator.steering_dead_time=0.1", "actuator.steering_time_constant=0.2",
+                                        "actuator.acceleration_dead_time=0.1",
+                                        "actuator.acceleration_time_constant=0.3"], record=False)
+    _assert_goal(r, m)
+
+
+def test_determinism():
+    """Same scenario and seed twice -> identical vehicle state sequences."""
+    from mcap.reader import make_reader
+
+    def states(run_dir):
+        out = []
+        with open(Path(run_dir) / "recording.mcap", "rb") as f:
+            for _, ch, msg in make_reader(f).iter_messages(topics=["vehicle_state"]):
+                d = json.loads(msg.data)
+                p = d["pose"]["position"]
+                out.append((d["header"]["stamp"], p["x"], p["y"], d["twist"]["linear"]["x"]))
+        return np.array(out)
+
+    r1, _ = _run("det_1")
+    r2, _ = _run("det_2")
+    a, b = states(r1["run_dir"]), states(r2["run_dir"])
+    assert len(a) == len(b) and len(a) > 100
+    assert np.array_equal(a, b)
+
+
+def test_solver_failure_safe_stop():
+    r, m = _run("fault_solver", overrides=["fault_injection.solver_failure_after=6.0"], record=False)
+    assert r["outcome"] in ("timeout", "stopped") and m["collision_count"] == 0
+    assert m.get("controller_modes", {}).get("fallback", 0) > 0
+    assert m["final_speed"] <= 0.02
+
+
+def test_planner_silence_safe_stop():
+    r, m = _run("fault_planner", overrides=["fault_injection.planner_silence_after=6.0",
+                                            "timing.lockstep_wall_timeout=2.0"], record=False)
+    assert m["collision_count"] == 0 and m["final_speed"] <= 0.02
+    assert m.get("controller_modes", {}).get("fallback", 0) > 0
+
+
+def test_controller_silence_emergency_brake():
+    r, m = _run("fault_controller", overrides=["fault_injection.controller_silence_after=6.0",
+                                               "timing.lockstep_wall_timeout=1.0", "evaluation.max_sim_time=20.0"],
+                record=False)
+    assert m["command_timeouts"] >= 1 and m["collision_count"] == 0 and m["final_speed"] <= 0.02
+
+
+def test_infeasible_scenario_rejected():
+    r, m = _run("g1", sid="G1", record=False)
+    assert r["passed"] and r["outcome"] == "rejected", r.get("reasons")

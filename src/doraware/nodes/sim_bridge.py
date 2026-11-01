@@ -48,6 +48,7 @@ class Bridge:
         self.contacts = 0
         self.last_state = None
         self.scene: Optional[SimulationScene] = None
+        self.controller_silent = False
 
     # ---------------------------------------------------------- events
     def handle(self, ev) -> None:
@@ -111,9 +112,12 @@ class Bridge:
             if self.lockstep:
                 # the first command waits for planning (wall time, not sim time)
                 limit = float(self.timing["planning_wall_timeout"]) if self.cmd is None else self.wall_timeout
+                if self.controller_silent:
+                    limit = 0.05   # controller already declared unresponsive: do not stall the simulation
                 ok = self.pump(lambda: t in self.commands, limit)
-                if not ok:
+                if not ok and not self.controller_silent:
                     self.rt.diagnose(t, DiagnosticLevel.ERROR, "control command timeout (lockstep)", step=self.step)
+                self.controller_silent = not ok
             else:
                 self.drain()
             if t in self.commands:

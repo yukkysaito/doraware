@@ -58,6 +58,8 @@ def main() -> None:
             v = json.loads(msg.values or "{}")
             if "plan_start_time" in v and "plan_duration" in v:
                 judge.on_plan_timing(float(v["plan_start_time"]), float(v["plan_duration"]))
+            elif v.get("trajectory_ok") is False and v.get("planning_status") == "SUCCESS":
+                judge.on_trajectory_failure(str(msg.message), last_t)
         if iid == "diagnostics" or (iid == "trajectory_status" and msg.level > 0):
             diagnostics.append({"t": to_sec(msg.header.stamp), "node": msg.node, "level": int(msg.level),
                                 "message": msg.message})

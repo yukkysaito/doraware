@@ -98,6 +98,12 @@ class TrajectoryFollower:
                 self.mpc.reset()
                 a_t = -gdir * p.stop_hold_acceleration if gdir != 0 else 0.0
                 d_t = ref_now.steering
+            elif decision.phase == GearPhase.ENGAGED and self._release(traj, t, v, lon):
+                # the reference departs within hold_release_lookahead: release the
+                # brake (jerk-limited) so the MPC starts from a ~ 0 at departure
+                mode = "hold_release"
+                self.mpc.reset()
+                a_t, d_t = 0.0, ref_now.steering
             else:
                 # ENGAGED (track) or STOPPING in the old gear: the reference is
                 # cusp-clamped so the MPC itself brings the car to rest at the cusp.
@@ -125,6 +131,13 @@ class TrajectoryFollower:
         self.holding = ok
         return ok
 
+    def _release(self, traj: Trajectory, t: float, v: float, lon: float) -> bool:
+        p = self.params
+        ref = sample(traj, t)
+        return (self.prev_accel * self.last_gear.direction < 0.0 and abs(v) < p.stop_speed
+                and abs(lon) < 2.0 * p.stop_position_tolerance
+                and abs(ref.velocity) < 1e-3 and abs(ref.acceleration) < 1e-3)
+
     def _fallback_target(self, state: VehicleState) -> Tuple[float, float]:
         """Brake at fallback_deceleration (jerk-limited by the output stage), hold the steering."""
         p, v = self.params, float(state.speed)
@@ -143,9 +156,11 @@ class TrajectoryFollower:
                            p.steering_delay, p.acceleration_delay, self.history, state.gear.direction,
                            p.mpc.wheel_base)
         lo, hi = accel_bounds(state.gear.direction, p.mpc.max_acceleration, p.mpc.max_deceleration)
+        a0 = float(np.clip(self.prev_accel, lo, hi))
+        if abs(xyv[3]) < STANDSTILL_SPEED and a0 * state.gear.direction < 0.0:
+            a0 = 0.0      # braking at standstill produces no motion (plant semantics)
         z0 = np.array([xyv[0], xyv[1], xyv[2], xyv[3],
-                       float(np.clip(self.prev_delta, -p.mpc.max_steer_angle, p.mpc.max_steer_angle)),
-                       float(np.clip(self.prev_accel, lo, hi))])
+                       float(np.clip(self.prev_delta, -p.mpc.max_steer_angle, p.mpc.max_steer_angle)), a0])
         return z0, t + d
 
     def _track(self, state: VehicleState, traj: Trajectory, t: float,

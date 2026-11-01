@@ -27,6 +27,7 @@ def main() -> None:
     gen = None
     have_result = False
     status_sent = False
+    current_t = [0]
 
     def on_event(ev):
         nonlocal request, gen, have_result
@@ -38,7 +39,7 @@ def main() -> None:
             if gen is None:
                 rt.log.error("planning result before request")
                 return
-            gen.on_planning_result(msg, request.map)
+            gen.on_planning_result(msg, request.map, plan_start_ns=current_t[0])
             have_result = True
         return msg
 
@@ -50,6 +51,7 @@ def main() -> None:
             continue
         state: VehicleState = rt.decode(ev)
         t_ns = state.header.stamp
+        current_t[0] = t_ns
         if not ticks.is_tick(ns_to_step(t_ns, physics_hz)):
             continue
         if silence_after is not None and to_sec(t_ns) >= float(silence_after):
@@ -70,9 +72,13 @@ def main() -> None:
         traj.header = rt.header(t_ns, "trajectory")
         rt.send("trajectory", traj)
         if not status_sent:
-            info = gen.status() if hasattr(gen, "status") else {}
-            level = DiagnosticLevel.OK if info.get("ok", len(traj) > 0) else DiagnosticLevel.WARN
-            rt.diagnose(t_ns, level, info.get("message", "trajectory ready"), output="trajectory_status",
+            info = gen.diagnostics()
+            info["trajectory_ok"] = gen.ok
+            if gen.profile is not None:
+                info["plan_start_time"] = gen.plan_start_ns * 1e-9
+                info["plan_duration"] = gen.profile.duration
+            level = DiagnosticLevel.OK if gen.ok or not gen.planning_status == 1 else DiagnosticLevel.ERROR
+            rt.diagnose(t_ns, level, str(info.get("message", "")), output="trajectory_status",
                         **{k: v for k, v in info.items() if k != "message"})
             status_sent = True
 

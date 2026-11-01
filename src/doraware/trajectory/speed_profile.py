@@ -22,15 +22,18 @@ by the caller):
   linear interpolation of a_k at the interval mid-times (and 0 at both
   ends), so the jerk between intervals k-1 and k is
   |a_k - a_{k-1}| / ((dt_{k-1} + dt_k) / 2) and dt >= h / v. With an upper
-  bound v_ref of v around node k (forward/backward-pass seed, which bounds
-  every feasible profile) the linear constraint
-  |a_k - a_{k-1}| <= j h / v_ref  guarantees jerk <= j. For the first half
+  bound v_ref of v around node k the linear constraint
+  |a_k - a_{k-1}| <= j h / v_ref  guarantees jerk <= j. v_ref is enforced
+  as a cap (b <= v_ref^2): first the forward/backward-pass seed (bounds every
+  feasible profile), then successive QPs refine it to GROWTH * the previous
+  solution (less conservative), keeping the fastest result. For the first half
   interval (a: 0 -> a_0 within dt_0/2 = h / v_1, v_1 = sqrt(2 a_0 h)) the jerk
   is sqrt(2) a_0^(3/2) / sqrt(h) <= j  <=>  a_0 <= (j^2 h / 2)^(1/3)
   (symmetrically for the last interval).
 
-Objective: maximise sum b_i (time-optimal-like) minus a small quadratic
-penalty on the acceleration differences (smoothness). b = 0 is always
+Objective: maximise sum w_i b_i with w_i = b_ref,i^(-3/2) (linearisation of
+the travel time sum h / sqrt(b) at the previous iterate) minus a small
+quadratic penalty on the acceleration differences (smoothness). b = 0 is always
 feasible, so the QP always has a solution. Solved with OSQP; the result is
 clipped and passed through a final acceleration-limit pass (which can only
 lower b) so the hard limits hold exactly despite the solver tolerance.
@@ -45,7 +48,11 @@ import scipy.sparse as sp
 
 from .limits import ProfileLimits
 
-SMOOTHING_WEIGHT = 50.0      # weight of sum (a_k - a_{k-1})^2 relative to sum b_i / N
+SMOOTHING_WEIGHT = 0.1       # weight of sum (a_k - a_{k-1})^2 relative to sum b_i / N
+MAX_ITERATIONS = 8           # successive QPs refining the jerk linearisation speed v_ref
+GROWTH = 1.3                 # v_ref of the next iteration = GROWTH * |v| of the current one
+V_FLOOR = 0.1                # [m/s] floor of the speed used in the time weights
+CONVERGENCE = 0.005          # stop when the duration improves by less than 0.5 %
 _C_JERK_V = 6.0 ** (2.0 / 3.0) / 2.0
 
 
@@ -108,42 +115,58 @@ def accel_pass(bmax: np.ndarray, acc: np.ndarray, dec: np.ndarray, h: float) -> 
 
 
 def optimize_speed(s: np.ndarray, kappa: np.ndarray, delta: np.ndarray, v_max: float,
-                   lim: ProfileLimits) -> SpeedProfile:
+                   lim: ProfileLimits, iterations: int = MAX_ITERATIONS) -> SpeedProfile:
+    """Successive QPs: iteration m uses v_ref = min(seed, GROWTH * v_{m-1}) in
+    the jerk rows *and* caps b <= v_ref^2, so the jerk guarantee holds in every
+    iteration; the fastest valid profile is kept."""
     n = len(s)
     h = float(s[1] - s[0])
     bmax = velocity_bounds(s, kappa, delta, v_max, lim)
     acc, dec = accel_bounds(s, lim)
     seed = accel_pass(bmax, acc, dec, h)
-    v_seed = np.sqrt(seed)
-    # jerk rows at interior nodes k = 1..n-2 (between intervals k-1 and k)
-    v_ref = np.maximum(np.maximum(v_seed[:-2], v_seed[1:-1]), v_seed[2:])
-    da_max = np.minimum(lim.max_jerk * h / np.maximum(v_ref, 1e-9), lim.max_acceleration + lim.max_deceleration)
-
-    eye = sp.identity(n, format="csc")
     D1 = sp.diags([-np.ones(n - 1), np.ones(n - 1)], [0, 1], shape=(n - 1, n)) / (2.0 * h)   # a_k
     D2 = sp.diags([np.ones(n - 2), -2.0 * np.ones(n - 2), np.ones(n - 2)], [0, 1, 2],
                   shape=(n - 2, n)) / (2.0 * h)                                              # a_k - a_{k-1}
-    A = sp.vstack([eye, D1, D2], format="csc")
-    lo = np.concatenate([np.zeros(n), -dec, -da_max])
-    hi = np.concatenate([bmax, acc, da_max])
-    P = sp.csc_matrix(SMOOTHING_WEIGHT * (D2.T @ D2))
-    q = -np.ones(n) / n
-    status = "seed"
-    b = None
+    A = sp.vstack([sp.identity(n, format="csc"), D1, D2], format="csc")
+    P = sp.triu(sp.csc_matrix(SMOOTHING_WEIGHT * (D2.T @ D2)), format="csc")
+
+    def bounds(cap: np.ndarray):
+        v_cap = np.sqrt(cap)
+        # jerk rows at interior nodes k = 1..n-2 (between intervals k-1 and k)
+        v_ref = np.maximum(np.maximum(v_cap[:-2], v_cap[1:-1]), v_cap[2:])
+        da = np.minimum(lim.max_jerk * h / np.maximum(v_ref, 1e-9), lim.max_acceleration + lim.max_deceleration)
+        return np.concatenate([np.zeros(n), -dec, -da]), np.concatenate([cap, acc, da])
+
+    best_b, best_T, status = None, np.inf, "not solved"
+    cap = seed.copy()
     try:
         solver = osqp.OSQP()
-        solver.setup(P=sp.triu(P, format="csc"), q=q, A=A, l=lo, u=hi, verbose=False, eps_abs=1e-7,
-                     eps_rel=1e-7, max_iter=20000, polishing=True, warm_starting=False)
-        res = solver.solve()
-        status = str(res.info.status)
-        if res.x is not None and np.all(np.isfinite(res.x)) and "solved" in status:
-            b = np.asarray(res.x, dtype=float)
+        lo, hi = bounds(cap)
+        solver.setup(P=P, q=time_weights(seed), A=A, l=lo, u=hi, verbose=False, eps_abs=1e-7, eps_rel=1e-7,
+                     max_iter=20000, polishing=True, warm_starting=True)
+        for it in range(iterations):
+            if it:
+                lo, hi = bounds(cap)
+                solver.update(q=time_weights(best_b if best_b is not None else seed), l=lo, u=hi)
+            res = solver.solve(raise_error=False)
+            status = str(res.info.status)
+            if res.x is None or not np.all(np.isfinite(res.x)) or "solved" not in status:
+                break
+            b = accel_pass(np.clip(np.asarray(res.x, dtype=float), 0.0, cap), acc, dec, h)
+            b[0] = b[-1] = 0.0
+            T = _duration(b, h)
+            if T < best_T * (1.0 - CONVERGENCE):
+                best_b, best_T = b, T
+            elif best_b is not None:
+                break
+            cap = np.minimum(seed, GROWTH * GROWTH * b + 1e-4)
     except Exception as exc:  # pragma: no cover - solver failure -> conservative fallback
         status = f"osqp error: {exc!r}"
+    b = best_b
     if b is None:
-        # fallback: a uniformly scaled-down seed (jerk-safe enough at low speed)
-        b = 0.25 * seed
-    b = accel_pass(np.clip(b, 0.0, bmax), acc, dec, h)
+        # fallback (solver failure): a slow, scaled-down seed
+        b = accel_pass(0.1 * seed, acc, dec, h)
+        status += " (fallback)"
     b[0] = b[-1] = 0.0
     v = np.sqrt(b)
     if n > 2 and np.any(v[1:-1] <= 1e-6):
@@ -152,6 +175,21 @@ def optimize_speed(s: np.ndarray, kappa: np.ndarray, delta: np.ndarray, v_max: f
     dt = 2.0 * h / (v[:-1] + v[1:])
     t = np.concatenate([[0.0], np.cumsum(dt)])
     return SpeedProfile(np.asarray(s, float), v, a, dt, t, status)
+
+
+def time_weights(b_ref: np.ndarray) -> np.ndarray:
+    """Linear objective q = -w approximating the travel time sum h / sqrt(b):
+    d(b^-1/2)/db = -b^-3/2 / 2, linearised at b_ref (floored at V_FLOOR^2) and
+    normalised to mean 1 / n. Slow nodes get large weights, so the solver
+    never trades a standstill for a smoother profile."""
+    w = np.maximum(b_ref, V_FLOOR * V_FLOOR) ** -1.5
+    return -w / (w.sum())
+
+
+def _duration(b: np.ndarray, h: float) -> float:
+    v = np.sqrt(b)
+    with np.errstate(divide="ignore"):
+        return float(np.sum(2.0 * h / (v[:-1] + v[1:])))
 
 
 def jerk_limit_check(sp_: SpeedProfile) -> float:

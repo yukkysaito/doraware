@@ -208,7 +208,7 @@ class MpcQp:
         y_warm = self._shift_dual(shift)
         if x_warm is not None:
             self.solver.warm_start(x=x_warm, y=y_warm if y_warm is not None else np.zeros(self.nc))
-        res = self.solver.solve()
+        res = self.solver.solve(raise_error=False)
         solve_time = time.perf_counter() - t0
         st = res.info.status_val
         ok = st in (osqp.SolverStatus.OSQP_SOLVED, osqp.SolverStatus.OSQP_SOLVED_INACCURATE) \

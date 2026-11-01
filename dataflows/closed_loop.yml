@@ -5,6 +5,8 @@ nodes:
   - id: scenario_manager
     path: ${PYTHON}
     args: -m doraware.nodes.scenario_manager
+    inputs:
+      scenario_done: {source: evaluator/scenario_done, queue_size: 10}
     outputs: [scene, planning_request, scenario_info]
 
   - id: planner
