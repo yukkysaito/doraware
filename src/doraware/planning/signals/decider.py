@@ -4,7 +4,7 @@ The decision is planner-agnostic: it uses only the executable
 :class:`Trajectory` (whatever produced it) and the measured
 :class:`VehicleState`.
 
-Two policies (config ``vehicle_signals.policy``):
+Two policies (config ``planning.signals.policy``):
 
 * ``maneuver_hazard`` (default; low-speed manoeuvres such as parking): the
   hazard lights are on for the whole manoeuvre, i.e. while the trajectory has
@@ -63,14 +63,15 @@ class SignalParams:
     min_hold_time: float = 1.0          # [s, sim] minimum time between changes of one signal
 
     @staticmethod
-    def from_config(cfg: Dict[str, Any]) -> "SignalParams":
-        raw = dict(cfg.get("vehicle_signals") or {})
+    def from_config(section: Dict[str, Any]) -> "SignalParams":
+        """``section``: the ``planning.signals`` config section."""
+        raw = dict(section or {})
         policy = SignalPolicy(raw.pop("policy", SignalPolicy.MANEUVER_HAZARD))   # ValueError if unknown
         p = SignalParams(policy=policy, **{k: float(v) for k, v in raw.items()})
         if not 0.0 <= p.deactivation_offset < p.activation_offset:
-            raise ValueError("vehicle_signals: need 0 <= deactivation_offset < activation_offset")
+            raise ValueError("planning.signals: need 0 <= deactivation_offset < activation_offset")
         if p.lookahead_distance <= 0.0 or p.min_hold_time < 0.0:
-            raise ValueError("vehicle_signals: lookahead_distance must be > 0 and min_hold_time >= 0")
+            raise ValueError("planning.signals: lookahead_distance must be > 0 and min_hold_time >= 0")
         return p
 
 

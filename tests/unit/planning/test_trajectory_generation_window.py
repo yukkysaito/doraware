@@ -13,7 +13,7 @@ from doraware.planning.trajectory_generation.window import make_trajectory, wind
 from helpers.path_fixtures import VEHICLE, arc_path, free_grid
 
 CFG = load_config()
-LIM = ProfileLimits.from_config(CFG["trajectory_generator"], VEHICLE)
+LIM = ProfileLimits.from_config(CFG["planning"]["trajectory_generation"], VEHICLE)
 PATH = arc_path([(+1, 0.0, 2.0), (+1, 0.4, 2.0), (-1, -0.3, 2.5)])
 PROFILE = build_profile(PATH, VEHICLE.wheel_base, VEHICLE.max_steer_angle, LIM)
 
@@ -68,7 +68,7 @@ def _ok_result(path=PATH):
 
 
 def test_generator_success_and_status():
-    gen = TrajectoryGenerator(CFG["trajectory_generator"], CFG["timing"], VEHICLE)
+    gen = TrajectoryGenerator(CFG["planning"]["trajectory_generation"], CFG["timing"], VEHICLE)
     assert gen.trajectory_at(0) is None and gen.status == TrajectoryStatus.WAITING
     assert gen.on_planning_result(_ok_result(), free_grid(), plan_start_ns=to_ns(0.5)) == TrajectoryStatus.OK
     tr = gen.trajectory_at(to_ns(0.5))
@@ -81,7 +81,7 @@ def test_generator_success_and_status():
 
 
 def test_generator_failed_plan_gives_empty_trajectory():
-    gen = TrajectoryGenerator(CFG["trajectory_generator"], CFG["timing"], VEHICLE)
+    gen = TrajectoryGenerator(CFG["planning"]["trajectory_generation"], CFG["timing"], VEHICLE)
     gen.on_planning_result(PlanningResult(status=PlanningStatus.NO_PATH, message="exhausted"), free_grid())
     tr = gen.trajectory_at(to_ns(1.0))
     assert tr is not None and len(tr) == 0 and tr.valid_until > tr.start_time
@@ -90,7 +90,7 @@ def test_generator_failed_plan_gives_empty_trajectory():
 
 
 def test_generator_invalid_path():
-    gen = TrajectoryGenerator(CFG["trajectory_generator"], CFG["timing"], VEHICLE)
+    gen = TrajectoryGenerator(CFG["planning"]["trajectory_generation"], CFG["timing"], VEHICLE)
     bad = GeometricPath(x=np.array([0.0, np.nan]), y=np.zeros(2), yaw=np.zeros(2), curvature=np.zeros(2),
                         gear=np.full(2, int(Gear.DRIVE), dtype=np.int8))
     assert gen.on_planning_result(_ok_result(bad), free_grid()) == TrajectoryStatus.INVALID_PATH
@@ -100,7 +100,7 @@ def test_generator_invalid_path():
 @pytest.mark.parametrize("dt,horizon", [(0.02, 2.0), (0.1, 10.0)])
 def test_generator_timing_config(dt, horizon):
     timing = {**CFG["timing"], "trajectory_time_step": dt, "trajectory_horizon": horizon}
-    gen = TrajectoryGenerator(CFG["trajectory_generator"], timing, VEHICLE)
+    gen = TrajectoryGenerator(CFG["planning"]["trajectory_generation"], timing, VEHICLE)
     gen.on_planning_result(_ok_result(), free_grid())
     tr = gen.trajectory_at(to_ns(2.0))
     assert len(tr) == int(round(horizon / dt)) + 1 and tr.time_step == dt

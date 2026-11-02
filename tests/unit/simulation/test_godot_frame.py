@@ -6,7 +6,7 @@ import pytest
 
 from doraware.interfaces import (Gear, Pose2D, SimulationScene, TurnIndicator, VehicleParameters,
                                  VehicleSignalCommand)
-import doraware.simulation.godot.frame as gf
+import doraware.simulation.plugins.godot.frame as gf
 
 
 def _godot_forward(rot_y):
@@ -128,8 +128,8 @@ def test_reset_request_scene_conversion():
 
 def test_viz_and_step_requests():
     v = gf.viz_request(planned=[(1.0, 2.0)], predicted=np.array([[0.0, -1.0], [1.0, 1.0]]),
-                       path=[(3.0, 4.0)], text="hi")
-    assert v["planned"] == [[1.0, -2.0]]
+                       path=[(3.0, 4.0)], info={"mode": "track", "solve_ms": 0.4})
+    assert v["planned"] == [[1.0, -2.0]] and v["info"] == {"mode": "track", "solve_ms": 0.4}
     assert v["predicted"] == [[0.0, 1.0], [1.0, -1.0]]
     assert v["path"] == [[3.0, -4.0]]
     s = gf.step_request(2, -0.5, 0.1, int(Gear.REVERSE), True)

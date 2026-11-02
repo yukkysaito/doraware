@@ -28,7 +28,7 @@ import numpy as np
 import osqp
 import scipy.sparse as sp
 
-from doraware.control.mpc.model import IA, IDELTA, IPSI, IV, IX, IY, NU, NZ
+from doraware.control.plugins.mpc.model import IA, IDELTA, IPSI, IV, IX, IY, NU, NZ
 
 INF = 1e30
 

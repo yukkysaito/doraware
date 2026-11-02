@@ -14,7 +14,7 @@ from doraware.planning.trajectory_generation.profile import build_profile
 from helpers.path_fixtures import VEHICLE, arc_path, check_limits, sample_profile
 
 CFG = load_config()
-LIM = ProfileLimits.from_config(CFG["trajectory_generator"], VEHICLE)
+LIM = ProfileLimits.from_config(CFG["planning"]["trajectory_generation"], VEHICLE)
 MAX_STEER = VEHICLE.max_steer_angle
 L = VEHICLE.wheel_base
 

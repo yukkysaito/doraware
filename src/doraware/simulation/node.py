@@ -1,21 +1,25 @@
-"""Dora node: simulation coordinator + Godot bridge (architecture §6/§7).
+"""Dora node: the sim bridge, i.e. simulation coordinator + simulator backend
+(docs/architecture.md §6/§7).
 
 Owns the sim clock. In lockstep mode it waits for the control command of each
-controller tick before advancing physics, which makes closed-loop runs
-deterministic and independent of host load and rendering."""
+controller tick (and the vehicle signal command of each planner tick) before
+advancing physics, which makes closed-loop runs deterministic and independent
+of host load and rendering. The backend (``simulation.backend``) only advances
+the world; it is created through simulation/registry.py."""
 from __future__ import annotations
 
+import dataclasses
 import os
 import time
-from typing import Optional
+from typing import Callable, Dict, Optional
 
-from doraware.interfaces import (ControlCommand, ControlDebug, DiagnosticLevel, Gear, PlanningResult,
-                                   ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory,
-                                   VehicleSignalCommand)
-from doraware.simulation.coordinator import StepCoordinator
-from doraware.simulation.godot.frame import state_to_signal_status, state_to_vehicle_state
-from doraware.simulation.godot.client import GodotSimulator
 from doraware.core.node import NodeRuntime
+from doraware.interfaces import (ControlCommand, ControlDebug, DiagnosticLevel, Gear, PlanningResult,
+                                 ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory,
+                                 VehicleSignalCommand)
+from doraware.simulation.backend import SimFrame, SimulatorBackend, VizFrame
+from doraware.simulation.coordinator import StepCoordinator
+from doraware.simulation.registry import make_simulator
 
 INPUTS = {"scene": SimulationScene, "control_command": ControlCommand, "scenario_done": ScenarioDone,
           "trajectory": Trajectory, "control_debug": ControlDebug, "planning_result": PlanningResult,
@@ -32,32 +36,31 @@ class Bridge:
         self.wall_timeout = float(self.timing["lockstep_wall_timeout"])
         self.rtf = float(self.timing.get("realtime_factor") or 0.0)
         self.max_sim_time = float(cfg["evaluation"]["max_sim_time"]) + 5.0
-        self.sim_cfg = dict(cfg["simulator"])
-        if os.environ.get("DORAWARE_GUI") == "1":
-            self.sim_cfg["headless"] = False
-        self.actuator = dict(cfg["actuator"])
+        self.gui = os.environ.get("DORAWARE_GUI") == "1"
         self.seed = int(os.environ.get("DORAWARE_SEED", "0") or 0)
-        self.sim: Optional[GodotSimulator] = None
+        self.sim: Optional[SimulatorBackend] = None
+        self.frame: Optional[SimFrame] = None
         self.step = 0
-        self.cmd: Optional[ControlCommand] = None
-        self.commands = {}
         self.done = False
-        self.traj: Optional[Trajectory] = None
-        self.debug: Optional[ControlDebug] = None
-        self.path = None
-        self.timeouts = 0
-        self.contacts = 0
-        self.last_state = None
         self.scene: Optional[SimulationScene] = None
+        # control commands (keyed by stamp); a silent controller is not waited for again
+        self.commands: Dict[int, ControlCommand] = {}
+        self.cmd: Optional[ControlCommand] = None
         self.controller_silent = False
+        self.expired = False
+        self.timeouts = 0
         # vehicle signals: latched like on a real vehicle; in lockstep the command of every
         # planner tick is awaited (only if a signal source is wired into this dataflow)
         self.signals_wired = rt.input_connected("vehicle_signal_command")
-        self.signal_cmds = {}
+        self.signal_cmds: Dict[int, VehicleSignalCommand] = {}
         self.signal: Optional[VehicleSignalCommand] = None
         self.signals_silent = False
-        self.shots = sorted(float(x) for x in (self.sim_cfg.get("screenshot_times") or []))
-        self.shots_done = []
+        # visualization inputs (GUI only)
+        self.traj: Optional[Trajectory] = None
+        self.debug: Optional[ControlDebug] = None
+        self.plan: Optional[PlanningResult] = None
+        self.plan_sent = False
+        self.shots = sorted(float(x) for x in (cfg["simulation"].get("screenshot_times") or []))
 
     # ---------------------------------------------------------- events
     def handle(self, ev) -> None:
@@ -69,6 +72,8 @@ class Bridge:
         msg = self.rt.decode(ev)
         if iid == "control_command":
             self.commands[msg.header.stamp] = msg
+        elif iid == "vehicle_signal_command":
+            self.signal_cmds[msg.header.stamp] = msg
         elif iid == "scenario_done":
             self.done = True
         elif iid == "trajectory":
@@ -76,13 +81,11 @@ class Bridge:
         elif iid == "control_debug":
             self.debug = msg
         elif iid == "planning_result":
-            self.path = msg.path if msg.success else None
+            self.plan, self.plan_sent = msg, False
         elif iid == "scene":
             self.scene = msg
-        elif iid == "vehicle_signal_command":
-            self.signal_cmds[msg.header.stamp] = msg
 
-    def pump(self, until, timeout: float) -> bool:
+    def pump(self, until: Callable[[], bool], timeout: float) -> bool:
         """Process events until ``until()`` is true. False on wall timeout."""
         deadline = time.monotonic() + timeout
         while not until() and not self.done:
@@ -105,33 +108,38 @@ class Bridge:
                 return
             self.handle(ev)
 
+    def await_lockstep(self, t: int, received: Callable[[], bool], first: bool, silent: bool, what: str) -> bool:
+        """Wait (lockstep) for a producer's message of tick ``t``. The first one waits
+        for planning (wall time, not sim time); a producer already declared silent
+        is not waited for again. Returns False (and reports once) on a timeout."""
+        limit = float(self.timing["planning_wall_timeout"]) if first else self.wall_timeout
+        if silent:
+            limit = 0.05
+        ok = self.pump(received, limit)
+        if not ok and not silent:
+            self.rt.diagnose(t, DiagnosticLevel.ERROR, f"{what} timeout (lockstep)", step=self.step)
+        return ok
+
     # ---------------------------------------------------------- stepping
     def publish(self) -> None:
         t = self.coord.time_ns(self.step)
-        vs = state_to_vehicle_state(self.last_state, self.rt.header(t, "vehicle_state"))
-        self.rt.send("vehicle_state", vs)
-        self.rt.send("vehicle_signal_status", state_to_signal_status(
-            self.last_state, self.rt.header(t, "vehicle_signal_status", frame_id="base_link")))
-        self.contacts = int(self.last_state.get("contacts", 0))
+        f = self.frame
+        self.rt.send("vehicle_state", dataclasses.replace(f.vehicle_state, header=self.rt.header(t, "vehicle_state")))
+        self.rt.send("vehicle_signal_status", dataclasses.replace(
+            f.signal_status, header=self.rt.header(t, "vehicle_signal_status", frame_id="base_link")))
         self.rt.send("sim_status", SimulationStatus(
             header=self.rt.header(t, "sim_status"), state=SimulationState.RUNNING, step_count=self.step,
-            physics_dt=self.coord.dt, collision_count=self.contacts,
-            collision_objects=",".join(self.last_state.get("contact_names", [])),
-            step_wall_time=float(self.last_state.get("step_wall_time", 0.0)), command_timeouts=self.timeouts))
+            physics_dt=self.coord.dt, collision_count=f.contacts, collision_objects=",".join(f.contact_names),
+            step_wall_time=f.step_wall_time, command_timeouts=self.timeouts))
 
     def select_command(self) -> ControlCommand:
         t = self.coord.time_ns(self.step)
         if self.coord.needs_command(self.step):
             if self.lockstep:
-                # the first command waits for planning (wall time, not sim time)
-                limit = float(self.timing["planning_wall_timeout"]) if self.cmd is None else self.wall_timeout
-                if self.controller_silent:
-                    limit = 0.05   # controller already declared unresponsive: do not stall the simulation
-                ok = self.pump(lambda: t in self.commands, limit)
+                ok = self.await_lockstep(t, lambda: t in self.commands, self.cmd is None, self.controller_silent,
+                                         "control command")
                 if not ok:
                     self.timeouts += 1   # any late/missing command breaks lockstep: reported, fails nominal runs
-                if not ok and not self.controller_silent:
-                    self.rt.diagnose(t, DiagnosticLevel.ERROR, "control command timeout (lockstep)", step=self.step)
                 self.controller_silent = not ok
             else:
                 self.drain()
@@ -141,13 +149,13 @@ class Bridge:
                 self.cmd = self.commands.pop(max(self.commands))
             self.commands = {k: v for k, v in self.commands.items() if k > t}
         if self.cmd is None or t > self.cmd.valid_until:
-            if self.cmd is not None and not getattr(self, "_expired", False):
+            if self.cmd is not None and not self.expired:
                 self.timeouts += 1
                 self.rt.diagnose(t, DiagnosticLevel.ERROR, "control command expired: emergency braking")
-            self._expired = True
-            return ControlCommand(target_acceleration=0.0, target_steering_angle=float(
-                self.last_state.get("steer", 0.0)), gear_request=Gear.NONE, emergency_stop=True)
-        self._expired = False
+            self.expired = True
+            return ControlCommand(target_acceleration=0.0, target_steering_angle=self.frame.vehicle_state.steering_angle,
+                                  gear_request=Gear.NONE, emergency_stop=True)
+        self.expired = False
         return self.cmd
 
     def select_signals(self) -> Optional[VehicleSignalCommand]:
@@ -155,12 +163,8 @@ class Bridge:
         command of each planner tick is awaited like a control command."""
         t = self.coord.time_ns(self.step)
         if self.signals_wired and self.lockstep and self.coord.planner.is_tick(self.step):
-            limit = float(self.timing["planning_wall_timeout"]) if self.signal is None else self.wall_timeout
-            if self.signals_silent:
-                limit = 0.05   # already declared unresponsive: do not stall the simulation
-            ok = self.pump(lambda: t in self.signal_cmds, limit)
-            if not ok and not self.signals_silent:
-                self.rt.diagnose(t, DiagnosticLevel.ERROR, "vehicle signal command timeout (lockstep)", step=self.step)
+            ok = self.await_lockstep(t, lambda: t in self.signal_cmds, self.signal is None, self.signals_silent,
+                                     "vehicle signal command")
             self.signals_silent = not ok
         due = [k for k in self.signal_cmds if k <= t or not self.lockstep]
         if not due:
@@ -172,42 +176,50 @@ class Bridge:
         self.signal = cmd
         return cmd if changed else None
 
+    # ---------------------------------------------------------- GUI
     def send_viz(self) -> None:
-        if self.sim_cfg.get("headless", True):
+        if self.sim.headless:
             return
-        planned = list(zip(self.traj.x.tolist(), self.traj.y.tolist())) if self.traj is not None else []
-        predicted = list(zip(self.debug.predicted_x.tolist(), self.debug.predicted_y.tolist())) \
-            if self.debug is not None else []
-        path = list(zip(self.path.x.tolist(), self.path.y.tolist())) if self.path is not None else []
+        info: Dict[str, object] = {"scenario": self.scene.scenario_id if self.scene else ""}
+        path = None
+        if self.plan is not None:
+            info["planning"] = self.plan.status.name
+            if not self.plan_sent:
+                path = list(zip(self.plan.path.x.tolist(), self.plan.path.y.tolist()))
+                self.plan_sent = True
         c = self.cmd
-        text = (f"t={self.step * self.coord.dt:6.2f}s  cmd a={c.target_acceleration:+.2f} "
-                f"steer={c.target_steering_angle:+.3f} gear={Gear(c.gear_request).name}" if c else "no command")
-        if self.debug is not None:
-            text += f"\nmpc {self.debug.mode} {self.debug.solver_status} {self.debug.solve_time * 1e3:.1f} ms " \
-                    f"lat={self.debug.lateral_error:+.3f} head={self.debug.heading_error:+.3f}"
-        self.sim.send_viz(planned=planned, predicted=predicted, path=path, text=text)
+        if c is not None:
+            info.update(cmd_accel=c.target_acceleration, cmd_steer=c.target_steering_angle,
+                        emergency=bool(c.emergency_stop) or self.expired)
+        d = self.debug
+        if d is not None:
+            info.update(mode=d.mode, solver=d.solver_status, solve_ms=d.solve_time * 1e3,
+                        lateral_error=d.lateral_error, heading_error=d.heading_error)
+        self.sim.send_viz(VizFrame(
+            planned=list(zip(self.traj.x.tolist(), self.traj.y.tolist())) if self.traj is not None else [],
+            predicted=list(zip(d.predicted_x.tolist(), d.predicted_y.tolist())) if d is not None else [],
+            path=path, info=info))
 
     def maybe_screenshot(self) -> None:
-        if self.sim_cfg.get("headless", True):
+        if self.sim.headless:
             return
         t = self.step * self.coord.dt
-        for ts in list(self.shots):
-            if t >= ts:
-                self.shots.remove(ts)
-                cam = len(self.shots_done) % 2
-                path = os.path.join(self.rt.run_dir or ".", f"screenshot_{ts:05.1f}s_{'top' if cam == 0 else 'chase'}.png")
+        while self.shots and t >= self.shots[0]:
+            ts = self.shots.pop(0)
+            for cam, name in ((0, "top"), (1, "chase")):
+                path = os.path.join(self.rt.run_dir or ".", f"screenshot_{ts:05.1f}s_{name}.png")
                 self.sim.screenshot(path, cam)
-                self.shots_done.append(path)
 
+    # ---------------------------------------------------------- main loop
     def run(self) -> None:
         self.pump(lambda: self.scene is not None, 600.0)
         if self.scene is None:
             self.rt.log.error("no scene received")
             return
-        log_path = os.path.join(self.rt.run_dir or ".", "godot.log")
-        self.sim = GodotSimulator(self.sim_cfg, log_path=log_path, physics_hz=self.coord.physics_hz)
+        self.sim = make_simulator(self.rt.cfg, physics_hz=self.coord.physics_hz, gui=self.gui,
+                                  log_path=os.path.join(self.rt.run_dir or ".", "simulator.log"))
         try:
-            self.last_state = self.sim.reset(self.scene, self.actuator, self.coord.physics_hz, self.seed)
+            self.frame = self.sim.reset(self.scene, self.seed)
             self.publish()
             wall0 = time.monotonic()
             while not self.done:
@@ -216,8 +228,7 @@ class Bridge:
                 if self.done:
                     break
                 n = self.coord.chunk(self.step)
-                self.last_state = self.sim.step(n, cmd.target_acceleration, cmd.target_steering_angle,
-                                                int(cmd.gear_request), bool(cmd.emergency_stop), signals)
+                self.frame = self.sim.step(n, cmd, signals)
                 self.step += n
                 if self.coord.publishes_state(self.step):
                     self.publish()

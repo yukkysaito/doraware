@@ -35,7 +35,7 @@ def main() -> None:
         msg = rt.decode(ev)
         if ev["id"] == "planning_request":
             request = msg
-            gen = TrajectoryGenerator(rt.cfg["trajectory_generator"], timing, msg.vehicle)
+            gen = TrajectoryGenerator(rt.cfg["planning"]["trajectory_generation"], timing, msg.vehicle)
         elif ev["id"] == "planning_result":
             if gen is None:
                 rt.log.error("planning result before request")

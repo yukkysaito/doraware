@@ -1,6 +1,6 @@
 """Trajectory generator application logic (called by the Dora node; no Dora import).
 
-    gen = TrajectoryGenerator(cfg["trajectory_generator"], cfg["timing"], vehicle)
+    gen = TrajectoryGenerator(cfg["planning"]["trajectory_generation"], cfg["timing"], vehicle)
     gen.on_planning_result(result, grid, plan_start_ns=t)   # once per PlanningResult
     traj = gen.trajectory_at(t_now_ns)                      # at every planner tick
 

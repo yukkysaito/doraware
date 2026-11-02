@@ -1,5 +1,5 @@
-"""Scenario source: converts the planner repository's test scenarios into the
-system's generic messages, without modifying them.
+"""Parking scenario source: converts the State Lattice planner repository's test
+scenarios into the system's generic messages, without modifying them.
 
 This is the only module (besides the planner adapter) that imports the
 planner repository. Start, goal, occupancy grid, vehicle geometry, planner
@@ -12,57 +12,17 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import math
-from dataclasses import asdict, dataclass, field
-from typing import Dict, List, Optional, Tuple
+from dataclasses import asdict
+from typing import List, Optional
 
 import numpy as np
 
 from doraware.core.occupancy import grid_to_boxes
+from doraware.evaluation.scenarios.bundle import (FEASIBLE, INFEASIBLE, INVALID_INPUT, PARAMETER,  # noqa: F401
+                                                  RANDOMIZED, ExpectedBehavior, ScenarioBundle)
 from doraware.planning.plugins.state_lattice.path import ensure_planner_importable
 from doraware.interfaces import (Header, OccupancyGrid, PlanningRequest, Pose2D, SimulationScene,
                                    VehicleParameters)
-
-# ------------------------------------------------------------ classification
-FEASIBLE = "feasible"            # a plan is expected; the vehicle must reach the goal
-INFEASIBLE = "infeasible"        # the planner must fail; the vehicle must stay stopped
-INVALID_INPUT = "invalid_input"  # malformed input must be detected; vehicle stays stopped
-PARAMETER = "parameter"          # sweep / open-ended: no planner expectation (closed loop must be safe)
-RANDOMIZED = "randomized"        # seeded random scene with a product spec
-
-
-@dataclass
-class ExpectedBehavior:
-    """What the closed-loop run must show (derived from the original Expectation)."""
-    scenario_class: str
-    plan_expected: Optional[bool]            # True / False / None (don't care)
-    expected_status: Optional[str] = None    # planner status string of the original test (e.g. "no_path")
-    max_direction_changes: Optional[int] = None
-    min_direction_changes: Optional[int] = None
-    allowed_directions: Optional[str] = None
-    rejection_allowed: bool = False          # random/spec scenes: a fast rejection is acceptable
-    spec_max_switches: Optional[int] = None
-    max_planning_time: Optional[float] = None
-    position_tolerance: float = 0.10         # planner goal tolerance of this scenario [m]
-    yaw_tolerance: float = math.radians(2.0)
-    notes: str = ""
-
-
-@dataclass
-class ScenarioBundle:
-    scenario_id: str
-    name: str
-    category: str
-    description: str
-    scene: SimulationScene
-    request: PlanningRequest
-    expected: ExpectedBehavior
-    tags: Tuple[str, ...] = ()
-    difficulty: str = ""
-    vehicle_name: str = ""
-    planner_vehicle_valid: bool = True
-    extra: Dict = field(default_factory=dict)
-
 
 def classify(sc) -> ExpectedBehavior:
     e = sc.expectation
@@ -158,3 +118,22 @@ def fixed_scenario_ids() -> List[str]:
 
 def random_scenario_ids(n: int) -> List[str]:
     return [f"N-{i:03d}" for i in range(n)]
+
+
+class ParkingScenarios:
+    """Scenario source ``parking`` (evaluation/scenarios/registry.py).
+
+    Suites: ``fixed`` (the planner repository's test patterns), ``random``
+    (``N-000`` ... seeded random scenes) and ``all``."""
+
+    def suite(self, name: str, n_random: int = 0) -> List[str]:
+        if name not in ("fixed", "random", "all"):
+            raise ValueError(f"unknown parking suite {name!r} (fixed, random, all)")
+        out = fixed_scenario_ids() if name in ("fixed", "all") else []
+        if name in ("random", "all") or n_random:
+            out += random_scenario_ids(n_random or 100)
+        return out
+
+    def build(self, scenario_id: str, seed: int, cfg: dict) -> ScenarioBundle:
+        dyn = cfg["vehicle"]
+        return build_bundle(scenario_id, seed=seed, dynamics=dyn, obstacle_height=float(dyn.get("vehicle_height", 1.5)))

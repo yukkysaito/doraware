@@ -6,7 +6,7 @@ Two clearly separated operations:
   run. The recorded states are re-evaluated offline with the same metrics as
   the online evaluator and plotted (planned path vs. recorded driven path).
 * ``commands`` — *re-simulation*: the recorded ControlCommands are re-injected
-  into a fresh Godot physics simulation (same scene, actuator config and seed,
+  into a fresh simulator backend (same scene, actuator config and seed,
   no planner/controller), together with the recorded VehicleSignalCommands.
   The re-simulated vehicle states and signal states are compared with the
   recorded ones; with the deterministic simulator they must match exactly.
@@ -28,7 +28,7 @@ from mcap.reader import make_reader
 
 from doraware.core.clock import ns_to_step
 from doraware.interfaces import codec
-from doraware.interfaces import (ControlCommand, Gear, PlanningRequest, PlanningResult, SimulationScene,
+from doraware.interfaces import (ControlCommand, PlanningRequest, PlanningResult, SimulationScene,
                                    Trajectory, VehicleSignalCommand, VehicleSignalStatus, VehicleState)
 from doraware.evaluation.metrics import ClosedLoopMetrics
 
@@ -80,9 +80,11 @@ def replay_states(run_dir: Path, plot: bool = True) -> Dict:
 
 
 def replay_commands(run_dir: Path, gui: bool = False) -> Dict:
-    """Re-simulation: recorded commands -> fresh Godot physics; compare with the recording."""
-    from doraware.simulation.godot.frame import state_to_signal_status, state_to_vehicle_state
-    from doraware.simulation.godot.client import GodotSimulator
+    """Re-simulation: recorded commands -> fresh simulator physics; compare with the recording.
+
+    The commands are applied exactly as the sim bridge applies them: a missing or
+    expired command means emergency braking with the current steering angle."""
+    from doraware.simulation.registry import make_simulator
 
     run_dir = Path(run_dir)
     cfg = yaml.safe_load((run_dir / "config.yaml").read_text())
@@ -94,10 +96,9 @@ def replay_commands(run_dir: Path, gui: bool = False) -> Dict:
     scene, cmds, rec = d["scene"][0], d["control_command"], d["vehicle_state"]
     sig_cmds = d["vehicle_signal_command"]
     hz = float(cfg["timing"]["physics_hz"])
-    sim_cfg = dict(cfg["simulator"], headless=not gui)
-    sim = GodotSimulator(sim_cfg, log_path=str(run_dir / "godot_replay.log"), physics_hz=hz)
+    sim = make_simulator(cfg, physics_hz=hz, gui=gui, log_path=str(run_dir / "simulator_replay.log"))
     try:
-        state = sim.reset(scene, dict(cfg["actuator"]), hz, seed)
+        frame = sim.reset(scene, seed)
         rec_by_step = {ns_to_step(s.header.stamp, hz): s for s in rec}
         sig_by_step = {ns_to_step(s.header.stamp, hz): s for s in d["vehicle_signal_status"]}
         cmd_steps = [ns_to_step(c.header.stamp, hz) for c in cmds]
@@ -115,20 +116,19 @@ def replay_commands(run_dir: Path, gui: bool = False) -> Dict:
                 signal, ks = sig_cmds[ks], ks + 1
             nxt = min(cmd_steps[k:k + 1] + sig_steps[ks:ks + 1] + [last_rec_step])
             n = max(1, nxt - step)
-            if current is None:
-                state = sim.step(n, 0.0, 0.0, int(Gear.NONE), True, signal)
+            if current is None or step * 1e9 / hz > current.valid_until:
+                cmd = ControlCommand(target_steering_angle=frame.vehicle_state.steering_angle, emergency_stop=True)
             else:
-                expired = step * 1e9 / hz > current.valid_until
-                state = sim.step(n, current.target_acceleration, current.target_steering_angle,
-                                 int(current.gear_request), bool(current.emergency_stop) or expired, signal)
+                cmd = current
+            frame = sim.step(n, cmd, signal)
             step += n
             if step in rec_by_step:
-                a = state_to_vehicle_state(state).pose.xyyaw()
+                a = frame.vehicle_state.pose.xyyaw()
                 b = rec_by_step[step].pose.xyyaw()
                 worst = max(worst, float(np.hypot(a[0] - b[0], a[1] - b[1])))
                 compared += 1
             if step in sig_by_step:
-                a, b = state_to_signal_status(state), sig_by_step[step]
+                a, b = frame.signal_status, sig_by_step[step]
                 sig_compared += 1
                 sig_mismatches += int((a.turn_indicator, a.hazard_lights, a.left_lamp_on, a.right_lamp_on) !=
                                       (b.turn_indicator, b.hazard_lights, b.left_lamp_on, b.right_lamp_on))

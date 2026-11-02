@@ -118,12 +118,12 @@ def test_actuator_delay_compensation():
     """Dead time 0.1 s + lag 0.1 s on both channels: compensation keeps tracking tight."""
     pc = PlantConfig(steering_dead_time=0.1, steering_time_constant=0.1,
                      acceleration_dead_time=0.1, acceleration_time_constant=0.1)
-    over = dict(actuator__steering_dead_time=0.1, actuator__steering_time_constant=0.1,
-                actuator__acceleration_dead_time=0.1, actuator__acceleration_time_constant=0.1)
+    over = dict(vehicle__actuator__steering_dead_time=0.1, vehicle__actuator__steering_time_constant=0.1,
+                vehicle__actuator__acceleration_dead_time=0.1, vehicle__actuator__acceleration_time_constant=0.1)
     m = build_master(SCENARIOS["s_curve"]["segs"])
     on = run_closed_loop(m, make_config(**over), plant_cfg=pc)
     lat_on = assert_tracking(on)
-    off = run_closed_loop(m, make_config(controller__delay_compensation=False, **over), plant_cfg=pc)
+    off = run_closed_loop(m, make_config(control__controller__mpc__delay_compensation=False, **over), plant_cfg=pc)
     track = np.array([md.startswith("track") for md in off.log.mode])
     lat_off = np.abs(off.log.np("lat")[track]).max()
     assert lat_on < lat_off

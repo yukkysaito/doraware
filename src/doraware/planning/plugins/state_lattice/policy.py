@@ -1,4 +1,4 @@
-"""Planner-agnostic request policy (no Dora import).
+"""Request policy of the State Lattice plugin (no Dora import).
 
 * ``base_config`` parameters are applied under the scenario's own planner
   parameters (the scenario wins).

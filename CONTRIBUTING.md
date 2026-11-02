@@ -42,7 +42,7 @@ CI runs lint and unit tests only. Godot and closed-loop tests must be run locall
   time in control or physics paths, and do not use unseeded randomness.
 * **Configuration over constants.** New parameters go into `configs/default.yaml` and are
   documented in the relevant `docs/` page.
-* Update `docs/` and `CHANGELOG.md` together with behaviour changes. If reference numbers move,
+* Update `docs/` together with behaviour changes. If reference numbers move,
   update `docs/evaluation.md`. If the regression baseline changes, explain why
   (see [docs/testing.md](docs/testing.md)).
 
@@ -56,8 +56,8 @@ In short:
   each other's internals; they communicate through messages.
 * Messages are dataclasses in `src/doraware/interfaces/<domain>.py`, re-exported from
   `doraware.interfaces`. The Arrow codec is derived from the type annotations, so add fields there
-  instead of hand-writing serialization. Changing a message is an interface change: mention it in
-  `CHANGELOG.md`.
+  instead of hand-writing serialization. Changing a message is an interface change: say so in the
+  pull request description.
 * Algorithms that a component can host in several variants are plugins (for example
   `planning/plugins/<name>/` plus `planning/registry.py`). Heavy dependencies go in an optional extra and
   are imported lazily.

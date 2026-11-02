@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from doraware.control import TrajectoryFollower
+from doraware.control.plugins.mpc.follower import TrajectoryFollower
 from doraware.interfaces import Gear, VehicleParameters, to_ns
 
 from test_controller_sim import (Seg, build_master, check_constraints, make_config, run_closed_loop,
@@ -30,11 +30,11 @@ def test_solver_failure_reuses_previous_then_safe_stop():
     res = run_closed_loop(MASTER, cfg, t_end=14.0)
     log = res.log
     after = [log.mode[i] for i, t in enumerate(log.t) if t >= 6.0 and log.mode[i] != "hold"]
-    n_reuse = cfg["controller"]["max_consecutive_failures"]
+    n_reuse = cfg["control"]["controller"]["mpc"]["max_consecutive_failures"]
     assert after[:n_reuse] == ["track_reuse"] * n_reuse
     assert set(after[n_reuse:]) == {"fallback"}
     assert all(s == "forced_failure" for i, s in enumerate(log.status) if log.t[i] >= 6.0)
-    _stops_safely(res, 6.0, cfg["controller"]["fallback_deceleration"])
+    _stops_safely(res, 6.0, cfg["control"]["controller"]["mpc"]["fallback_deceleration"])
     assert log.v[log.t.index(6.0)] > 0.5      # it was moving when the fault started
 
 
@@ -51,7 +51,7 @@ def test_expired_trajectory_safe_stop():
             assert log.mode[i].startswith("track")         # temporarily stale is tolerated
         if t > expiry + 1e-9:
             assert log.mode[i] == "fallback"                # never follow an expired trajectory
-    _stops_safely(res, expiry, cfg["controller"]["fallback_deceleration"])
+    _stops_safely(res, expiry, cfg["control"]["controller"]["mpc"]["fallback_deceleration"])
 
 
 def test_moving_end_without_update_safe_stop():
@@ -68,7 +68,7 @@ def test_moving_end_without_update_safe_stop():
     res = run_closed_loop(MASTER, cfg, publish=pub, t_end=10.0)
     log = res.log
     assert all(log.mode[i] == "fallback" for i, t in enumerate(log.t) if t > 4.5 + 1e-9)
-    _stops_safely(res, 4.5, cfg["controller"]["fallback_deceleration"])
+    _stops_safely(res, 4.5, cfg["control"]["controller"]["mpc"]["fallback_deceleration"])
 
 
 def test_no_trajectory_stays_still():

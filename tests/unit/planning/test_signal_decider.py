@@ -41,19 +41,19 @@ def _decider(**kw):
 
 
 def test_params_from_config_validates():
-    p = SignalParams.from_config({"vehicle_signals": {"lookahead_distance": 4, "activation_offset": 0.6,
-                                                      "deactivation_offset": 0.3, "min_hold_time": 0.5}})
+    p = SignalParams.from_config({"lookahead_distance": 4, "activation_offset": 0.6,
+                                                      "deactivation_offset": 0.3, "min_hold_time": 0.5})
     assert p.lookahead_distance == 4.0 and p.min_hold_time == 0.5
     assert SignalParams.from_config({}) == SignalParams()
     assert SignalParams().policy == SignalPolicy.MANEUVER_HAZARD
-    assert SignalParams.from_config({"vehicle_signals": {"policy": "turn_indicators"}}).policy == \
+    assert SignalParams.from_config({"policy": "turn_indicators"}).policy == \
         SignalPolicy.TURN_INDICATORS
     with pytest.raises(ValueError):
-        SignalParams.from_config({"vehicle_signals": {"policy": "blink_everything"}})
+        SignalParams.from_config({"policy": "blink_everything"})
     with pytest.raises(ValueError):
-        SignalParams.from_config({"vehicle_signals": {"activation_offset": 0.2, "deactivation_offset": 0.3}})
+        SignalParams.from_config({"activation_offset": 0.2, "deactivation_offset": 0.3})
     with pytest.raises(TypeError):
-        SignalParams.from_config({"vehicle_signals": {"unknown_key": 1.0}})
+        SignalParams.from_config({"unknown_key": 1.0})
 
 
 @pytest.mark.parametrize("side,expected", [(1, TurnIndicator.LEFT), (-1, TurnIndicator.RIGHT)])

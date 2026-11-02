@@ -1,4 +1,7 @@
-"""Dora node: MPC trajectory follower at controller_hz (sim clock).
+"""Dora node: trajectory following at controller_hz (sim clock).
+
+The control law is the plugin selected by ``control.controller.type``
+(control/registry.py).
 
 Lockstep barrier: before computing the command of tick t it waits for the
 trajectory of the latest planner tick <= t, so the result does not depend on
@@ -7,10 +10,11 @@ from __future__ import annotations
 
 import time
 
-from doraware.core.clock import TickSchedule, ns_to_step, step_to_ns
-from doraware.control.follower import TrajectoryFollower
-from doraware.interfaces import (DiagnosticLevel, SimulationScene, Trajectory, VehicleState, to_sec)
+from doraware.control.registry import make_controller
+from doraware.core.clock import RateClock
+from doraware.core.lockstep import InputBarrier
 from doraware.core.node import NodeRuntime
+from doraware.interfaces import DiagnosticLevel, SimulationScene, Trajectory, VehicleState, to_sec
 
 INPUTS = {"scene": SimulationScene, "vehicle_state": VehicleState, "trajectory": Trajectory}
 
@@ -18,67 +22,58 @@ INPUTS = {"scene": SimulationScene, "vehicle_state": VehicleState, "trajectory":
 def main() -> None:
     rt = NodeRuntime("controller", INPUTS)
     timing = rt.cfg["timing"]
-    physics_hz = float(timing["physics_hz"])
-    ctrl_ticks = TickSchedule(physics_hz, float(timing["controller_hz"]))
-    plan_ticks = TickSchedule(physics_hz, float(timing["planner_hz"]))
-    lockstep = bool(timing["lockstep"])
-    wall_timeout = float(timing["lockstep_wall_timeout"])
+    control_ticks = RateClock(timing, "controller_hz")
+    planner_ticks = RateClock(timing, "planner_hz")
     silence_after = rt.cfg["fault_injection"].get("controller_silence_after")
-    follower = None
-    latest_traj_stamp = -1
-    starved = False
+    controller = None
+    pending = []          # trajectories that arrive before the scene (vehicle parameters)
 
-    def take(ev):
-        nonlocal follower, latest_traj_stamp
-        msg = rt.decode(ev)
-        if ev["id"] == "scene":
-            follower = TrajectoryFollower(rt.cfg, msg.vehicle)
-        elif ev["id"] == "trajectory":
-            latest_traj_stamp = max(latest_traj_stamp, msg.header.stamp)
-            if follower is not None:
-                follower.on_trajectory(msg)
-        return msg
+    def on_trajectory(traj: Trajectory) -> None:
+        if controller is None:
+            pending.append(traj)
+        else:
+            controller.on_trajectory(traj)
+
+    trajectories = InputBarrier(rt, "trajectory", on_trajectory, timing)
+
+    def on_scene(scene: SimulationScene) -> None:
+        nonlocal controller
+        controller = make_controller(rt.cfg, scene.vehicle)
+        for traj in pending:
+            controller.on_trajectory(traj)
+        pending.clear()
 
     for ev in rt.events():
         if ev["type"] != "INPUT":
             continue
-        if ev["id"] != "vehicle_state":
-            take(ev)
+        if trajectories.accepts(ev):
+            trajectories.take(ev)
+            continue
+        if ev["id"] == "scene":
+            on_scene(rt.decode(ev))
             continue
         state: VehicleState = rt.decode(ev)
         t_ns = state.header.stamp
-        step = ns_to_step(t_ns, physics_hz)
-        if not ctrl_ticks.is_tick(step):
+        if not control_ticks.is_tick(t_ns):
             continue
-        if follower is None:
-            got, _ = rt.wait_for(lambda e: e["id"] == "scene", wall_timeout)
+        if controller is None:
+            got, _ = rt.wait_for(lambda e: e["id"] == "scene", float(timing["lockstep_wall_timeout"]))
             if got is None:
                 rt.diagnose(t_ns, DiagnosticLevel.ERROR, "no scene / vehicle parameters")
                 continue
-            take(got)
-        need = step_to_ns(plan_ticks.last_tick(step), physics_hz)
-        if lockstep and not starved:
-            while latest_traj_stamp < need:
-                first = latest_traj_stamp < 0   # the first trajectory waits for planning (wall time)
-                got, timed_out = rt.wait_for(lambda e: e["id"] == "trajectory",
-                                             float(timing["planning_wall_timeout"]) if first else wall_timeout)
-                if got is None:
-                    starved = True   # planner silent: stop waiting, trajectories will expire -> safe stop
-                    rt.diagnose(t_ns, DiagnosticLevel.ERROR, "trajectory barrier timeout: planner silent",
-                                required_stamp=need)
-                    break
-                take(got)
+            on_scene(rt.decode(got))
+        trajectories.wait(planner_ticks.last_tick_ns(t_ns), t_ns)
         if silence_after is not None and to_sec(t_ns) >= float(silence_after):
             continue  # fault injection: controller silent
         w0 = time.perf_counter()
-        cmd, dbg = follower.step(state, t_ns)
+        cmd, dbg = controller.step(state, t_ns)
         wall = time.perf_counter() - w0
         cmd.header = rt.header(t_ns, "control_command", frame_id="base_link")
         dbg.header = rt.header(t_ns, "control_debug")
         dbg.compute_time = wall
         rt.send("control_command", cmd)
         rt.send("control_debug", dbg)
-        if wall > 1.0 / float(timing["controller_hz"]):
+        if wall > 1.0 / control_ticks.rate_hz:
             rt.diagnose(t_ns, DiagnosticLevel.WARN, "controller step exceeded its period (wall)", wall_time=wall)
 
 

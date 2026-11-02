@@ -3,7 +3,7 @@
 :class:`GodotSimulator` listens on a TCP port, launches Godot (headless or
 GUI) which connects back, and exchanges newline-delimited JSON. All public
 methods take/return **map-frame** data except the raw ``state`` reply dicts
-(Godot frame; convert with :func:`doraware.simulation.godot.frame.state_to_vehicle_state`).
+(Godot frame; convert with :func:`doraware.simulation.plugins.godot.frame.state_to_vehicle_state`).
 No Dora import.
 """
 from __future__ import annotations
@@ -19,7 +19,7 @@ from typing import Dict, Optional
 from doraware.core.config import REPO_ROOT
 from doraware.interfaces import SimulationScene, VehicleSignalCommand
 
-import doraware.simulation.godot.frame as gf
+import doraware.simulation.plugins.godot.frame as gf
 
 
 class SimulatorError(RuntimeError):
@@ -42,7 +42,7 @@ def _resolve(path: str) -> Path:
 class GodotSimulator:
     """Owns one Godot process.
 
-    ``sim_cfg``: the ``simulator:`` section of the config (``godot_binary``,
+    ``sim_cfg``: the ``simulation.godot`` config section (``binary``,
     ``project_dir`` repo-relative, ``headless``, ``host``, ``port``,
     ``connect_timeout``). ``log_path``: Godot stdout/stderr go there.
     ``physics_hz`` only selects ``--fixed-fps`` (one physics tick per engine
@@ -60,7 +60,7 @@ class GodotSimulator:
         self._buf = b""
         self._proc: Optional[subprocess.Popen] = None
         self._log = None
-        binary = _resolve(self.cfg.get("godot_binary", "tools/godot"))
+        binary = _resolve(self.cfg.get("binary", "tools/godot"))
         project = _resolve(self.cfg.get("project_dir", "simulator/godot"))
         if not binary.exists():
             raise SimulatorError(f"Godot binary not found: {binary}")
@@ -149,9 +149,9 @@ class GodotSimulator:
         ``signals`` (turn indicator / hazard lights) is latched; None keeps the current one."""
         return self.request(gf.step_request(n, accel, steer, gear, emergency, signals))
 
-    def send_viz(self, planned=(), predicted=(), path=None, text: str = "") -> None:
-        """Map-frame (x, y) polylines; no reply."""
-        self._send(gf.viz_request(planned, predicted, path, text))
+    def send_viz(self, planned=(), predicted=(), path=None, info=None) -> None:
+        """Map-frame (x, y) polylines and HUD values; no reply."""
+        self._send(gf.viz_request(planned, predicted, path, info))
 
     def screenshot(self, path: str, camera: int = 0) -> None:
         """GUI only: save an upcoming rendered frame (camera 0 top, 1 chase, 2 free); no reply."""

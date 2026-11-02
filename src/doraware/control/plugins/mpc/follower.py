@@ -21,11 +21,11 @@ from doraware.interfaces import (ControlCommand, ControlDebug, Gear, Header, Tra
                                    VehicleParameters, VehicleState, to_ns, to_sec)
 from doraware.core.trajectory import sample
 from doraware.control.gear import GearManager, GearPhase
-from doraware.control.mpc.model import IA, IDELTA
-from doraware.control.mpc.controller import LtvMpc, MpcSolution, accel_bounds
-from doraware.control.params import ControllerParams
+from doraware.control.plugins.mpc.model import IA, IDELTA
+from doraware.control.plugins.mpc.controller import LtvMpc, MpcSolution, accel_bounds
+from doraware.control.plugins.mpc.params import ControllerParams
 from doraware.control.prediction import CommandHistory, predict_pose
-from doraware.control.mpc.reference import build_reference, is_stationary_window, trajectory_usable
+from doraware.control.plugins.mpc.reference import build_reference, is_stationary_window, trajectory_usable
 
 STANDSTILL_SPEED = 0.005   # [m/s] below this the car is considered stopped (brake release before shifting)
 

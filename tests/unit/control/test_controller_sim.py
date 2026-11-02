@@ -19,7 +19,7 @@ from typing import Callable, List, Optional
 import numpy as np
 
 from doraware.core.config import load_config
-from doraware.control import TrajectoryFollower
+from doraware.control.plugins.mpc.follower import TrajectoryFollower
 from doraware.interfaces import (ControlCommand, Gear, Header, Pose, Trajectory, Twist,
                                           Vector3, VehicleParameters, VehicleState, to_ns)
 from doraware.core.trajectory import sample
@@ -236,6 +236,8 @@ def make_config(**overrides) -> dict:
         parts = k.split("__")
         for p in parts[:-1]:
             node = node[p]
+        if parts[-1] not in node:
+            raise KeyError(f"unknown config key {k!r}")   # a typo must not silently do nothing
         node[parts[-1]] = v
     return cfg
 
@@ -334,7 +336,7 @@ def check_constraints(res: Result, tol: float = 1e-6) -> None:
 
 
 def check_gear_changes(res: Result) -> None:
-    gcs = res.cfg["controller"]["gear_change_speed"]
+    gcs = res.cfg["control"]["controller"]["mpc"]["gear_change_speed"]
     log = res.log
     for i, g in enumerate(log.gear_cmd):
         if g != int(Gear.NONE):

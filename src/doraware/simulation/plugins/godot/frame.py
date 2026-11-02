@@ -191,12 +191,13 @@ def step_request(n: int, accel: float, steer: float, gear: int, emergency: bool 
     return {"type": "step", "n": int(n), "command": command}
 
 
-def viz_request(planned=(), predicted=(), path=None, text: str = "") -> Dict:
-    """``viz`` request from map-frame (x, y) polylines."""
+def viz_request(planned=(), predicted=(), path=None, info: Optional[Dict] = None) -> Dict:
+    """``viz`` request from map-frame (x, y) polylines and HUD values (``info``:
+    label -> number / string / bool, shown as is)."""
     msg = {"type": "viz",
            "planned": map_to_godot_polyline(_as_points(planned)),
            "predicted": map_to_godot_polyline(_as_points(predicted)),
-           "text": str(text)}
+           "info": dict(info or {})}
     if path is not None:
         msg["path"] = map_to_godot_polyline(_as_points(path))
     return msg

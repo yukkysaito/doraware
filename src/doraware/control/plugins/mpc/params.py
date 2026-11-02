@@ -74,9 +74,9 @@ class ControllerParams:
 
     @staticmethod
     def from_config(cfg: Dict[str, Any], vehicle: VehicleParameters) -> "ControllerParams":
-        """``cfg`` is the full system config (configs/default.yaml layout)."""
-        c = cfg.get("controller", {}) or {}
-        m = c.get("mpc", {}) or {}
+        """``cfg`` is the full system config (configs/default.yaml layout); the
+        controller's own parameters are ``control.controller.mpc``."""
+        c = m = cfg["control"]["controller"].get("mpc") or {}
         w = MpcWeights(**{k: float(v) for k, v in (m.get("weights", {}) or {}).items()})
         mpc = MpcParams(
             horizon_steps=int(m.get("horizon_steps", 30)), dt=float(m.get("dt", 0.1)), weights=w,
@@ -87,7 +87,7 @@ class ControllerParams:
             max_steer_rate=float(vehicle.max_steer_rate), max_acceleration=float(vehicle.max_acceleration),
             max_deceleration=float(vehicle.max_deceleration), max_jerk=float(vehicle.max_jerk))
         timing = cfg.get("timing", {}) or {}
-        act = cfg.get("actuator", {}) or {}
+        act = cfg["vehicle"].get("actuator") or {}
         fi = cfg.get("fault_injection", {}) or {}
         sfa = fi.get("solver_failure_after")
         return ControllerParams(

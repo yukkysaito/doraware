@@ -47,7 +47,7 @@ def test_b2_default_rates():
 
 def test_turn_indicator_policy():
     """turn_indicators policy: the turns are indicated; a plan that is followed needs no hazard lights."""
-    r, m = _run("b2_turn_indicators", overrides=["vehicle_signals.policy=turn_indicators"], record=False)
+    r, m = _run("b2_turn_indicators", overrides=["planning.signals.policy=turn_indicators"], record=False)
     _assert_goal(r, m)
     assert m["signal_left_activations"] >= 1 and m["signal_right_activations"] >= 1
     assert m["signal_hazard_activations"] == 0 and m["signal_final_turn_indicator"] == "OFF"
@@ -75,9 +75,9 @@ def test_independent_rates(rates):
 
 
 def test_actuator_delays():
-    r, m = _run("b2_delays", overrides=["actuator.steering_dead_time=0.1", "actuator.steering_time_constant=0.2",
-                                        "actuator.acceleration_dead_time=0.1",
-                                        "actuator.acceleration_time_constant=0.3"], record=False)
+    r, m = _run("b2_delays", overrides=["vehicle.actuator.steering_dead_time=0.1", "vehicle.actuator.steering_time_constant=0.2",
+                                        "vehicle.actuator.acceleration_dead_time=0.1",
+                                        "vehicle.actuator.acceleration_time_constant=0.3"], record=False)
     _assert_goal(r, m)
 
 
@@ -133,7 +133,7 @@ def test_solver_failure_safe_stop():
 def test_planner_silence_safe_stop():
     r, m = _run("fault_planner", overrides=["fault_injection.planner_silence_after=6.0",
                                             "timing.lockstep_wall_timeout=2.0",
-                                            "vehicle_signals.policy=turn_indicators"], record=False)
+                                            "planning.signals.policy=turn_indicators"], record=False)
     assert m["collision_count"] == 0 and m["final_speed"] <= 0.02
     assert m.get("controller_modes", {}).get("fallback", 0) > 0
     # trajectories expired: hazard lights from then on

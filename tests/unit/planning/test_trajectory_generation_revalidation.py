@@ -52,7 +52,7 @@ def test_outside_map_is_collision():
 
 def test_revalidation_catches_obstacle_on_path():
     path = arc_path([(+1, 0.0, 6.0), (-1, 0.3, 3.0)], start=(5.0, 10.0, 0.0))
-    gen = TrajectoryGenerator(CFG["trajectory_generator"], CFG["timing"], V)
+    gen = TrajectoryGenerator(CFG["planning"]["trajectory_generation"], CFG["timing"], V)
     free = free_grid(40.0, 20.0)
     assert gen.on_planning_result(PlanningResult(status=PlanningStatus.SUCCESS, path=path), free) == \
         TrajectoryStatus.OK

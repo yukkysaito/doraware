@@ -15,10 +15,10 @@ from typing import Optional
 
 import numpy as np
 
-from doraware.control.mpc.model import IA, IDELTA, IPSI, IV, IX, IY, NU, NZ, discretize, rollout
-from doraware.control.params import MpcParams
-from doraware.control.mpc.qp import MpcQp, QpResult
-from doraware.control.mpc.reference import HorizonReference
+from doraware.control.plugins.mpc.model import IA, IDELTA, IPSI, IV, IX, IY, NU, NZ, discretize, rollout
+from doraware.control.plugins.mpc.params import MpcParams
+from doraware.control.plugins.mpc.qp import MpcQp, QpResult
+from doraware.control.plugins.mpc.reference import HorizonReference
 
 
 @dataclass

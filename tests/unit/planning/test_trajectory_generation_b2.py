@@ -26,7 +26,7 @@ def planned():
 @pytest.fixture(scope="module")
 def generator(planned):
     req, res = planned
-    gen = TrajectoryGenerator(CFG["trajectory_generator"], CFG["timing"], req.vehicle)
+    gen = TrajectoryGenerator(CFG["planning"]["trajectory_generation"], CFG["timing"], req.vehicle)
     t = time.perf_counter()
     assert gen.on_planning_result(res, req.map) == TrajectoryStatus.OK, gen.message
     gen.elapsed = time.perf_counter() - t
@@ -42,7 +42,7 @@ def test_b2_profile(generator, planned):
           f"{np.round(s['segment_durations'], 2).tolist()} s, max|v| {s['max_abs_velocity']:.2f} m/s, "
           f"holds {np.round(s['hold_durations'], 2).tolist()} s, generation {generator.elapsed * 1e3:.0f} ms")
     assert s["segments"] == 2 and s["gears"] == [int(Gear.DRIVE), int(Gear.REVERSE)]
-    assert s["hold_durations"][1] >= CFG["trajectory_generator"]["stop_duration"]
+    assert s["hold_durations"][1] >= CFG["planning"]["trajectory_generation"]["stop_duration"]
     assert generator.elapsed < 1.0
     lim = generator.limits
     m = check_limits(sample_profile(prof), lim)

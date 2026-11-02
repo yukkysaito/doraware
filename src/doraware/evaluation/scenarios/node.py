@@ -1,4 +1,5 @@
-"""Dora node: publishes one scenario (scene, planning request, expectation).
+"""Dora node: publishes one scenario (scene, planning request, expectation)
+from the scenario source selected by ``evaluation.scenario_source``.
 
 Env: DORAWARE_SCENARIO (id, e.g. B2 or N-007), DORAWARE_SEED (random scenes).
 """
@@ -8,7 +9,7 @@ import dataclasses
 import json
 import os
 
-from doraware.evaluation.scenarios.parking import build_bundle
+from doraware.evaluation.scenarios.registry import make_scenario_source
 from doraware.interfaces import Diagnostics, PlanningResult, ScenarioDone, ScenarioInfo
 from doraware.core.node import NodeRuntime
 
@@ -18,8 +19,7 @@ def main() -> None:
                                           "planning_result": PlanningResult})
     sid = os.environ.get("DORAWARE_SCENARIO", "B2")
     seed = int(os.environ.get("DORAWARE_SEED", "42"))
-    dyn = rt.cfg["vehicle"]
-    b = build_bundle(sid, seed=seed, dynamics=dyn, obstacle_height=float(dyn.get("vehicle_height", 1.5)))
+    b = make_scenario_source(rt.cfg).build(sid, seed, rt.cfg)
     info = {"scenario_id": b.scenario_id, "name": b.name, "category": b.category, "description": b.description,
             "difficulty": b.difficulty, "tags": list(b.tags), "seed": seed,
             "planner_vehicle_valid": b.planner_vehicle_valid, "expected": dataclasses.asdict(b.expected),

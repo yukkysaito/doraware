@@ -1,7 +1,7 @@
 import json
 
 from doraware.interfaces import PlanningRequest, PlanningResult, PlanningStatus
-from doraware.planning.policy import plan_with_policy
+from doraware.planning.plugins.state_lattice.policy import plan_with_policy
 
 
 class FakePlanner:
@@ -50,11 +50,16 @@ def test_no_fallback_when_search_space_exhausted():
     assert plan_with_policy(p, PlanningRequest(), BASE, KEYS).status == PlanningStatus.NO_PATH and len(p.configs) == 1
 
 
-def test_planner_registry():
+def test_planner_registry_builds_the_configured_plugin():
     import pytest
 
-    from doraware.planning.registry import make_planner
-    from doraware.planning.plugins.state_lattice.adapter import StateLatticeAdapter
-    assert isinstance(make_planner({"planner": {"type": "state_lattice"}}), StateLatticeAdapter)
-    with pytest.raises(ValueError, match="unknown planner.type"):
-        make_planner({"planner": {"type": "nope"}})
+    from doraware.core.config import load_config
+    from doraware.planning.plugins.state_lattice.planner import StateLatticePlanner
+    from doraware.planning.registry import PLANNERS, make_planner
+    cfg = load_config()
+    p = make_planner(cfg)
+    assert isinstance(p, StateLatticePlanner) and "state_lattice" in PLANNERS.names()
+    assert p.base_config == cfg["planning"]["planner"]["state_lattice"]["base_config"]
+    cfg["planning"]["planner"]["type"] = "nope"
+    with pytest.raises(ValueError, match="unknown planner 'nope'"):
+        make_planner(cfg)

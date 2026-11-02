@@ -171,7 +171,7 @@ Rules:
   `tan δ_{l,r} = L / (L / tan δ ∓ T/2)`.
 * Godot frame (Y up): `X_g = x`, `Y_g = z`, `Z_g = −y`; rotation about +Y_g
   equals map yaw. Vehicle local axes in Godot: +X forward, +Y up, −Z left.
-  The conversion lives only in `doraware/simulation/godot/frame.py`
+  The conversion lives only in `doraware/simulation/plugins/godot/frame.py`
   (unit-tested); the Godot side never sees map coordinates.
 * Time: `int` nanoseconds. `ClockDomain.SIM` starts at 0 for every scenario
   and is advanced only by physics steps (`step * physics_dt`). Wall time is
@@ -225,7 +225,7 @@ in the **Godot frame** (see §5), rear-axle reference.
 `state`: `{"type":"state","step","time","x","z","rot_y","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes).
 
-Details fixed by the implementation (`simulator/godot`, `doraware.simulation.godot.client`):
+Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plugins.godot.client`):
 
 * `gear` (command and state) is the integer `Gear` value (0 = keep current gear).
   `reset.initial` may carry an optional `gear` (default `PARK`).

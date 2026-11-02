@@ -48,5 +48,5 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
 
 ## Release
 
-Update `CHANGELOG.md` and the version in `pyproject.toml`, run step 5, update
+Update the version in `pyproject.toml`, run step 5, update
 `docs/evaluation.md`, then tag `vX.Y.Z`.

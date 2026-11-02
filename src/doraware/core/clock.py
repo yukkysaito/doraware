@@ -50,3 +50,21 @@ def step_to_ns(step: int, physics_hz: float) -> int:
 
 def ns_to_step(ns: int, physics_hz: float) -> int:
     return int(round(Fraction(ns, NS_PER_S) * _frac(physics_hz)))
+
+
+class RateClock:
+    """Ticks of one rate (``timing.<rate_key>``) on the sim clock, queried by
+    message stamp [ns]. Nodes use it to decide whether a VehicleState (the
+    clock message) is one of their ticks."""
+
+    def __init__(self, timing, rate_key: str):
+        self.physics_hz = float(timing["physics_hz"])
+        self.rate_hz = float(timing[rate_key])
+        self.ticks = TickSchedule(self.physics_hz, self.rate_hz)
+
+    def is_tick(self, t_ns: int) -> bool:
+        return self.ticks.is_tick(ns_to_step(t_ns, self.physics_hz))
+
+    def last_tick_ns(self, t_ns: int) -> int:
+        """Stamp of the latest tick at or before ``t_ns``."""
+        return step_to_ns(self.ticks.last_tick(ns_to_step(t_ns, self.physics_hz)), self.physics_hz)

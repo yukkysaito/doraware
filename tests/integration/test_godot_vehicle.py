@@ -12,8 +12,8 @@ import pytest
 from doraware.core.config import REPO_ROOT, load_config
 from doraware.interfaces import (Gear, Pose2D, SimulationScene, TurnIndicator, VehicleParameters,
                                  VehicleSignalCommand)
-import doraware.simulation.godot.frame as gf
-from doraware.simulation.godot.client import GodotSimulator
+import doraware.simulation.plugins.godot.frame as gf
+from doraware.simulation.plugins.godot.client import GodotSimulator
 
 pytestmark = pytest.mark.godot
 
@@ -25,7 +25,7 @@ LOG_DIR = Path(os.environ.get("DORAWARE_TEST_LOG_DIR", REPO_ROOT / "results" / "
 
 
 def actuator(**over):
-    a = dict(CFG["actuator"])
+    a = dict(CFG["vehicle"]["actuator"])
     a.update(over)
     return a
 
@@ -40,7 +40,7 @@ def scene(x=0.0, y=0.0, yaw=0.0, obstacles=()):
 
 
 def make_sim(name, headless=True):
-    return GodotSimulator(CFG["simulator"], str(LOG_DIR / f"{name}.log"), physics_hz=HZ, headless=headless)
+    return GodotSimulator(CFG["simulation"]["godot"], str(LOG_DIR / f"{name}.log"), physics_hz=HZ, headless=headless)
 
 
 @pytest.fixture(scope="module")
@@ -88,7 +88,7 @@ def test_park_holds_and_initial_gear_shift_takes_shift_time(sim):
     sim.reset(scene(), actuator(), HZ, 0)
     states = run(sim, 0.5, 1.5, n=1)             # PARK: accel request must not move the car
     assert abs(pose(states[-1])[0]) < 1e-6
-    shift_steps = int(round(CFG["actuator"]["gear_shift_time"] / DT))
+    shift_steps = int(round(CFG["vehicle"]["actuator"]["gear_shift_time"] / DT))
     states = [sim.step(1, 0.0, 0.0, int(Gear.DRIVE)) for _ in range(shift_steps + 2)]
     gears = [s["gear"] for s in states]
     assert gears[shift_steps - 2] == int(Gear.PARK)
@@ -246,7 +246,7 @@ def test_emergency_brake(sim):
     states = run(sim, 3.0, 1.0, emergency=True, n=1)
     v = np.array([vstate(s).twist.linear.x for s in states])
     assert v.min() >= -1e-6 and abs(v[-1]) < 1e-6
-    assert min(s["accel_actual"] for s in states) == pytest.approx(-CFG["actuator"]["deceleration_limit"])
+    assert min(s["accel_actual"] for s in states) == pytest.approx(-CFG["vehicle"]["actuator"]["deceleration_limit"])
 
 
 def test_gear_change_refused_while_moving(sim):
@@ -378,7 +378,7 @@ def test_gui_matches_headless(sim):
     gui = make_sim("test_godot_vehicle_gui", headless=False)
     try:
         gui.send_viz(planned=[(0, 0), (5, 1)], predicted=[(0, 0), (2, 0.5)], path=[(0, 0), (9, 9)],
-                     text="gui test")
+                     info={"scenario": "gui test"})
         c = _scripted_run(gui)
     finally:
         gui.close()
@@ -386,7 +386,7 @@ def test_gui_matches_headless(sim):
 
 
 def test_disconnect_raises_clear_error():
-    from doraware.simulation.godot.client import SimulatorDisconnected
+    from doraware.simulation.plugins.godot.client import SimulatorDisconnected
     s = make_sim("test_godot_vehicle_kill")
     s.reset(scene(), actuator(), HZ, 0)
     s._proc.kill()

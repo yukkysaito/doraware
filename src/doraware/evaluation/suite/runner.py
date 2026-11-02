@@ -4,7 +4,7 @@ optionally many in parallel, with structured results.
     doraware run --scenario B2 [--gui] [--set timing.controller_hz=20]
     doraware run --suite fixed --random 100 --workers 6 --out results/runs/full
 
-Every run directory contains config.yaml, dataflow.yml, dora.log, godot.log,
+Every run directory contains config.yaml, dataflow.yml, dora.log, simulator.log,
 scenario.json, result.json and recording.mcap.
 """
 from __future__ import annotations
@@ -21,18 +21,34 @@ from typing import Dict, List, Optional
 
 import yaml
 
-from doraware.core.config import REPO_ROOT, apply_overrides, load_config
-from doraware.evaluation.scenarios.parking import fixed_scenario_ids, random_scenario_ids
+from doraware.core.config import REPO_ROOT, load_config
+from doraware.evaluation.scenarios.registry import make_scenario_source
 
-DATAFLOW_TEMPLATE = REPO_ROOT / "dataflows" / "closed_loop.yml"
+DEFAULT_DATAFLOW = REPO_ROOT / "dataflows" / "closed_loop.yml"
+RECORDER_ID = "recorder"
 
 
-def render_dataflow(record: bool) -> str:
-    text = DATAFLOW_TEMPLATE.read_text().replace("${PYTHON}", sys.executable)
-    if not record:
-        start, end = text.index("#RECORDER_BEGIN"), text.index("#RECORDER_END")
-        text = text[:start] + text[end:]
-    return text
+def recorder_node(nodes: List[Dict]) -> Dict:
+    """Recorder subscribed to every output of every node. The MCAP topic (= input
+    id) is the output name, or ``<node>_<output>`` when several nodes share it."""
+    outputs = [(n["id"], o) for n in nodes for o in (n.get("outputs") or [])]
+    count: Dict[str, int] = {}
+    for _, o in outputs:
+        count[o] = count.get(o, 0) + 1
+    inputs = {(o if count[o] == 1 else f"{nid}_{o}"): {"source": f"{nid}/{o}", "queue_size": 100000}
+              for nid, o in outputs}
+    return {"id": RECORDER_ID, "path": sys.executable, "args": "-m doraware.recording.node", "inputs": inputs}
+
+
+def render_dataflow(record: bool, template: Path = DEFAULT_DATAFLOW) -> str:
+    """Dataflow YAML for one run: the interpreter filled in and, if ``record``,
+    the recorder appended."""
+    flow = yaml.safe_load(Path(template).read_text().replace("${PYTHON}", sys.executable))
+    nodes = [n for n in flow["nodes"] if n["id"] != RECORDER_ID]
+    if record:
+        nodes.append(recorder_node(nodes))
+    flow["nodes"] = nodes
+    return yaml.safe_dump(flow, sort_keys=False)
 
 
 STARTUP_TIMEOUT = 60.0   # [s, wall] Dora must log "starting dataflow" within this time
@@ -73,14 +89,15 @@ def _kill(proc: subprocess.Popen) -> None:
 
 
 def run_scenario(scenario_id: str, out_dir: Path, overrides: List[str] = (), gui: bool = False, seed: int = 42,
-                 record: Optional[bool] = None, wall_timeout: float = 1800.0) -> Dict:
+                 record: Optional[bool] = None, wall_timeout: float = 1800.0,
+                 dataflow: Path = DEFAULT_DATAFLOW) -> Dict:
     out_dir = Path(out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     cfg = load_config(overrides=overrides)
     if record is None:
         record = bool(cfg["recording"]["enabled"])
     (out_dir / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
-    (out_dir / "dataflow.yml").write_text(render_dataflow(record))
+    (out_dir / "dataflow.yml").write_text(render_dataflow(record, dataflow))
     for stale in ("result.json", "scenario.json"):
         (out_dir / stale).unlink(missing_ok=True)
     env = dict(os.environ)
@@ -113,10 +130,12 @@ def run_scenario(scenario_id: str, out_dir: Path, overrides: List[str] = (), gui
 
 
 def run_suite(ids: List[str], out_root: Path, overrides: List[str], workers: int, seed: int,
-              record: Optional[bool], progress=lambda s: print(s, flush=True)) -> List[Dict]:
+              record: Optional[bool], progress=lambda s: print(s, flush=True),
+              dataflow: Path = DEFAULT_DATAFLOW) -> List[Dict]:
     results: List[Dict] = []
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        futs = {ex.submit(run_scenario, sid, out_root / sid, overrides, False, seed, record): sid for sid in ids}
+        futs = {ex.submit(run_scenario, sid, out_root / sid, overrides, False, seed, record, dataflow=dataflow): sid
+                for sid in ids}
         for i, fut in enumerate(cf.as_completed(futs), 1):
             sid = futs[fut]
             try:
@@ -133,36 +152,33 @@ def run_suite(ids: List[str], out_root: Path, overrides: List[str], workers: int
     return sorted(results, key=lambda r: order.get(r.get("scenario_id"), 1e9))
 
 
-def select_ids(suite: str, n_random: int, ids: Optional[List[str]]) -> List[str]:
+def select_ids(suite: str, n_random: int, ids: Optional[List[str]], cfg: Optional[Dict] = None) -> List[str]:
     if ids:
         return ids
-    out = []
-    if suite in ("fixed", "all"):
-        out += fixed_scenario_ids()
-    if suite in ("random", "all") or n_random:
-        out += random_scenario_ids(n_random or 100)
-    return out
+    return make_scenario_source(cfg or load_config()).suite(suite, n_random)
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="doraware run", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--scenario", "-s", nargs="*", help="scenario id(s)")
-    ap.add_argument("--suite", choices=["fixed", "random", "all"], default=None)
+    ap.add_argument("--suite", default=None, help="suite of the scenario source (parking: fixed, random, all)")
     ap.add_argument("--random", type=int, default=0)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--gui", action="store_true")
     ap.add_argument("--no-record", action="store_true")
     ap.add_argument("--set", nargs="*", default=[], help="config overrides key.path=value")
+    ap.add_argument("--dataflow", default=str(DEFAULT_DATAFLOW), help="dataflow YAML (default: %(default)s)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
-    apply_overrides(load_config(), a.set)   # fail fast on typos
+    cfg = load_config(overrides=a.set)   # fail fast on typos
+    dataflow = Path(a.dataflow).resolve()
     stamp = time.strftime("%Y%m%d_%H%M%S")
     out = Path(a.out or REPO_ROOT / "results" / "runs" / stamp)
     record = False if a.no_record else None
     if a.scenario and len(a.scenario) == 1 and not a.suite:
-        r = run_scenario(a.scenario[0], out / a.scenario[0], a.set, a.gui, a.seed, record)
+        r = run_scenario(a.scenario[0], out / a.scenario[0], a.set, a.gui, a.seed, record, dataflow=dataflow)
         print(json.dumps({k: r.get(k) for k in ("scenario_id", "passed", "outcome", "reasons", "run_dir")},
                          indent=2))
         m = r.get("metrics") or {}
@@ -172,8 +188,8 @@ def main(argv=None) -> int:
             if k in m:
                 print(f"  {k:<26} {m[k]}")
         return 0 if r.get("passed") else 1
-    ids = select_ids(a.suite or "fixed", a.random, a.scenario)
-    results = run_suite(ids, out, a.set, a.workers, a.seed, record)
+    ids = select_ids(a.suite or "fixed", a.random, a.scenario, cfg)
+    results = run_suite(ids, out, a.set, a.workers, a.seed, record, dataflow=dataflow)
     from doraware.evaluation.suite.report import write_reports
     summary = write_reports(results, out, a.set)
     print(json.dumps(summary["totals"], indent=2))
