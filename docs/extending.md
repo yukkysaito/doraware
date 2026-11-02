@@ -157,9 +157,9 @@ Not available yet, and needed for a full learned-planner setup:
    `perception.py` with `DetectedObjects`) as dataclasses with a `header: Header`
    field. Use the existing field types (`float`, `int`, `str`, `bool`, `IntEnum`,
    nested dataclasses, `F64Array` / `I8Array` / `U8Array`). The Arrow codec and the
-   MCAP JSON schema are derived from the annotations. Re-export the module in
-   `interfaces/__init__.py`. Every dataclass with a `header` is a topic message
-   (`MESSAGE_TYPES`) and is recorded automatically.
+   MCAP JSON schema are derived from the annotations. In `interfaces/__init__.py`,
+   add the star re-export and append the module to `_DOMAINS`. Every dataclass with
+   a `header` is then a topic message (`MESSAGE_TYPES`) and is recorded automatically.
    Design them as contracts: document frames, units and stamps, separate requests
    from reported state, and keep algorithm-specific data out of them.
 2. **Algorithms.** Put them in `src/doraware/<component>/` as plain Python. If there
