@@ -38,6 +38,20 @@ def test_b2_default_rates():
     assert m["gear_changes"] >= 1 and m["gear_changes_while_moving"] == 0
     assert 49.0 <= m["controller_frequency"] <= 51.0
     assert (Path(r["run_dir"]) / "recording.mcap").stat().st_size > 0
+    # default signal policy (maneuver_hazard): hazard lights for the whole manoeuvre, off once parked
+    assert m["signal_hazard_activations"] == 1 and m["signal_first_hazard_time"] <= 0.1
+    assert m["signal_final_hazard_lights"] is False
+    assert m["signal_left_activations"] == 0 and m["signal_right_activations"] == 0
+    assert m["signal_lamp_inconsistencies"] == 0
+
+
+def test_turn_indicator_policy():
+    """turn_indicators policy: the turns are indicated; a plan that is followed needs no hazard lights."""
+    r, m = _run("b2_turn_indicators", overrides=["vehicle_signals.policy=turn_indicators"], record=False)
+    _assert_goal(r, m)
+    assert m["signal_left_activations"] >= 1 and m["signal_right_activations"] >= 1
+    assert m["signal_hazard_activations"] == 0 and m["signal_final_turn_indicator"] == "OFF"
+    assert m["signal_lamp_inconsistencies"] == 0
 
 
 @pytest.mark.parametrize("dt", [0.02, 0.1])
@@ -78,6 +92,17 @@ def _states(run_dir):
     return np.array(out)
 
 
+def _signals(run_dir):
+    from mcap.reader import make_reader
+    out = []
+    with open(Path(run_dir) / "recording.mcap", "rb") as f:
+        for _, _ch, msg in make_reader(f).iter_messages(topics=["vehicle_signal_status"]):
+            d = json.loads(msg.data)
+            out.append((d["header"]["stamp"], d["turn_indicator"], d["hazard_lights"], d["left_lamp_on"],
+                        d["right_lamp_on"]))
+    return np.array(out, dtype=np.int64)
+
+
 def test_determinism():
     """Same scenario and seed twice -> identical vehicle state sequences."""
     states = _states
@@ -91,6 +116,9 @@ def test_determinism():
     a, b = a[a[:, 0] <= t_end], b[b[:, 0] <= t_end]
     assert len(a) == len(b) and len(a) > 100
     assert np.array_equal(a, b)
+    sa, sb = _signals(r1["run_dir"]), _signals(r2["run_dir"])
+    sa, sb = sa[sa[:, 0] <= t_end], sb[sb[:, 0] <= t_end]
+    assert len(sa) > 100 and np.array_equal(sa, sb)      # signal decisions are part of the lockstep
     for k in ("final_position_error", "final_yaw_error_deg", "lateral_error_max", "min_clearance_actual"):
         assert m1[k] == m2[k]
 
@@ -104,9 +132,13 @@ def test_solver_failure_safe_stop():
 
 def test_planner_silence_safe_stop():
     r, m = _run("fault_planner", overrides=["fault_injection.planner_silence_after=6.0",
-                                            "timing.lockstep_wall_timeout=2.0"], record=False)
+                                            "timing.lockstep_wall_timeout=2.0",
+                                            "vehicle_signals.policy=turn_indicators"], record=False)
     assert m["collision_count"] == 0 and m["final_speed"] <= 0.02
     assert m.get("controller_modes", {}).get("fallback", 0) > 0
+    # trajectories expired: hazard lights from then on
+    assert m["signal_first_hazard_time"] is not None and m["signal_first_hazard_time"] > 6.0
+    assert m["signal_final_hazard_lights"] is True
 
 
 def test_controller_silence_emergency_brake():
@@ -119,6 +151,10 @@ def test_controller_silence_emergency_brake():
 def test_infeasible_scenario_rejected():
     r, m = _run("g1", sid="G1", record=False)
     assert r["passed"] and r["outcome"] == "rejected", r.get("reasons")
+    # no plan: hazard lights from the first tick, no turn indicator
+    assert m["signal_first_hazard_time"] is not None and m["signal_first_hazard_time"] <= 0.1
+    assert m["signal_final_hazard_lights"] is True
+    assert m["signal_left_activations"] == 0 and m["signal_right_activations"] == 0
 
 
 @pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="GUI needs a display")
@@ -142,7 +178,7 @@ def test_replay_state_playback_and_command_resimulation():
     for k in ("final_position_error", "final_yaw_error_deg", "lateral_error_max", "min_clearance_actual"):
         assert s[k] == pytest.approx(m[k], abs=1e-9), k
     c = replay_commands(run_dir)
-    assert c["compared_states"] > 100 and c["identical"], c
+    assert c["compared_states"] > 100 and c["compared_signal_states"] > 100 and c["identical"], c
 
 
 def test_planner_crash_restart_recovers():

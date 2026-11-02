@@ -10,13 +10,13 @@ from doraware.evaluation.judge import ScenarioJudge
 from doraware.evaluation.metrics import ClosedLoopMetrics
 from doraware.interfaces import (ControlCommand, ControlDebug, Diagnostics, PlanningRequest, PlanningResult,
                                    ScenarioDone, ScenarioInfo, SimulationScene, SimulationStatus, Trajectory,
-                                   VehicleState, to_sec)
+                                   VehicleSignalStatus, VehicleState, to_sec)
 from doraware.core.node import NodeRuntime
 
 INPUTS = {"scenario_info": ScenarioInfo, "planning_request": PlanningRequest, "scene": SimulationScene,
           "planning_result": PlanningResult, "trajectory": Trajectory, "vehicle_state": VehicleState,
           "control_command": ControlCommand, "control_debug": ControlDebug, "sim_status": SimulationStatus,
-          "trajectory_status": Diagnostics, "diagnostics": Diagnostics}
+          "trajectory_status": Diagnostics, "diagnostics": Diagnostics, "vehicle_signal_status": VehicleSignalStatus}
 
 
 def main() -> None:
@@ -54,6 +54,8 @@ def main() -> None:
             metrics.on_debug(msg)
         elif iid == "sim_status":
             metrics.on_sim_status(msg)
+        elif iid == "vehicle_signal_status":
+            metrics.on_signal_status(msg)
         elif iid == "trajectory_status":
             v = json.loads(msg.values or "{}")
             if "plan_start_time" in v and "plan_duration" in v:

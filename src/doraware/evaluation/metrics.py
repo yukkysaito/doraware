@@ -16,8 +16,8 @@ from shapely.geometry import Polygon
 
 from doraware.core.geometry import angle_diff, footprint_corners, path_errors
 from doraware.interfaces import (ControlCommand, ControlDebug, GeometricPath, Gear, OccupancyGrid,
-                                   PlanningResult, SimulationStatus, Trajectory, VehicleParameters, VehicleState,
-                                   to_sec)
+                                   PlanningResult, SimulationStatus, Trajectory, TurnIndicator, VehicleParameters,
+                                   VehicleSignalStatus, VehicleState, to_sec)
 from doraware.core.trajectory import sample
 from doraware.core.occupancy import grid_to_boxes
 
@@ -80,6 +80,52 @@ def count_gear_changes(gears: np.ndarray) -> int:
     return int(np.count_nonzero(g[1:] != g[:-1])) if len(g) > 1 else 0
 
 
+class SignalStats:
+    """Turn indicator / hazard light usage from VehicleSignalStatus messages.
+    Durations hold each status until the next one (sim time)."""
+
+    def __init__(self):
+        self.n = 0
+        self.last: Optional[VehicleSignalStatus] = None
+        self.time = {"hazard": 0.0, "left": 0.0, "right": 0.0}
+        self.activations = {"hazard": 0, "left": 0, "right": 0}
+        self.first_hazard_time: Optional[float] = None
+        self.lamp_inconsistencies = 0   # a lamp lit although no function requests that side
+
+    def add(self, s: VehicleSignalStatus) -> None:
+        t = to_sec(s.header.stamp)
+        on = {"hazard": s.hazard_lights, "left": s.turn_indicator == TurnIndicator.LEFT,
+              "right": s.turn_indicator == TurnIndicator.RIGHT}
+        if self.last is not None:
+            prev = {"hazard": self.last.hazard_lights, "left": self.last.turn_indicator == TurnIndicator.LEFT,
+                    "right": self.last.turn_indicator == TurnIndicator.RIGHT}
+            dt = t - to_sec(self.last.header.stamp)
+            for k in prev:
+                self.time[k] += dt if prev[k] else 0.0
+                self.activations[k] += int(on[k] and not prev[k])
+        else:
+            for k in on:
+                self.activations[k] += int(on[k])
+        if s.hazard_lights and self.first_hazard_time is None:
+            self.first_hazard_time = t
+        self.lamp_inconsistencies += int((s.left_lamp_on and not (on["hazard"] or on["left"]))
+                                         or (s.right_lamp_on and not (on["hazard"] or on["right"])))
+        self.last = s
+        self.n += 1
+
+    def summary(self) -> Dict:
+        if self.last is None:
+            return {}
+        return {"signal_hazard_time": self.time["hazard"], "signal_left_time": self.time["left"],
+                "signal_right_time": self.time["right"], "signal_hazard_activations": self.activations["hazard"],
+                "signal_left_activations": self.activations["left"],
+                "signal_right_activations": self.activations["right"],
+                "signal_first_hazard_time": self.first_hazard_time,
+                "signal_final_turn_indicator": TurnIndicator(self.last.turn_indicator).name,
+                "signal_final_hazard_lights": bool(self.last.hazard_lights),
+                "signal_lamp_inconsistencies": self.lamp_inconsistencies}
+
+
 class ClosedLoopMetrics:
     def __init__(self, grid: OccupancyGrid, sim_vehicle: VehicleParameters, goal, safety_margin: float = 0.1,
                  clearance_every: int = 1):
@@ -125,6 +171,7 @@ class ClosedLoopMetrics:
         self.first_collision_time: Optional[float] = None
         self._n_states = 0
         self.initial_overlap: Optional[bool] = None   # the scenario itself starts in collision (e.g. G4)
+        self.signals = SignalStats()
 
     # ------------------------------------------------------------- inputs
     def on_plan(self, result: PlanningResult) -> None:
@@ -216,6 +263,9 @@ class ClosedLoopMetrics:
         if s.collision_objects:
             self.contact_objects.update(x for x in s.collision_objects.split(",") if x)
         self.command_timeouts = max(self.command_timeouts, s.command_timeouts)
+
+    def on_signal_status(self, s: VehicleSignalStatus) -> None:
+        self.signals.add(s)
 
     # ------------------------------------------------------------- queries
     def pre_existing_collision_only(self, max_motion: float = 0.01) -> bool:
@@ -322,4 +372,5 @@ class ClosedLoopMetrics:
         out["cmd_max_braking"] = max(self.cmd_braking, default=0.0)
         out["controller_modes"] = dict(self.modes)
         out["sim_duration"] = float(self.t[-1]) if self.t else 0.0
+        out.update(self.signals.summary())
         return out

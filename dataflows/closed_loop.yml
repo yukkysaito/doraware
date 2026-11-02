@@ -1,4 +1,5 @@
-# Closed-loop dataflow: scenario -> planner -> trajectory generator -> MPC -> Godot.
+# Closed-loop dataflow: scenario -> planner -> trajectory generator -> MPC -> Godot,
+# plus the signal decider (turn indicators / hazard lights) -> Godot.
 # ${PYTHON} is replaced by the runner with the venv interpreter (absolute path).
 # Large queues: in lockstep mode no message may be dropped.
 nodes:
@@ -32,6 +33,14 @@ nodes:
       vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
     outputs: [trajectory, trajectory_status]
 
+  - id: signal_decider
+    path: ${PYTHON}
+    args: -m doraware.planning.signals.node
+    inputs:
+      vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
+      trajectory: {source: trajectory_generator/trajectory, queue_size: 100000}
+    outputs: [vehicle_signal_command, diagnostics]
+
   - id: controller
     path: ${PYTHON}
     args: -m doraware.control.node
@@ -51,7 +60,8 @@ nodes:
       trajectory: {source: trajectory_generator/trajectory, queue_size: 100000}
       control_debug: {source: controller/control_debug, queue_size: 100000}
       planning_result: {source: planner/planning_result, queue_size: 10}
-    outputs: [vehicle_state, sim_status, diagnostics]
+      vehicle_signal_command: {source: signal_decider/vehicle_signal_command, queue_size: 100000}
+    outputs: [vehicle_state, vehicle_signal_status, sim_status, diagnostics]
 
   - id: evaluator
     path: ${PYTHON}
@@ -67,6 +77,7 @@ nodes:
       control_command: {source: controller/control_command, queue_size: 100000}
       control_debug: {source: controller/control_debug, queue_size: 100000}
       sim_status: {source: sim_bridge/sim_status, queue_size: 100000}
+      vehicle_signal_status: {source: sim_bridge/vehicle_signal_status, queue_size: 100000}
       diagnostics: {source: controller/diagnostics, queue_size: 100000}
     outputs: [scenario_done]
 #RECORDER_BEGIN
@@ -83,8 +94,11 @@ nodes:
       control_command: {source: controller/control_command, queue_size: 100000}
       control_debug: {source: controller/control_debug, queue_size: 100000}
       sim_status: {source: sim_bridge/sim_status, queue_size: 100000}
+      vehicle_signal_command: {source: signal_decider/vehicle_signal_command, queue_size: 100000}
+      vehicle_signal_status: {source: sim_bridge/vehicle_signal_status, queue_size: 100000}
       scenario_done: {source: evaluator/scenario_done, queue_size: 10}
       planner_diagnostics: {source: planner/diagnostics, queue_size: 1000}
       controller_diagnostics: {source: controller/diagnostics, queue_size: 100000}
       sim_diagnostics: {source: sim_bridge/diagnostics, queue_size: 1000}
+      signal_diagnostics: {source: signal_decider/diagnostics, queue_size: 1000}
 #RECORDER_END
