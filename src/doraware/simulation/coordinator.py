@@ -1,4 +1,4 @@
-"""Step-based simulation coordinator (pure logic, see architecture §4).
+"""Step-based simulation coordinator (pure logic, see architecture §6).
 
 Decides, per physics step, whether the bridge must publish a state, wait for a
 control command, or send visualization, and how many physics steps can be
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Dict
 
-from ..common.clock import TickSchedule, step_to_ns
+from doraware.core.clock import TickSchedule, step_to_ns
 
 
 class StepCoordinator:

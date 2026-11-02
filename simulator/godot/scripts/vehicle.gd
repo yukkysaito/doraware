@@ -1,5 +1,5 @@
 ## Vehicle chassis: RigidBody3D (Jolt) with origin at the rear axle center.
-## See docs/architecture.md §6. Planar: linear Y and angular X/Z locked, no
+## See docs/architecture.md §8. Planar: linear Y and angular X/Z locked, no
 ## gravity (static axle loads are computed analytically). Each physics step
 ## `physics_step()` advances the actuators and gear logic and applies the net
 ## tire force/torque at the center of gravity; Jolt integrates the motion.
@@ -196,7 +196,7 @@ func _update_gear(req: int, speed: float) -> void:
 		gear_refusals += 1                       # refused while moving; request again later
 
 
-## State reply fields (architecture §5), rear-axle point, vehicle local axes.
+## State reply fields (architecture §7), rear-axle point, vehicle local axes.
 func state_fields() -> Dictionary:
 	var k := kinematics()
 	var c: float = k.c

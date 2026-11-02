@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+* Restructured the package around platform components: `interfaces/` (split per domain), `core/`,
+  `planning/` (with `plugins/` and `trajectory_generation/`), `control/` (with `mpc/`), `simulation/`
+  (with `godot/`), `evaluation/` (with `scenarios/` and `suite/`) and `recording/`. Every component's
+  Dora entry point is now `<component>/node.py`, and the `nodes/` package is gone.
+* Added a `doraware` command (`run`, `regression`, `replay`) that replaces the `python -m` entry points.
+* The planner is selected through `planning/registry.py` (`planner.type`).
+* Unit tests mirror the package layout (`tests/unit/<component>/`).
+
 ## [0.1.0]
 
 First public release.

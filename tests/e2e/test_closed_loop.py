@@ -12,8 +12,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from doraware.common.config import REPO_ROOT
-from doraware.evaluation.runner import run_scenario
+from doraware.core.config import REPO_ROOT
+from doraware.evaluation.suite.runner import run_scenario
 
 pytestmark = pytest.mark.e2e
 OUT = REPO_ROOT / "results" / "runs" / "e2e"
@@ -135,7 +135,7 @@ def test_gui_matches_headless():
 def test_replay_state_playback_and_command_resimulation():
     """Recording/replay: (a) state playback reproduces the online metrics without physics;
     (b) re-injecting the recorded commands into fresh physics reproduces the recorded states."""
-    from doraware.evaluation.replay import replay_commands, replay_states
+    from doraware.recording.replay import replay_commands, replay_states
     r, m = _run("replay_src")
     run_dir = Path(r["run_dir"])
     s = replay_states(run_dir, plot=True)

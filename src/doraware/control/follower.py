@@ -16,16 +16,16 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
-from ..common.geometry import path_errors
-from ..interfaces.messages import (ControlCommand, ControlDebug, Gear, Header, Trajectory,
+from doraware.core.geometry import path_errors
+from doraware.interfaces import (ControlCommand, ControlDebug, Gear, Header, Trajectory,
                                    VehicleParameters, VehicleState, to_ns, to_sec)
-from ..trajectory.sampling import sample
-from .gear import GearManager, GearPhase
-from .model import IA, IDELTA
-from .mpc import LtvMpc, MpcSolution, accel_bounds
-from .params import ControllerParams
-from .prediction import CommandHistory, predict_pose
-from .reference import build_reference, is_stationary_window, trajectory_usable
+from doraware.core.trajectory import sample
+from doraware.control.gear import GearManager, GearPhase
+from doraware.control.mpc.model import IA, IDELTA
+from doraware.control.mpc.controller import LtvMpc, MpcSolution, accel_bounds
+from doraware.control.params import ControllerParams
+from doraware.control.prediction import CommandHistory, predict_pose
+from doraware.control.mpc.reference import build_reference, is_stationary_window, trajectory_usable
 
 STANDSTILL_SPEED = 0.005   # [m/s] below this the car is considered stopped (brake release before shifting)
 

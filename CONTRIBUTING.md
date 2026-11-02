@@ -48,20 +48,24 @@ CI runs lint and unit tests only. Godot and closed-loop tests must be run locall
 
 ## Code layout and conventions
 
-* Algorithms live in plain Python modules under `src/doraware/<area>/` and are unit-testable without
-  Dora or Godot. `src/doraware/nodes/` holds only thin Dora adapters.
-* Messages are dataclasses in `src/doraware/interfaces/messages.py`. The Arrow codec is derived from
-  the type annotations, so add fields there instead of hand-writing serialization.
+The layout and extension points are described in [docs/architecture.md §3](docs/architecture.md).
+In short:
+
+* One package per component under `src/doraware/<component>/`. Its Dora entry point is `node.py`. All
+  other modules are plain Python and are unit-testable without Dora or Godot. Components never import
+  each other's internals; they communicate through messages.
+* Messages are dataclasses in `src/doraware/interfaces/<domain>.py`, re-exported from
+  `doraware.interfaces`. The Arrow codec is derived from the type annotations, so add fields there
+  instead of hand-writing serialization. Changing a message is an interface change: mention it in
+  `CHANGELOG.md`.
+* Algorithms that a component can host in several variants are plugins (for example
+  `planning/plugins/<name>/` plus `planning/registry.py`). Heavy dependencies go in an optional extra and
+  are imported lazily.
+* Tests mirror the package: `tests/unit/<component>/`. Shared fixtures are in `tests/helpers/`.
+* Use absolute imports (`from doraware.core.geometry import ...`).
 * Units are SI, angles are radians, timestamps are integer nanoseconds of simulation time, and
   poses are in the map frame at the rear axle unless a name says otherwise.
 * Python ≥ 3.11, 120-column lines, `ruff` as configured in `pyproject.toml`.
-
-### Adding a planner
-
-Implement an adapter that turns your planner's output into `GeometricPath` (see
-`src/doraware/planning/state_lattice_adapter.py`). Register it in
-`src/doraware/planning/registry.py`, then select it with `planner.type` in the config.
-Everything downstream (trajectory generation, MPC, evaluation) is planner-agnostic.
 
 ## Commits and pull requests
 

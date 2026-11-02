@@ -1,17 +1,18 @@
 # MPC trajectory follower
 
-Implementation: `src/doraware/control/` (no middleware imports).
+Implementation: `src/doraware/control/` (MPC core in `control/mpc/`; no middleware imports).
 
 | Module | Content |
 |---|---|
 | `params.py` | `ControllerParams.from_config(cfg, vehicle)`: all tunables |
-| `model.py` | kinematic bicycle, RK4, Jacobians, exact ZOH discretisation |
-| `reference.py` | horizon reference from the time-based `Trajectory` |
-| `qp.py` | sparse QP (fixed sparsity), OSQP wrapper, warm start |
-| `mpc.py` | `LtvMpc`: nominal trajectory, linearisation, cost, bounds |
+| `mpc/model.py` | kinematic bicycle, RK4, Jacobians, exact ZOH discretisation |
+| `mpc/reference.py` | horizon reference from the time-based `Trajectory` |
+| `mpc/qp.py` | sparse QP (fixed sparsity), OSQP wrapper, warm start |
+| `mpc/controller.py` | `LtvMpc`: nominal trajectory, linearisation, cost, bounds |
 | `prediction.py` | command history, delay compensation |
 | `gear.py` | `GearManager` |
 | `follower.py` | `TrajectoryFollower`: modes, failure handling, output stage |
+| `node.py` | Dora node (`controller` in the dataflow) |
 
 Node API:
 
@@ -288,7 +289,7 @@ $a^{cmd}\in[a_{lo}(g), a_{hi}(g)]$; `valid_until = stamp + command_validity`.
 
 ## 12. Validation (unit tests, Python plant)
 
-`tests/unit/test_controller_sim.py` (plant: kinematic bicycle + dead time,
+`tests/unit/control/test_controller_sim.py` (plant: kinematic bicycle + dead time,
 first-order lag, rate/jerk limits, gear semantics of the simulator),
 `test_mpc_core.py` (discretisation vs `expm`, linearisation accuracy, QP
 constraints, reverse bounds, warm start / timing, reference unwrap / cusp

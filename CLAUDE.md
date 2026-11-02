@@ -14,24 +14,30 @@ loosen thresholds, or write ideal states into the simulator.
 
 1. `ruff check .` and `python -m pytest tests/unit -q` (~30 s)
 2. `python -m pytest tests/integration -q` (Godot, ~1 min)
-3. `./scripts/run_sim.sh --scenario B2 --headless` (single closed loop)
+3. `doraware run --scenario B2` (single closed loop)
 4. `python -m pytest tests/e2e -m e2e` (~4 min) and `./scripts/test_regression.sh`
 5. `./scripts/test_all.sh` (all 107 fixed + 100 random scenarios, ~1 h with 8 workers)
 
-Run 4 for any change to trajectory, control, simulation, nodes or dataflow. Run 5 before a release
+Run 4 for any change to planning, control, simulation, a `node.py` or a dataflow. Run 5 before a release
 or when reference numbers may move. After that, update `docs/evaluation.md`.
 
 ## Where things live
 
-* Algorithms: `src/doraware/{planning,trajectory,control,simulation,evaluation}`. These have no Dora
-  imports and are unit-tested in `tests/unit`.
-* Dora adapters: `src/doraware/nodes`. Dataflow template: `dataflows/closed_loop.yml`. It is rendered per
-  run by `evaluation/runner.py`.
+* The layout and extension points are in `docs/architecture.md` §3. Keep that section, the README layout
+  block and the code in sync.
+* Algorithms: `src/doraware/<component>/*.py`. They have no Dora imports and are unit-tested in
+  `tests/unit/<component>/`.
+* Dora entry points: `src/doraware/<component>/node.py` and the shared runtime in `core/node.py`.
+  The dataflow template is `dataflows/closed_loop.yml`; `evaluation/suite/runner.py` renders it per run.
+* Messages: `src/doraware/interfaces/<domain>.py`.
 * Configuration: `configs/default.yaml` is the only source of parameters.
 * Regression baseline: `tests/regression/baseline.json`. Update it only for an intentional,
   explained change.
-* Planner: git submodule `third_party/state_lattice_based_valet_parking`. Do not patch it in place.
-  Adapt in `planning/` or contribute upstream.
+* Planner: git submodule `third_party/state_lattice_based_valet_parking`. Do not patch it in place;
+  adapt in `planning/plugins/state_lattice/` or contribute upstream.
+* Platform direction: a modular AD platform (Diffusion Planner, localization and perception are planned).
+  Do not add parking-specific logic outside `planning/plugins/state_lattice/` and
+  `evaluation/scenarios/parking.py`.
 
 ## Known Dora 1.1 quirks (already handled; keep these workarounds)
 

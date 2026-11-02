@@ -1,4 +1,4 @@
-## Newline-delimited JSON over TCP (client side). See docs/architecture.md §5.
+## Newline-delimited JSON over TCP (client side). See docs/architecture.md §7.
 ## The Python bridge listens; this side connects and exchanges one JSON object
 ## per line. Purely transport: no simulation logic here.
 extends RefCounted

@@ -9,10 +9,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from doraware.common.config import REPO_ROOT, load_config
+from doraware.core.config import REPO_ROOT, load_config
 from doraware.interfaces import Gear, Pose2D, SimulationScene, VehicleParameters
-from doraware.simulation import godot_frame as gf
-from doraware.simulation.godot_sim import GodotSimulator
+import doraware.simulation.godot.frame as gf
+from doraware.simulation.godot.client import GodotSimulator
 
 pytestmark = pytest.mark.godot
 
@@ -319,7 +319,7 @@ def test_gui_matches_headless(sim):
 
 
 def test_disconnect_raises_clear_error():
-    from doraware.simulation.godot_sim import SimulatorDisconnected
+    from doraware.simulation.godot.client import SimulatorDisconnected
     s = make_sim("test_godot_vehicle_kill")
     s.reset(scene(), actuator(), HZ, 0)
     s._proc.kill()

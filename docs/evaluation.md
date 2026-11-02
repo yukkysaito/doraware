@@ -64,7 +64,7 @@ By class (fixed scenarios + seed 42):
   budget it re-plans with its defaults (0.10 m / 2°), leaving little room for tracking error.
 * **Determinism scope.** Physics and control are bit-identical across runs and GUI/headless;
   a recording may contain a few ticks after the verdict (asynchronous shutdown).
-* **Dora 1.1 quirks** worked around in the nodes/runner: SHM payload lifetime, ~120 s idle
+* **Dora 1.1 quirks** worked around in the nodes and the runner: SHM payload lifetime, ~120 s idle
   stop (heartbeat timer), occasional startup hang with many concurrent dataflows (watchdog
   with reported retries).
 * The kinematic MPC model (no tire slip) is meant for parking speeds (≤ 1.5 m/s).
@@ -76,7 +76,7 @@ By class (fixed scenarios + seed 42):
 ./scripts/test_all.sh                                    # unit/integration + 107 fixed + 100 random
 ./scripts/test_regression.sh                             # regression set vs. tests/regression/baseline.json
 python -m pytest tests/e2e -m e2e                        # system tests (≈ 4 min)
-python -m doraware.evaluation.runner --suite random --random 100 --seed 142 --workers 8
+doraware run --suite random --random 100 --seed 142 --workers 8
 ```
 
 Each suite writes `summary.json` / `summary.md` to its output directory under `results/runs/`.

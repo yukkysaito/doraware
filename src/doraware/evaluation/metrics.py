@@ -14,12 +14,12 @@ import numpy as np
 from shapely import STRtree, box as shp_box
 from shapely.geometry import Polygon
 
-from ..common.geometry import angle_diff, footprint_corners, path_errors
-from ..interfaces.messages import (ControlCommand, ControlDebug, GeometricPath, Gear, OccupancyGrid,
+from doraware.core.geometry import angle_diff, footprint_corners, path_errors
+from doraware.interfaces import (ControlCommand, ControlDebug, GeometricPath, Gear, OccupancyGrid,
                                    PlanningResult, SimulationStatus, Trajectory, VehicleParameters, VehicleState,
                                    to_sec)
-from ..trajectory.sampling import sample
-from .scenarios import grid_to_boxes
+from doraware.core.trajectory import sample
+from doraware.core.occupancy import grid_to_boxes
 
 
 class ObstacleField:

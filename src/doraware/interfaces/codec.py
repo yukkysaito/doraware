@@ -21,7 +21,6 @@ from typing import Any, Dict, Type, TypeVar
 import numpy as np
 import pyarrow as pa
 
-from . import messages as m
 
 SCHEMA_VERSION = 1
 T = TypeVar("T")
@@ -31,7 +30,7 @@ _ARRAY_DTYPES = {"float64": (pa.float64(), np.float64), "int8": (pa.int8(), np.i
 
 
 def _resolve_hints(cls) -> Dict[str, Any]:
-    return typing.get_type_hints(cls, globalns=vars(m), include_extras=True)
+    return typing.get_type_hints(cls, include_extras=True)
 
 
 def _arrow_type(tp) -> pa.DataType:

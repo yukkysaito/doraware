@@ -15,8 +15,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ "$headless" = 1 ]; then
-  exec env -u PYTHONPATH python -m doraware.evaluation.runner --scenario "$scenario" "${args[@]}"
+  exec env -u PYTHONPATH doraware run --scenario "$scenario" "${args[@]}"
 else
-  exec env -u PYTHONPATH python -m doraware.evaluation.runner --scenario "$scenario" --gui \
+  exec env -u PYTHONPATH doraware run --scenario "$scenario" --gui \
     --set timing.realtime_factor=1.0 "${args[@]}"
 fi

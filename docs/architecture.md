@@ -1,12 +1,30 @@
 # Architecture
 
-This document is the design reference of the Dora + Godot + MPC closed-loop
-autonomous driving framework. It defines the components, their message
-contracts, frames/units/time, the deterministic stepping scheme and the
-simulator protocol. Implementation details of the MPC are in
-[`mpc.md`](mpc.md), test strategy in [`testing.md`](testing.md).
+doraware is a modular autonomous-driving platform built on Dora. This document
+covers the platform's design principles, how components and plugins are
+organised, the message contracts, frames, units and time, the deterministic
+stepping scheme and the simulator protocol. MPC details are in [`mpc.md`](mpc.md)
+and the test strategy is in [`testing.md`](testing.md).
 
-## 1. Components and data flow
+## 1. Design principles
+
+1. **Interfaces are the only contract.** Components exchange typed messages
+   (`doraware.interfaces`) and never import each other. Any component can be
+   replaced, in any language Dora supports, as long as it speaks the same messages.
+2. **Components are Dora nodes; algorithms are plain code.** Each component is a
+   package whose `node.py` is the only file that imports Dora (decode → call →
+   encode). The algorithms beside it are unit-testable without middleware.
+3. **Algorithms are plugins.** A component that can host several algorithms
+   (for example the planner) selects one from a registry by configuration, so
+   new algorithms don't touch the rest of the stack.
+4. **A system is a dataflow.** Which components run, and how they connect, is a
+   Dora dataflow YAML (`dataflows/`). Configuration (`configs/`) only sets
+   parameters.
+5. **Closed-loop verification is built in.** A deterministic, lockstep physics
+   simulator and an evaluator that judges the *simulated* vehicle let every
+   change be checked end to end, reproducibly.
+
+## 2. Components
 
 ```text
  scenario_manager ──scene──────────────────────────────────────────────┐
@@ -22,26 +40,79 @@ simulator protocol. Implementation details of the MPC are in
                   recorder (MCAP) ◄── all topics
 ```
 
-| Node | Package | Responsibility | Knows about |
-|---|---|---|---|
-| `scenario_manager` | `doraware.evaluation.scenarios` | Converts a test scenario into a `SimulationScene` (simulator), a `PlanningRequest` (planner) and the expected behaviour (evaluator). | the planner repository's `scenarios.py` (evaluation side only) |
-| `planner` | `doraware.planning` | Runs a planner on a `PlanningRequest`, returns a `PlanningResult` with a planner-agnostic `GeometricPath`. | the State Lattice planner (adapter) |
-| `trajectory_generator` | `doraware.trajectory` | `GeometricPath` → time-parameterised profile (speed/jerk/steer-rate limits, stops at cusps) → fixed-step `Trajectory` windows at `planner_hz`; collision revalidation. | `GeometricPath`, `OccupancyGrid` |
-| `controller` | `doraware.control` | LTV-MPC tracking of the `Trajectory` at `controller_hz`; gear management; safe fallback. Outputs `ControlCommand` (acceleration, front-wheel angle, gear). | `Trajectory`, `VehicleState` |
-| `sim_bridge` | `doraware.simulation` | Simulation coordinator: owns sim time, steps Godot in lockstep, converts frames, publishes `VehicleState` / `SimulationStatus`. | `SimulationScene`, `ControlCommand` |
-| Godot | `simulator/godot` | Rigid-body vehicle physics (Jolt), tire forces, actuator dynamics, gear logic, collisions, visualization (GUI) | its TCP protocol only |
-| `evaluator` | `doraware.evaluation` | Online metrics, terminal conditions, pass/fail, result JSON. Never in the control path. | all messages |
-| `recorder` | `doraware.evaluation.recorder` | Writes every topic to MCAP (JSON encoding, JSON-Schema channels). Off the control path. | all messages |
+| Node (dataflow id) | Package | Responsibility |
+|---|---|---|
+| `planner` | `doraware.planning` | Runs the configured planner plugin on a `PlanningRequest` and returns a `PlanningResult` with a planner-agnostic `GeometricPath`. |
+| `trajectory_generator` | `doraware.planning.trajectory_generation` | Converts a `GeometricPath` into a time-parameterised profile (speed, jerk and steering-rate limits, stops at cusps), publishes fixed-step `Trajectory` windows at `planner_hz`, and revalidates collisions. |
+| `controller` | `doraware.control` | Tracks the `Trajectory` with the LTV-MPC at `controller_hz`, manages gears and falls back safely. Outputs `ControlCommand` (acceleration, front-wheel angle, gear). |
+| `sim_bridge` | `doraware.simulation` | Simulation coordinator: owns sim time, steps the simulator backend (Godot) in lockstep, converts frames, and publishes `VehicleState` / `SimulationStatus`. |
+| Godot | `simulator/godot` | Rigid-body vehicle physics (Jolt), tire forces, actuator dynamics, gear logic, collisions and visualization. |
+| `scenario_manager` | `doraware.evaluation.scenarios` | Turns a scenario from a scenario source (currently the parking planner's test patterns) into a `SimulationScene`, a `PlanningRequest` and the expected behaviour. |
+| `evaluator` | `doraware.evaluation` | Online metrics, terminal conditions, pass/fail and result JSON. It is never in the control path. |
+| `recorder` | `doraware.recording` | Writes every topic to MCAP (JSON encoding, JSON-Schema channels). It is off the control path. |
 
-Algorithms live in plain Python modules without any Dora import; the
-`doraware.nodes.*` modules are thin Dora adapters (decode → call → encode).
-All algorithms are therefore unit-testable without middleware.
+Localization, perception and sensing are not implemented yet. The simulator
+currently provides the ground-truth `VehicleState` and the planner receives the
+map directly. These components will be added as new packages with their own
+messages and nodes, and the dataflow will route their outputs where ground truth
+is used today.
 
-## 2. Messages
+## 3. Package layout and extension points
 
-Defined in `src/doraware/interfaces/messages.py`, transported as typed Arrow
-structs (`interfaces/codec.py`, schema derived from the dataclass
-annotations; metadata carries `schema` and `schema_version`).
+```text
+src/doraware/
+  interfaces/            message types per domain (common, vehicle, map, planning, control, simulation, system) + Arrow codec
+  core/                  config, clock, geometry, occupancy, trajectory sampling, Dora node runtime (core/node.py)
+  planning/              planner node, plugin registry, planning policy
+    plugins/<name>/      planner plugins (state_lattice/)
+    trajectory_generation/  path -> Trajectory node and algorithms
+  control/               controller node, trajectory follower, gear manager
+    mpc/                 LTV-MPC: model, reference, QP
+  simulation/            sim bridge node, lockstep coordinator
+    godot/               Godot backend: process, protocol, frame conversion
+  evaluation/            evaluator node, metrics, judge
+    scenarios/           scenario manager node + scenario sources (parking.py)
+    suite/               batch runner, reports, closed-loop regression
+  recording/             MCAP recorder node, replay
+  cli.py                 `doraware run | regression | replay`
+```
+
+Conventions: a component's Dora entry point is always `<package>/node.py` and is
+referenced from the dataflow as `-m doraware.<package>.node`. Only `node.py`
+and `core/node.py` import Dora.
+
+**Adding a planner plugin.** Implement `plan(PlanningRequest) -> PlanningResult`
+in `planning/plugins/<name>/`, register its factory in `planning/registry.py`,
+and select it with `planner.type`. Import heavy dependencies (for example
+PyTorch) lazily inside the factory and declare them as an optional extra in
+`pyproject.toml`, so the core install stays light. Planners that output a
+time-based trajectory directly (for example learning-based planners) should
+publish `Trajectory` themselves and bypass `trajectory_generation`. The
+dataflow for that wiring does not exist yet and is part of the roadmap.
+
+**Adding a component** (for example localization):
+1. Define its messages in a new `interfaces/<domain>.py` and re-export them in
+   `interfaces/__init__.py`.
+2. Create `src/doraware/<component>/` with the algorithms and a `node.py`.
+3. Wire it into a dataflow in `dataflows/` and add its parameters to
+   `configs/default.yaml`.
+4. Add unit tests under `tests/unit/<component>/`. If it affects driving,
+   extend the closed-loop evaluation too.
+
+**Adding a simulator backend.** `simulation/node.py` drives a backend through
+the `reset / step / close` interface of `simulation/godot/client.py`. A new
+backend goes in `simulation/<backend>/`.
+
+**Adding a scenario source.** Write a module in `evaluation/scenarios/` that
+produces the same bundle as `parking.py`: a `SimulationScene`, a
+`PlanningRequest` and the expected behaviour.
+
+## 4. Messages
+
+The messages are defined in `src/doraware/interfaces/`, with one module per
+domain, and are transported as typed Arrow structs (`interfaces/codec.py`).
+The schema is derived from the dataclass annotations, and the metadata carries
+`schema` and `schema_version`.
 
 | Message | Key fields |
 |---|---|
@@ -67,11 +138,11 @@ Rules:
 * `Trajectory.gear` makes the direction explicit, also at standstill (signed
   velocity is ambiguous when v = 0).
 * `Trajectory` point *i* is valid at `start_time + i * time_step`. Consumers
-  query it by sim time (`doraware.trajectory.sampling.sample`), never by index.
+  query it by sim time (`doraware.core.trajectory.sample`), never by index.
 * After the last point a trajectory may only be held if that point is
   stationary.
 
-## 3. Frames, units and time
+## 5. Frames, units and time
 
 * SI units, angles in rad, yaw wrapped to [-π, π).
 * `map`: x east, y north, z up, yaw CCW about +z.
@@ -86,13 +157,13 @@ Rules:
   `tan δ_{l,r} = L / (L / tan δ ∓ T/2)`.
 * Godot frame (Y up): `X_g = x`, `Y_g = z`, `Z_g = −y`; rotation about +Y_g
   equals map yaw. Vehicle local axes in Godot: +X forward, +Y up, −Z left.
-  The conversion lives only in `doraware/simulation/godot_frame.py`
+  The conversion lives only in `doraware/simulation/godot/frame.py`
   (unit-tested); the Godot side never sees map coordinates.
 * Time: `int` nanoseconds. `ClockDomain.SIM` starts at 0 for every scenario
   and is advanced only by physics steps (`step * physics_dt`). Wall time is
   used only for latency / compute-time diagnostics and timeouts.
 
-## 4. Deterministic lockstep (simulation coordination)
+## 6. Deterministic lockstep (simulation coordination)
 
 Rates are independent (`configs/default.yaml: timing`): physics (100 Hz),
 controller (50 Hz), trajectory publication (10 Hz), state publication,
@@ -121,11 +192,11 @@ a silent controller → expired command → simulator emergency braking).
 Execution order inside one controller period: command(t) applied → physics
 steps t → t + Δ (n = physics_hz / controller_hz steps) → state(t + Δ).
 
-## 5. Simulator protocol (sim_bridge ⇄ Godot)
+## 7. Simulator protocol (sim_bridge ⇄ Godot)
 
 TCP, the bridge listens, Godot connects (`--port` user argument).
 Newline-delimited JSON, one request → at most one reply. All coordinates are
-in the **Godot frame** (see §3), rear-axle reference.
+in the **Godot frame** (see §5), rear-axle reference.
 
 | Request | Reply |
 |---|---|
@@ -137,7 +208,7 @@ in the **Godot frame** (see §3), rear-axle reference.
 `state`: `{"type":"state","step","time","x","z","rot_y","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","contacts","contact_names":[…],"step_wall_time"}`
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes).
 
-Details fixed by the implementation (`simulator/godot`, `doraware.simulation.godot_sim`):
+Details fixed by the implementation (`simulator/godot`, `doraware.simulation.godot.client`):
 
 * `gear` (command and state) is the integer `Gear` value (0 = keep current gear).
   `reset.initial` may carry an optional `gear` (default `PARK`).
@@ -154,7 +225,7 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.god
   pending step deactivates the physics server so the window keeps rendering.
   Exactly one physics step is executed per requested step in both modes.
 
-## 6. Vehicle physics (Godot)
+## 8. Vehicle physics (Godot)
 
 * `RigidBody3D` chassis (Jolt), mass, yaw inertia and custom center of mass
   from `VehicleParameters`; planar motion (linear Y and angular X/Z locked,
@@ -179,7 +250,7 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.god
   exactly. Contacts are counted from the physics engine; the evaluator
   additionally checks the actual footprint against the grid.
 
-## 7. Configuration
+## 9. Configuration
 
 `configs/default.yaml` holds all tunables (timing, vehicle dynamics,
 actuator model, trajectory generation, MPC, simulator, evaluation,
@@ -188,7 +259,15 @@ recording, fault injection). Nodes read the file named by
 (`--set timing.controller_hz=20`). Scenario-specific data (vehicle geometry,
 map, start, goal, planner overrides) comes from the scenario, not the config.
 
-## 7b. Lifecycle, shutdown, restart and reset
+## 10. Recording and replay
+
+The recorder node writes every dataflow edge to MCAP: topic = Dora input id, schema name = message class,
+encoding JSON with a JSON-Schema derived from the same dataclass as the Arrow schema, log time = header stamp
+(sim clock). Replay (`doraware.recording.replay`) distinguishes **state playback** (recorded VehicleState →
+offline metrics/plots, no physics) from **command re-simulation** (recorded ControlCommand → fresh Godot
+physics with the recorded scene, actuator config and seed; verified bit-identical to the recording).
+
+## 11. Lifecycle, shutdown, restart and reset
 
 * **Start:** all nodes start with the dataflow; the scenario manager publishes scene / request / info and
   stays alive (heartbeat) until `scenario_done`.
@@ -204,15 +283,7 @@ map, start, goal, planner overrides) comes from the scenario, not the config.
   repeated resets in one process); each closed-loop run is a fresh dataflow, so node state never leaks
   between scenarios.
 
-## 7a. Recording and replay
-
-The recorder node writes every dataflow edge to MCAP: topic = Dora input id, schema name = message class,
-encoding JSON with a JSON-Schema derived from the same dataclass as the Arrow schema, log time = header stamp
-(sim clock). Replay (`doraware.evaluation.replay`) distinguishes **state playback** (recorded VehicleState →
-offline metrics/plots, no physics) from **command re-simulation** (recorded ControlCommand → fresh Godot
-physics with the recorded scene, actuator config and seed; verified bit-identical to the recording).
-
-## 8. Design decisions from closed-loop evaluation
+## 12. Design decisions from closed-loop evaluation
 
 * **Steering control margin.** The scenario's `max_steer_angle` is the planner's limit and is sent to the
   planner unchanged. The planner draws arcs at exactly that limit, so a tracking controller would have no

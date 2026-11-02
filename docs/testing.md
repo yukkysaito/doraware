@@ -4,7 +4,7 @@
 
 | Level | Location | What | Runs |
 |---|---|---|---|
-| Unit | `tests/unit` | interfaces/codec, clock & coordinator, scenario conversion (grid ⇄ boxes exact), frame transforms, planner adapter, trajectory generator limits, MPC/controller on a Python plant, judge/metrics | `pytest tests/unit` |
+| Unit | `tests/unit/<package>/` (mirrors `src/doraware/`; shared fixtures in `tests/helpers/`) | interfaces/codec, clock & coordinator, scenario conversion (grid ⇄ boxes exact), frame transforms, planner adapter, trajectory generator limits, MPC/controller on a Python plant, judge/metrics | `pytest tests/unit` |
 | Integration | `tests/integration` (`-m godot`) | Godot vehicle through `GodotSimulator` (no Dora): directions/signs, rear-axle radius, actuator responses, gear logic, collisions, determinism, GUI = headless | `pytest tests/integration` |
 | End-to-end closed loop | `tests/e2e` (`-m e2e`) + runner | full Dora dataflow + Godot: B2, timing variants, fault injection, determinism | `pytest tests/e2e`, `scripts/run_sim.sh` |
 | Scenario suites | runner | all 107 fixed scenarios + 100 seeded random scenarios | `scripts/test_all.sh` |
@@ -56,12 +56,12 @@ simulated vehicle are reported separately (`min_clearance_planned`, `min_clearan
 ## Updating the regression baseline
 
 `tests/regression/baseline.json` stores pass/fail and the goal/tracking errors of the
-regression scenario set (`REGRESSION_IDS` in `src/doraware/evaluation/regression.py`).
+regression scenario set (`REGRESSION_IDS` in `src/doraware/evaluation/suite/regression.py`).
 A run fails if a passing scenario now fails or if an error grows beyond the tolerance.
 After an intentional, reviewed behaviour change:
 
 ```bash
-python -m doraware.evaluation.regression --update-baseline
+doraware regression --update-baseline
 ```
 
 and commit the new baseline together with the change, stating why the numbers moved.

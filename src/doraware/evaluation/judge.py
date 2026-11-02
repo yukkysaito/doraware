@@ -20,8 +20,8 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
-from ..interfaces.messages import Gear, PlanningResult, PlanningStatus
-from .metrics import ClosedLoopMetrics, count_gear_changes
+from doraware.interfaces import Gear, PlanningResult, PlanningStatus
+from doraware.evaluation.metrics import ClosedLoopMetrics, count_gear_changes
 
 STATUS_NAMES = {  # PlanningStatus -> planner status strings of the original tests
     PlanningStatus.NO_PATH: ("no_path", "max_expansions"),

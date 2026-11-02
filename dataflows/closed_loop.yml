@@ -4,7 +4,7 @@
 nodes:
   - id: scenario_manager
     path: ${PYTHON}
-    args: -m doraware.nodes.scenario_manager
+    args: -m doraware.evaluation.scenarios.node
     inputs:
       scenario_done: {source: evaluator/scenario_done, queue_size: 10}
       # Dora 1.1 stops a dataflow after ~120 s without traffic; long plans
@@ -16,7 +16,7 @@ nodes:
 
   - id: planner
     path: ${PYTHON}
-    args: -m doraware.nodes.planner
+    args: -m doraware.planning.node
     restart_policy: on-failure     # stateless per request; the scenario manager re-sends after a restart
     max_restarts: 2
     inputs:
@@ -25,7 +25,7 @@ nodes:
 
   - id: trajectory_generator
     path: ${PYTHON}
-    args: -m doraware.nodes.trajectory_generator
+    args: -m doraware.planning.trajectory_generation.node
     inputs:
       planning_request: {source: scenario_manager/planning_request, queue_size: 10}
       planning_result: {source: planner/planning_result, queue_size: 10}
@@ -34,7 +34,7 @@ nodes:
 
   - id: controller
     path: ${PYTHON}
-    args: -m doraware.nodes.controller
+    args: -m doraware.control.node
     inputs:
       scene: {source: scenario_manager/scene, queue_size: 10}
       vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
@@ -43,7 +43,7 @@ nodes:
 
   - id: sim_bridge
     path: ${PYTHON}
-    args: -m doraware.nodes.sim_bridge
+    args: -m doraware.simulation.node
     inputs:
       scene: {source: scenario_manager/scene, queue_size: 10}
       control_command: {source: controller/control_command, queue_size: 100000}
@@ -55,7 +55,7 @@ nodes:
 
   - id: evaluator
     path: ${PYTHON}
-    args: -m doraware.nodes.evaluator
+    args: -m doraware.evaluation.node
     inputs:
       scenario_info: {source: scenario_manager/scenario_info, queue_size: 10}
       planning_request: {source: scenario_manager/planning_request, queue_size: 10}
@@ -72,7 +72,7 @@ nodes:
 #RECORDER_BEGIN
   - id: recorder
     path: ${PYTHON}
-    args: -m doraware.nodes.recorder
+    args: -m doraware.recording.node
     inputs:
       scene: {source: scenario_manager/scene, queue_size: 10}
       planning_request: {source: scenario_manager/planning_request, queue_size: 10}

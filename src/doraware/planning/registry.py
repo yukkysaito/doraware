@@ -10,7 +10,7 @@ from typing import Callable, Dict
 
 
 def _state_lattice():
-    from .state_lattice_adapter import StateLatticeAdapter
+    from doraware.planning.plugins.state_lattice.adapter import StateLatticeAdapter
     return StateLatticeAdapter()
 
 

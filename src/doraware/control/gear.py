@@ -22,8 +22,8 @@ from enum import Enum
 
 import numpy as np
 
-from ..interfaces.messages import Gear, Trajectory, to_sec
-from ..trajectory.sampling import STATIONARY_EPS, sample
+from doraware.interfaces import Gear, Trajectory, to_sec
+from doraware.core.trajectory import STATIONARY_EPS, sample
 
 
 class GearPhase(str, Enum):

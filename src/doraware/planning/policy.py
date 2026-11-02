@@ -4,7 +4,7 @@
   parameters (the scenario wins).
 * Accuracy fallback: the base config may request a tighter goal tolerance than
   the planner's default (goal-accuracy budget allocation, docs/architecture.md
-  §8). If planning then runs out of budget (timeout / expansion limit; not a
+  §12). If planning then runs out of budget (timeout / expansion limit; not a
   proof and not an exhausted search space), the request
   is re-planned once without those keys, so the planner is never less capable
   than with its own defaults.
@@ -15,7 +15,7 @@ import copy
 import json
 from typing import Dict, Iterable
 
-from ..interfaces.messages import PlanningRequest, PlanningResult, PlanningStatus
+from doraware.interfaces import PlanningRequest, PlanningResult, PlanningStatus
 
 RETRYABLE_RAW = frozenset({"timeout", "max_expansions"})   # budget exhausted (not a proof, not exhaustive)
 

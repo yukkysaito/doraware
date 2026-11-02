@@ -6,9 +6,9 @@ Public API used by the Dora node::
     follower.on_trajectory(traj)                       # -> bool (accepted)
     cmd, dbg = follower.step(vehicle_state, t_now_ns)  # -> (ControlCommand, ControlDebug)
 """
-from .follower import TrajectoryFollower
-from .gear import GearManager
-from .mpc import LtvMpc
-from .params import ControllerParams
+from doraware.control.follower import TrajectoryFollower
+from doraware.control.gear import GearManager
+from doraware.control.mpc.controller import LtvMpc
+from doraware.control.params import ControllerParams
 
 __all__ = ["TrajectoryFollower", "GearManager", "LtvMpc", "ControllerParams"]
