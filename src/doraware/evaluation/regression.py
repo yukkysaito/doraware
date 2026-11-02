@@ -3,7 +3,7 @@
     python -m doraware.evaluation.regression [--update-baseline] [--workers 6]
 
 Runs the regression scenario set and compares each result with
-``results/regression_baseline.json``: a scenario that passed must still pass,
+``tests/regression/baseline.json``: a scenario that passed must still pass,
 and its goal / tracking errors must not grow beyond the tolerances below
 (deterministic lockstep runs reproduce exactly; the tolerances only absorb
 intentional, reviewed controller changes)."""
@@ -20,7 +20,7 @@ from .report import write_reports
 from .runner import run_suite
 
 REGRESSION_IDS = ["B2", "B3", "C2", "D3", "E5", "D2", "A3", "A5", "C1", "E1", "F1", "G1", "G4", "G6", "H3", "M1-L"]
-BASELINE = REPO_ROOT / "results" / "regression_baseline.json"
+BASELINE = REPO_ROOT / "tests" / "regression" / "baseline.json"
 TOLERANCES = {"final_position_error": 0.03, "final_yaw_error_deg": 0.5, "lateral_error_max": 0.05}
 
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Regression: unit + integration tests, planner regression, and the closed-loop
-# regression scenario set compared against results/regression_baseline.json.
+# regression scenario set compared against tests/regression/baseline.json.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source .venv/bin/activate
