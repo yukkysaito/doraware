@@ -1,4 +1,4 @@
-"""Vehicle messages: state, parameters, gear."""
+"""Vehicle messages: state, parameters, gear, turn indicators and hazard lights."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -87,3 +87,48 @@ class VehicleParameters:
         """Footprint rectangle center in base_link."""
         return ((self.wheel_base + self.front_overhang - self.rear_overhang) / 2.0,
                 (self.left_overhang - self.right_overhang) / 2.0)
+
+
+# ========================================================= vehicle signals
+class TurnIndicator(IntEnum):
+    """Turn indicator function. A value is a complete state, never a delta."""
+    OFF = 0
+    LEFT = 1
+    RIGHT = 2
+
+
+@dataclass
+class VehicleSignalCommand:
+    """Requested signalling state of the vehicle: turn indicators and hazard lights.
+
+    * **Complete state.** Every command carries the full desired state (there is
+      no "keep" value), so a command is idempotent and the newest one wins.
+    * **Latched.** The vehicle keeps the last command; lamps do not switch off
+      when commands stop arriving. Publishers send at a fixed rate (sim clock)
+      so late subscribers and recordings always see the current request.
+    * **Independent requests.** ``turn_indicator`` and ``hazard_lights`` are
+      requested separately. On the lamps, hazard lights take priority (both
+      sides flash); the requested turn indicator resumes when they go off.
+    * Signals never influence vehicle motion. Flashing is done by the vehicle,
+      not by the publisher.
+    """
+    header: Header = field(default_factory=Header)
+    turn_indicator: TurnIndicator = TurnIndicator.OFF
+    hazard_lights: bool = False
+
+
+@dataclass
+class VehicleSignalStatus:
+    """Signalling state reported by the vehicle at ``header.stamp``.
+
+    * ``turn_indicator`` / ``hazard_lights``: the functions the vehicle is
+      executing (the last command it accepted), independent of the flash phase.
+    * ``left_lamp_on`` / ``right_lamp_on``: the instantaneous lamp outputs, i.e.
+      the flash phase of the active function (both follow the hazard lights
+      when they are on).
+    """
+    header: Header = field(default_factory=Header)
+    turn_indicator: TurnIndicator = TurnIndicator.OFF
+    hazard_lights: bool = False
+    left_lamp_on: bool = False
+    right_lamp_on: bool = False

@@ -4,7 +4,8 @@ import math
 import numpy as np
 import pytest
 
-from doraware.interfaces import Gear, Pose2D, SimulationScene, VehicleParameters
+from doraware.interfaces import (Gear, Pose2D, SimulationScene, TurnIndicator, VehicleParameters,
+                                 VehicleSignalCommand)
 import doraware.simulation.godot.frame as gf
 
 
@@ -134,3 +135,14 @@ def test_viz_and_step_requests():
     s = gf.step_request(2, -0.5, 0.1, int(Gear.REVERSE), True)
     assert s == {"type": "step", "n": 2, "command": {"accel": -0.5, "steer": 0.1, "gear": 2,
                                                        "emergency": True}}
+
+
+def test_step_request_signals_and_signal_status():
+    cmd = VehicleSignalCommand(turn_indicator=TurnIndicator.RIGHT, hazard_lights=True)
+    s = gf.step_request(1, 0.0, 0.0, 0, False, cmd)
+    assert s["command"]["signals"] == {"turn_indicator": 2, "hazard_lights": True}
+    assert "signals" not in gf.step_request(1, 0.0, 0.0, 0)["command"]   # None = keep the latched state
+    st = gf.state_to_signal_status({"time": 0.5, "turn_indicator": 1, "hazard_lights": False,
+                                    "left_lamp_on": True, "right_lamp_on": False})
+    assert st.header.stamp == 500_000_000 and st.turn_indicator == TurnIndicator.LEFT
+    assert (st.hazard_lights, st.left_lamp_on, st.right_lamp_on) == (False, True, False)

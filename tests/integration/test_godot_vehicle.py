@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 
 from doraware.core.config import REPO_ROOT, load_config
-from doraware.interfaces import Gear, Pose2D, SimulationScene, VehicleParameters
+from doraware.interfaces import (Gear, Pose2D, SimulationScene, TurnIndicator, VehicleParameters,
+                                 VehicleSignalCommand)
 import doraware.simulation.godot.frame as gf
 from doraware.simulation.godot.client import GodotSimulator
 
@@ -290,6 +291,72 @@ def _scripted_run(sim, seed=3):
         s.pop("step_wall_time")
         out.append(s)
     return out
+
+
+# ------------------------------------------------------------------ signal lamps
+def _sig(turn=TurnIndicator.OFF, hazard=False):
+    return VehicleSignalCommand(turn_indicator=turn, hazard_lights=hazard)
+
+
+def _lamps(sim, seconds, signals=None):
+    """Step one physics tick at a time; signals are sent with the first step only."""
+    out = []
+    for i in range(int(round(seconds * HZ))):
+        out.append(gf.state_to_signal_status(sim.step(1, 0.0, 0.0, 0, False, signals if i == 0 else None)))
+    return out
+
+
+def test_signals_off_after_reset_and_latched(sim):
+    s = gf.state_to_signal_status(sim.reset(scene(), actuator(), HZ, 0))
+    assert (s.turn_indicator, s.hazard_lights, s.left_lamp_on, s.right_lamp_on) == (TurnIndicator.OFF, False,
+                                                                                   False, False)
+    st = _lamps(sim, 2.0, _sig(TurnIndicator.LEFT))
+    assert all(x.turn_indicator == TurnIndicator.LEFT and not x.hazard_lights for x in st)   # latched
+    assert not any(x.right_lamp_on for x in st)
+    s = gf.state_to_signal_status(sim.reset(scene(), actuator(), HZ, 0))
+    assert s.turn_indicator == TurnIndicator.OFF            # a reset clears the latched signals
+
+
+def test_flasher_frequency_and_phase(sim):
+    sim.reset(scene(), actuator(flasher_frequency=1.5), HZ, 0)
+    lamp = np.array([x.left_lamp_on for x in _lamps(sim, 4.0, _sig(TurnIndicator.LEFT))])
+    assert lamp[0]                                          # starts on
+    edges = np.nonzero(lamp[1:] != lamp[:-1])[0] + 1        # step index of every switch
+    half = 1.0 / (2 * 1.5)
+    assert len(edges) == 11                                 # 4 s at 3 switches per second (minus the start)
+    assert np.allclose(np.diff(edges) * DT, half, atol=DT)
+    assert abs(lamp.mean() - 0.5) < 0.02
+
+
+def test_hazard_has_priority_and_turn_resumes(sim):
+    sim.reset(scene(), actuator(), HZ, 0)
+    st = _lamps(sim, 1.0, _sig(TurnIndicator.RIGHT, hazard=True))
+    assert all(x.left_lamp_on == x.right_lamp_on for x in st)          # both sides flash in sync
+    assert any(x.left_lamp_on for x in st) and st[0].turn_indicator == TurnIndicator.RIGHT
+    st = _lamps(sim, 1.0, _sig(TurnIndicator.RIGHT))
+    assert not any(x.left_lamp_on for x in st) and any(x.right_lamp_on for x in st)
+    st = _lamps(sim, 0.5, _sig())
+    assert not any(x.left_lamp_on or x.right_lamp_on for x in st)
+
+
+def test_invalid_turn_indicator_is_off(sim):
+    sim.reset(scene(), actuator(), HZ, 0)
+    raw = sim.request({"type": "step", "n": 1, "command": {"accel": 0.0, "steer": 0.0, "gear": 0,
+                                                           "signals": {"turn_indicator": 7}}})
+    s = gf.state_to_signal_status(raw)
+    assert s.turn_indicator == TurnIndicator.OFF and not s.left_lamp_on and not s.right_lamp_on
+
+
+def test_signals_do_not_affect_motion(sim):
+    def drive(with_signals):
+        sim.reset(scene(), actuator(), HZ, 0)
+        out = []
+        for k in range(300):
+            sig = _sig(TurnIndicator.LEFT if k < 150 else TurnIndicator.RIGHT, hazard=k >= 200) \
+                if with_signals and k % 25 == 0 else None
+            out.append(pose(sim.step(2, 1.0 if k < 150 else -1.0, 0.3, int(Gear.DRIVE), False, sig)))
+        return out
+    assert drive(False) == drive(True)
 
 
 def test_determinism_same_process_and_new_process(sim):

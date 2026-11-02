@@ -46,6 +46,7 @@ actuator:                      # simulated actuator dynamics (Godot side)
   jerk_limit: 10.0
   gear_shift_time: 0.3         # [s] standstill time needed to engage a gear
   gear_shift_max_speed: 0.05   # [m/s] gear requests above this speed are refused
+  flasher_frequency: 1.5       # [Hz] turn indicator / hazard flash rate (UN R48: 90 +/- 30 per minute)
   rolling_resistance: 0.0      # coefficient (force = c * m * g opposing motion)
   steering_noise_std: 0.0      # [rad]
   acceleration_noise_std: 0.0  # [m/s^2]
@@ -86,6 +87,15 @@ trajectory_generator:
     enabled: true
     max_shift: 0.15            # [m]
     margin: 0.1                # [m] exact clearance required for an extension (planner safety margin)
+
+vehicle_signals:              # turn indicator / hazard light decision (planning/signals/decider.py)
+  # maneuver_hazard: hazard lights during the whole manoeuvre, no turn indicator (parking);
+  # turn_indicators: indicate upcoming turns, hazard lights only when there is no plan to follow
+  policy: maneuver_hazard
+  lookahead_distance: 6.0      # [m] (turn_indicators) arc length of the upcoming motion that is considered
+  activation_offset: 0.5       # [m] lateral offset of its end point that switches an indicator on
+  deactivation_offset: 0.2     # [m] an active indicator switches off at or below this offset
+  min_hold_time: 1.0           # [s, sim] minimum time between changes of a signal (hazard on is immediate)
 
 controller:
   type: mpc

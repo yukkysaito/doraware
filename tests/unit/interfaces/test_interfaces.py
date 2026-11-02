@@ -7,7 +7,8 @@ import pytest
 from doraware.interfaces import codec
 from doraware.interfaces import (ControlCommand, Gear, Header, OccupancyGrid, PlanningRequest,
                                           PlanningResult, PlanningStatus, Pose, Quaternion, Trajectory,
-                                          VehicleState, to_ns, to_sec)
+                                          TurnIndicator, VehicleSignalCommand, VehicleSignalStatus, VehicleState,
+                                          to_ns, to_sec)
 from doraware.core.trajectory import sample
 
 
@@ -23,7 +24,9 @@ def test_roundtrip_all_types():
     msgs = [_traj(), VehicleState(pose=Pose.from_xyyaw(1, 2, 3.0), gear=Gear.REVERSE),
             ControlCommand(target_acceleration=-0.5, gear_request=Gear.DRIVE, valid_until=5),
             PlanningRequest(map=OccupancyGrid(width=3, height=2, data=np.arange(6, dtype=np.uint8) % 2)),
-            PlanningResult(status=PlanningStatus.NO_PATH, message="x")]
+            PlanningResult(status=PlanningStatus.NO_PATH, message="x"),
+            VehicleSignalCommand(turn_indicator=TurnIndicator.LEFT, hazard_lights=True),
+            VehicleSignalStatus(turn_indicator=TurnIndicator.RIGHT, hazard_lights=False, right_lamp_on=True)]
     for m in msgs:
         arr = codec.encode(m)
         assert isinstance(arr, pa.StructArray) and len(arr) == 1
@@ -61,3 +64,13 @@ def test_sampling_yaw_wrap():
     tr = _traj(n=2)
     tr.yaw = np.array([math.pi - 0.1, -math.pi + 0.1])
     assert abs(abs(sample(tr, 0.05).yaw) - math.pi) < 1e-9
+
+
+def test_signal_messages_are_registered_and_default_off():
+    from doraware.interfaces import MESSAGE_TYPES
+    assert MESSAGE_TYPES["VehicleSignalCommand"] is VehicleSignalCommand
+    assert MESSAGE_TYPES["VehicleSignalStatus"] is VehicleSignalStatus
+    c, s = VehicleSignalCommand(), VehicleSignalStatus()
+    assert c.turn_indicator == TurnIndicator.OFF and not c.hazard_lights
+    assert not (s.hazard_lights or s.left_lamp_on or s.right_lamp_on)
+    assert [t.name for t in TurnIndicator] == ["OFF", "LEFT", "RIGHT"]

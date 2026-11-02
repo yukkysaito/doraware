@@ -10,14 +10,16 @@ import time
 from typing import Optional
 
 from doraware.interfaces import (ControlCommand, ControlDebug, DiagnosticLevel, Gear, PlanningResult,
-                                   ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory)
+                                   ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory,
+                                   VehicleSignalCommand)
 from doraware.simulation.coordinator import StepCoordinator
-from doraware.simulation.godot.frame import state_to_vehicle_state
+from doraware.simulation.godot.frame import state_to_signal_status, state_to_vehicle_state
 from doraware.simulation.godot.client import GodotSimulator
 from doraware.core.node import NodeRuntime
 
 INPUTS = {"scene": SimulationScene, "control_command": ControlCommand, "scenario_done": ScenarioDone,
-          "trajectory": Trajectory, "control_debug": ControlDebug, "planning_result": PlanningResult}
+          "trajectory": Trajectory, "control_debug": ControlDebug, "planning_result": PlanningResult,
+          "vehicle_signal_command": VehicleSignalCommand}
 
 
 class Bridge:
@@ -48,6 +50,12 @@ class Bridge:
         self.last_state = None
         self.scene: Optional[SimulationScene] = None
         self.controller_silent = False
+        # vehicle signals: latched like on a real vehicle; in lockstep the command of every
+        # planner tick is awaited (only if a signal source is wired into this dataflow)
+        self.signals_wired = rt.input_connected("vehicle_signal_command")
+        self.signal_cmds = {}
+        self.signal: Optional[VehicleSignalCommand] = None
+        self.signals_silent = False
         self.shots = sorted(float(x) for x in (self.sim_cfg.get("screenshot_times") or []))
         self.shots_done = []
 
@@ -71,6 +79,8 @@ class Bridge:
             self.path = msg.path if msg.success else None
         elif iid == "scene":
             self.scene = msg
+        elif iid == "vehicle_signal_command":
+            self.signal_cmds[msg.header.stamp] = msg
 
     def pump(self, until, timeout: float) -> bool:
         """Process events until ``until()`` is true. False on wall timeout."""
@@ -100,6 +110,8 @@ class Bridge:
         t = self.coord.time_ns(self.step)
         vs = state_to_vehicle_state(self.last_state, self.rt.header(t, "vehicle_state"))
         self.rt.send("vehicle_state", vs)
+        self.rt.send("vehicle_signal_status", state_to_signal_status(
+            self.last_state, self.rt.header(t, "vehicle_signal_status", frame_id="base_link")))
         self.contacts = int(self.last_state.get("contacts", 0))
         self.rt.send("sim_status", SimulationStatus(
             header=self.rt.header(t, "sim_status"), state=SimulationState.RUNNING, step_count=self.step,
@@ -137,6 +149,28 @@ class Bridge:
                 self.last_state.get("steer", 0.0)), gear_request=Gear.NONE, emergency_stop=True)
         self._expired = False
         return self.cmd
+
+    def select_signals(self) -> Optional[VehicleSignalCommand]:
+        """Signal command to latch before stepping (None = keep). In lockstep, the
+        command of each planner tick is awaited like a control command."""
+        t = self.coord.time_ns(self.step)
+        if self.signals_wired and self.lockstep and self.coord.planner.is_tick(self.step):
+            limit = float(self.timing["planning_wall_timeout"]) if self.signal is None else self.wall_timeout
+            if self.signals_silent:
+                limit = 0.05   # already declared unresponsive: do not stall the simulation
+            ok = self.pump(lambda: t in self.signal_cmds, limit)
+            if not ok and not self.signals_silent:
+                self.rt.diagnose(t, DiagnosticLevel.ERROR, "vehicle signal command timeout (lockstep)", step=self.step)
+            self.signals_silent = not ok
+        due = [k for k in self.signal_cmds if k <= t or not self.lockstep]
+        if not due:
+            return None
+        cmd = self.signal_cmds[max(due)]
+        self.signal_cmds = {k: v for k, v in self.signal_cmds.items() if k not in due}
+        changed = self.signal is None or (cmd.turn_indicator, cmd.hazard_lights) != (
+            self.signal.turn_indicator, self.signal.hazard_lights)
+        self.signal = cmd
+        return cmd if changed else None
 
     def send_viz(self) -> None:
         if self.sim_cfg.get("headless", True):
@@ -178,11 +212,12 @@ class Bridge:
             wall0 = time.monotonic()
             while not self.done:
                 cmd = self.select_command()
+                signals = self.select_signals()
                 if self.done:
                     break
                 n = self.coord.chunk(self.step)
                 self.last_state = self.sim.step(n, cmd.target_acceleration, cmd.target_steering_angle,
-                                                int(cmd.gear_request), bool(cmd.emergency_stop))
+                                                int(cmd.gear_request), bool(cmd.emergency_stop), signals)
                 self.step += n
                 if self.coord.publishes_state(self.step):
                     self.publish()

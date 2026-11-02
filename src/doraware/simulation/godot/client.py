@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from doraware.core.config import REPO_ROOT
-from doraware.interfaces import SimulationScene
+from doraware.interfaces import SimulationScene, VehicleSignalCommand
 
 import doraware.simulation.godot.frame as gf
 
@@ -143,9 +143,11 @@ class GodotSimulator:
         self.physics_dt = 1.0 / float(physics_hz)
         return self.request(gf.reset_request(scene, actuator, physics_hz, seed, initial_gear))
 
-    def step(self, n: int, accel: float, steer: float, gear: int, emergency: bool = False) -> Dict:
-        """Apply the command for ``n`` physics steps; returns the raw ``state`` after them."""
-        return self.request(gf.step_request(n, accel, steer, gear, emergency))
+    def step(self, n: int, accel: float, steer: float, gear: int, emergency: bool = False,
+             signals: Optional[VehicleSignalCommand] = None) -> Dict:
+        """Apply the command for ``n`` physics steps; returns the raw ``state`` after them.
+        ``signals`` (turn indicator / hazard lights) is latched; None keeps the current one."""
+        return self.request(gf.step_request(n, accel, steer, gear, emergency, signals))
 
     def send_viz(self, planned=(), predicted=(), path=None, text: str = "") -> None:
         """Map-frame (x, y) polylines; no reply."""

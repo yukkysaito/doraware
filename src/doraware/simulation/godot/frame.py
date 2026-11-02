@@ -21,8 +21,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from doraware.core.geometry import wrap_angle
-from doraware.interfaces import (Gear, Header, Pose, SimulationScene, Twist, Vector3,
-                                 VehicleParameters, VehicleState, to_ns)
+from doraware.interfaces import (Gear, Header, Pose, SimulationScene, TurnIndicator, Twist, Vector3,
+                                 VehicleParameters, VehicleSignalCommand, VehicleSignalStatus, VehicleState,
+                                 to_ns)
 
 
 def _wrap(a: float) -> float:
@@ -169,12 +170,25 @@ def state_to_vehicle_state(state: Dict, header: Optional[Header] = None) -> Vehi
     )
 
 
-def step_request(n: int, accel: float, steer: float, gear: int, emergency: bool = False) -> Dict:
+def state_to_signal_status(state: Dict, header: Optional[Header] = None) -> VehicleSignalStatus:
+    """Godot ``state`` reply -> :class:`VehicleSignalStatus` (no frame conversion needed)."""
+    if header is None:
+        header = Header(stamp=to_ns(float(state["time"])), frame_id="base_link")
+    return VehicleSignalStatus(header=header, turn_indicator=TurnIndicator(int(state["turn_indicator"])),
+                               hazard_lights=bool(state["hazard_lights"]),
+                               left_lamp_on=bool(state["left_lamp_on"]), right_lamp_on=bool(state["right_lamp_on"]))
+
+
+def step_request(n: int, accel: float, steer: float, gear: int, emergency: bool = False,
+                 signals: Optional[VehicleSignalCommand] = None) -> Dict:
     """``step`` request. accel: signed along base_link x; steer: bicycle angle, +left
-    (same sign in Godot); gear: :class:`Gear` integer (0 = keep)."""
-    return {"type": "step", "n": int(n),
-            "command": {"accel": float(accel), "steer": float(steer), "gear": int(gear),
-                        "emergency": bool(emergency)}}
+    (same sign in Godot); gear: :class:`Gear` integer (0 = keep). ``signals``:
+    the signal command to latch before these steps (None = keep the latched one)."""
+    command = {"accel": float(accel), "steer": float(steer), "gear": int(gear), "emergency": bool(emergency)}
+    if signals is not None:
+        command["signals"] = {"turn_indicator": int(signals.turn_indicator),
+                              "hazard_lights": bool(signals.hazard_lights)}
+    return {"type": "step", "n": int(n), "command": command}
 
 
 def viz_request(planned=(), predicted=(), path=None, text: str = "") -> Dict:

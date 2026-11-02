@@ -15,6 +15,10 @@ var _predicted_mesh := ImmediateMesh.new()
 var _trail_mesh := ImmediateMesh.new()
 var _trail: PackedVector3Array = []
 var _front_wheels: Array[Node3D] = []
+var _lamps_left: Array[MeshInstance3D] = []    # front + rear turn signal lamps per side
+var _lamps_right: Array[MeshInstance3D] = []
+var _lamp_on_mat := _mat(Color(1.0, 0.62, 0.0), true)
+var _lamp_off_mat := _mat(Color(0.35, 0.22, 0.05))
 var _viz_text := ""
 var _path: Array = []
 var _planned: Array = []
@@ -126,6 +130,8 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D) -> void:
 
 func _build_vehicle_visual(vp: Dictionary, vehicle: Node3D) -> void:
 	_front_wheels.clear()
+	_lamps_left.clear()
+	_lamps_right.clear()
 	var L: float = vp.wheel_base
 	var T: float = vp.wheel_tread
 	var len_: float = vp.front_overhang + L + vp.rear_overhang
@@ -153,16 +159,39 @@ func _build_vehicle_visual(vp: Dictionary, vehicle: Node3D) -> void:
 		vehicle.add_child(pivot)
 		if i >= 2:
 			_front_wheels.append(pivot)
+	# turn signal lamps at the four corners (Godot local -Z = left)
+	var x_front: float = L + vp.front_overhang - 0.05
+	var x_rear: float = -vp.rear_overhang + 0.05
+	var z_left: float = -(T / 2.0 + vp.left_overhang) + 0.12
+	var z_right: float = T / 2.0 + vp.right_overhang - 0.12
+	for corner in [[x_front, z_left, true], [x_rear, z_left, true], [x_front, z_right, false], [x_rear, z_right, false]]:
+		var lamp := _box(Vector3(0.14, 0.12, 0.24), Color(0.35, 0.22, 0.05))
+		lamp.position = Vector3(corner[0], 0.35 + h * 0.45, corner[1])
+		lamp.material_override = _lamp_off_mat
+		vehicle.add_child(lamp)
+		if corner[2]:
+			_lamps_left.append(lamp)
+		else:
+			_lamps_right.append(lamp)
 
 
 func update_vehicle(vehicle: Node3D, s: Dictionary) -> void:
 	if _front_wheels.size() == 2:
 		_front_wheels[0].rotation.y = vehicle.wheel_angles[0]
 		_front_wheels[1].rotation.y = vehicle.wheel_angles[1]
+	for lamp in _lamps_left:
+		lamp.material_override = _lamp_on_mat if vehicle.left_lamp_on else _lamp_off_mat
+	for lamp in _lamps_right:
+		lamp.material_override = _lamp_on_mat if vehicle.right_lamp_on else _lamp_off_mat
 	var gear_names := {0: "NONE", 1: "P", 2: "R", 3: "N", 4: "D"}
-	hud.text = "t = %.2f s   v = %+.2f m/s   steer = %+.1f deg   accel = %+.2f m/s2   gear = %s%s\ncamera: [1] top  [2] chase  [3] free (WASD/QE + right mouse)\n%s" % [
+	var turn_names := {0: "-", 1: "LEFT", 2: "RIGHT"}
+	var signals: String = "HAZARD" if s.hazard_lights else ""
+	if int(s.turn_indicator) != 0:
+		signals += (" + " if signals != "" else "") + "turn " + str(turn_names.get(int(s.turn_indicator), "?"))
+	hud.text = "t = %.2f s   v = %+.2f m/s   steer = %+.1f deg   accel = %+.2f m/s2   gear = %s%s   signals = %s\ncamera: [1] top  [2] chase  [3] free (WASD/QE + right mouse)\n%s" % [
 		s.time, s.v_local[0], rad_to_deg(s.steer), s.accel_actual,
-		gear_names.get(s.gear, "?"), " (shifting)" if s.shifting else "", _viz_text]
+		gear_names.get(s.gear, "?"), " (shifting)" if s.shifting else "", signals if signals != "" else "off",
+		_viz_text]
 
 
 static func _strip(mesh: ImmediateMesh, pts: Array, color: Color, y: float) -> void:

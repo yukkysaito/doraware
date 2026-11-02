@@ -7,7 +7,8 @@ Two clearly separated operations:
   the online evaluator and plotted (planned path vs. recorded driven path).
 * ``commands`` — *re-simulation*: the recorded ControlCommands are re-injected
   into a fresh Godot physics simulation (same scene, actuator config and seed,
-  no planner/controller). The re-simulated states are compared with the
+  no planner/controller), together with the recorded VehicleSignalCommands.
+  The re-simulated vehicle states and signal states are compared with the
   recorded ones; with the deterministic simulator they must match exactly.
 
     doraware replay states   results/runs/x/B2
@@ -28,7 +29,7 @@ from mcap.reader import make_reader
 from doraware.core.clock import ns_to_step
 from doraware.interfaces import codec
 from doraware.interfaces import (ControlCommand, Gear, PlanningRequest, PlanningResult, SimulationScene,
-                                   Trajectory, VehicleState)
+                                   Trajectory, VehicleSignalCommand, VehicleSignalStatus, VehicleState)
 from doraware.evaluation.metrics import ClosedLoopMetrics
 
 
@@ -80,7 +81,7 @@ def replay_states(run_dir: Path, plot: bool = True) -> Dict:
 
 def replay_commands(run_dir: Path, gui: bool = False) -> Dict:
     """Re-simulation: recorded commands -> fresh Godot physics; compare with the recording."""
-    from doraware.simulation.godot.frame import state_to_vehicle_state
+    from doraware.simulation.godot.frame import state_to_signal_status, state_to_vehicle_state
     from doraware.simulation.godot.client import GodotSimulator
 
     run_dir = Path(run_dir)
@@ -88,39 +89,54 @@ def replay_commands(run_dir: Path, gui: bool = False) -> Dict:
     seed = int(json.loads((run_dir / "scenario.json").read_text()).get("seed", 42)) \
         if (run_dir / "scenario.json").exists() else 42
     d = read_topics(run_dir, {"vehicle_state": VehicleState, "scene": SimulationScene,
-                              "control_command": ControlCommand})
+                              "control_command": ControlCommand, "vehicle_signal_command": VehicleSignalCommand,
+                              "vehicle_signal_status": VehicleSignalStatus})
     scene, cmds, rec = d["scene"][0], d["control_command"], d["vehicle_state"]
+    sig_cmds = d["vehicle_signal_command"]
     hz = float(cfg["timing"]["physics_hz"])
     sim_cfg = dict(cfg["simulator"], headless=not gui)
     sim = GodotSimulator(sim_cfg, log_path=str(run_dir / "godot_replay.log"), physics_hz=hz)
     try:
         state = sim.reset(scene, dict(cfg["actuator"]), hz, seed)
         rec_by_step = {ns_to_step(s.header.stamp, hz): s for s in rec}
+        sig_by_step = {ns_to_step(s.header.stamp, hz): s for s in d["vehicle_signal_status"]}
         cmd_steps = [ns_to_step(c.header.stamp, hz) for c in cmds]
+        sig_steps = [ns_to_step(c.header.stamp, hz) for c in sig_cmds]
         last_rec_step = max(rec_by_step)
-        step, k, current = 0, 0, None
+        step, k, ks, current = 0, 0, 0, None
         worst = 0.0
         compared = 0
+        sig_compared = sig_mismatches = 0
         while step < last_rec_step:
             while k < len(cmds) and cmd_steps[k] <= step:
                 current, k = cmds[k], k + 1
-            nxt = min([s for s in cmd_steps[k:k + 1]] + [last_rec_step])
+            signal = None
+            while ks < len(sig_cmds) and sig_steps[ks] <= step:
+                signal, ks = sig_cmds[ks], ks + 1
+            nxt = min(cmd_steps[k:k + 1] + sig_steps[ks:ks + 1] + [last_rec_step])
             n = max(1, nxt - step)
             if current is None:
-                state = sim.step(n, 0.0, 0.0, int(Gear.NONE), True)
+                state = sim.step(n, 0.0, 0.0, int(Gear.NONE), True, signal)
             else:
                 expired = step * 1e9 / hz > current.valid_until
                 state = sim.step(n, current.target_acceleration, current.target_steering_angle,
-                                 int(current.gear_request), bool(current.emergency_stop) or expired)
+                                 int(current.gear_request), bool(current.emergency_stop) or expired, signal)
             step += n
             if step in rec_by_step:
                 a = state_to_vehicle_state(state).pose.xyyaw()
                 b = rec_by_step[step].pose.xyyaw()
                 worst = max(worst, float(np.hypot(a[0] - b[0], a[1] - b[1])))
                 compared += 1
+            if step in sig_by_step:
+                a, b = state_to_signal_status(state), sig_by_step[step]
+                sig_compared += 1
+                sig_mismatches += int((a.turn_indicator, a.hazard_lights, a.left_lamp_on, a.right_lamp_on) !=
+                                      (b.turn_indicator, b.hazard_lights, b.left_lamp_on, b.right_lamp_on))
     finally:
         sim.close()
-    return {"compared_states": compared, "max_position_deviation": worst, "identical": worst == 0.0}
+    return {"compared_states": compared, "max_position_deviation": worst,
+            "compared_signal_states": sig_compared, "signal_mismatches": sig_mismatches,
+            "identical": worst == 0.0 and sig_mismatches == 0}
 
 
 def main(argv=None) -> int:

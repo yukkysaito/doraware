@@ -19,5 +19,6 @@ from doraware.interfaces.codec import check_metadata, decode, encode, metadata  
 # Top-level messages that travel on Dora topics (name -> class), used e.g. by the recorder.
 MESSAGE_TYPES: Dict[str, type] = {cls.__name__: cls for cls in (  # noqa: F405
     VehicleState, Trajectory, ControlCommand, ControlDebug, VehicleParameters, OccupancyGrid,
+    VehicleSignalCommand, VehicleSignalStatus,
     PlanningRequest, PlanningResult, SimulationStatus, SimulationScene, Diagnostics, ScenarioDone, ScenarioInfo,
 )}

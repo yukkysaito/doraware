@@ -1,8 +1,9 @@
 ## Vehicle chassis: RigidBody3D (Jolt) with origin at the rear axle center.
 ## See docs/architecture.md §8. Planar: linear Y and angular X/Z locked, no
 ## gravity (static axle loads are computed analytically). Each physics step
-## `physics_step()` advances the actuators and gear logic and applies the net
-## tire force/torque at the center of gravity; Jolt integrates the motion.
+## `physics_step()` advances the actuators, gear logic and signal lamps and
+## applies the net tire force/torque at the center of gravity; Jolt integrates
+## the motion. Signal lamps (turn indicators, hazard lights) never affect motion.
 ## The pose/velocity are written only by `setup()` (reset).
 extends RigidBody3D
 
@@ -10,6 +11,7 @@ const Actuator = preload("res://scripts/actuator.gd")
 const Tire = preload("res://scripts/tire.gd")
 
 enum { GEAR_NONE = 0, GEAR_PARK = 1, GEAR_REVERSE = 2, GEAR_NEUTRAL = 3, GEAR_DRIVE = 4 }
+enum { TURN_OFF = 0, TURN_LEFT = 1, TURN_RIGHT = 2 }
 const G := 9.81
 
 var p: Dictionary = {}                 # VehicleParameters
@@ -21,12 +23,18 @@ var shift_timer := 0.0
 var gear_refusals := 0                 # cumulative refused gear requests
 var wheel_angles := [0.0, 0.0]         # actual left / right front wheel angles
 var wheel_forces := []                 # last [f_lon, f_lat] per wheel (rl, rr, fl, fr)
+var turn_indicator := TURN_OFF         # latched signal command (architecture §7)
+var hazard_lights := false
+var left_lamp_on := false              # lamp outputs during the last physics step
+var right_lamp_on := false
 
 var _shift_time := 0.3
 var _shift_max_speed := 0.05
 var _rolling := 0.0
 var _wheels := []                      # static wheel data (px, py rel. CoG, fz)
 var _v_before := [0.0, 0.0]            # rear-axle world velocity (Godot X, Z) before the last step
+var _flash_half_period := 1.0 / 3.0    # [s] flasher on (and off) time
+var _flash_steps := 0                  # physics steps since the active signal function changed
 
 
 func setup(params: Dictionary, actuator_cfg: Dictionary, step_dt: float, seed: int,
@@ -86,6 +94,13 @@ func setup(params: Dictionary, actuator_cfg: Dictionary, step_dt: float, seed: i
 	_shift_max_speed = float(actuator_cfg.get("gear_shift_max_speed", 0.05))
 	var rr = actuator_cfg.get("rolling_resistance", 0.0)
 	_rolling = 0.0 if rr == null else float(rr)
+	var ff = actuator_cfg.get("flasher_frequency", 1.5)
+	_flash_half_period = 0.5 / (1.5 if ff == null else float(ff))
+	turn_indicator = TURN_OFF
+	hazard_lights = false
+	left_lamp_on = false
+	right_lamp_on = false
+	_flash_steps = 0
 	gear = initial_gear
 	shift_target = -1
 	shift_timer = 0.0
@@ -129,6 +144,9 @@ func physics_step(cmd: Dictionary) -> void:
 	var speed := sqrt(k.ra_x * k.ra_x + k.ra_z * k.ra_z)
 	var emergency := bool(cmd.get("emergency", false))
 	_update_gear(int(cmd.get("gear", GEAR_NONE)), speed)
+	if cmd.has("signals"):
+		_latch_signals(cmd.signals)            # idempotent: repeating it for a chunk changes nothing
+	_update_lamps()
 	var shifting := shift_target >= 0
 	var d := 0 if shifting else gear_direction(gear)
 	var v_lon: float = k.ra_x * k.c - k.ra_z * k.s
@@ -196,6 +214,31 @@ func _update_gear(req: int, speed: float) -> void:
 		gear_refusals += 1                       # refused while moving; request again later
 
 
+## Latch a signal command. Invalid turn indicator values are treated as OFF
+## (reported in the log). A change restarts the flasher with the lamps on.
+func _latch_signals(sig: Dictionary) -> void:
+	var t := int(sig.get("turn_indicator", TURN_OFF))
+	if t != TURN_OFF and t != TURN_LEFT and t != TURN_RIGHT:
+		push_warning("vehicle: invalid turn_indicator %d treated as OFF" % t)
+		t = TURN_OFF
+	var h := bool(sig.get("hazard_lights", false))
+	if t != turn_indicator or h != hazard_lights:
+		turn_indicator = t
+		hazard_lights = h
+		_flash_steps = 0
+
+
+## Flasher: on for half a period, off for half a period, starting on. Hazard
+## lights take priority over the turn indicator and flash both sides.
+func _update_lamps() -> void:
+	var left := hazard_lights or turn_indicator == TURN_LEFT
+	var right := hazard_lights or turn_indicator == TURN_RIGHT
+	var phase_on := int(floor(_flash_steps * dt / _flash_half_period + 1e-9)) % 2 == 0
+	left_lamp_on = left and phase_on
+	right_lamp_on = right and phase_on
+	_flash_steps += 1
+
+
 ## State reply fields (architecture §7), rear-axle point, vehicle local axes.
 func state_fields() -> Dictionary:
 	var k := kinematics()
@@ -213,4 +256,6 @@ func state_fields() -> Dictionary:
 		"accel_local": [ax * c - az * s, 0.0, ax * s + az * c],
 		"steer": act.steer, "accel_actual": act.accel,
 		"gear": gear, "shifting": shift_target >= 0, "gear_refusals": gear_refusals,
+		"turn_indicator": turn_indicator, "hazard_lights": hazard_lights,
+		"left_lamp_on": left_lamp_on, "right_lamp_on": right_lamp_on,
 	}

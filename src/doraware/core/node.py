@@ -27,8 +27,9 @@ def setup_logging(name: str) -> logging.Logger:
 
 
 class NodeRuntime:
-    """Wraps :class:`dora.Node`. ``inputs`` maps a Dora input id to the message
-    class it carries; decoding errors are reported, not hidden."""
+    """Wraps :class:`dora.Node`. ``name`` is the node id in the dataflow.
+    ``inputs`` maps a Dora input id to the message class it carries; decoding
+    errors are reported, not hidden."""
 
     def __init__(self, name: str, inputs: Dict[str, Type]):
         self.name = name
@@ -63,6 +64,15 @@ class NodeRuntime:
             self.log.error("cannot send diagnostics: %s", exc)
 
     # -------------------------------------------------------------- input
+    def input_connected(self, input_id: str) -> bool:
+        """True if this node's ``input_id`` is wired in the running dataflow.
+        Raises if the dataflow descriptor cannot be read (never guesses)."""
+        nodes = self.node.dataflow_descriptor().get("nodes") or []
+        mine = [n for n in nodes if n.get("id") == self.name]
+        if len(mine) != 1:
+            raise RuntimeError(f"node {self.name!r} not found in the dataflow descriptor")
+        return input_id in (mine[0].get("inputs") or {})
+
     def decode(self, event: Event):
         cls = self.inputs[event["id"]]
         codec.check_metadata(event.get("metadata") or {}, cls)
