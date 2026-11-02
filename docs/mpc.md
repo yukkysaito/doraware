@@ -1,17 +1,20 @@
 # MPC trajectory follower
 
-Implementation: `src/doraware/control/` (MPC core in `control/mpc/`; no middleware imports).
+Implementation: the `mpc` controller plugin, `src/doraware/control/plugins/mpc/`
+(selected by `control.controller.type: mpc`; no middleware imports), plus two
+controller-independent helpers in `src/doraware/control/`.
 
 | Module | Content |
 |---|---|
-| `params.py` | `ControllerParams.from_config(cfg, vehicle)`: all tunables |
-| `mpc/model.py` | kinematic bicycle, RK4, Jacobians, exact ZOH discretisation |
-| `mpc/reference.py` | horizon reference from the time-based `Trajectory` |
-| `mpc/qp.py` | sparse QP (fixed sparsity), OSQP wrapper, warm start |
-| `mpc/controller.py` | `LtvMpc`: nominal trajectory, linearisation, cost, bounds |
+| `plugins/mpc/params.py` | `ControllerParams.from_config(cfg, vehicle)`: all tunables |
+| `plugins/mpc/model.py` | kinematic bicycle, RK4, Jacobians, exact ZOH discretisation |
+| `plugins/mpc/reference.py` | horizon reference from the time-based `Trajectory` |
+| `plugins/mpc/qp.py` | sparse QP (fixed sparsity), OSQP wrapper, warm start |
+| `plugins/mpc/controller.py` | `LtvMpc`: nominal trajectory, linearisation, cost, bounds |
+| `plugins/mpc/follower.py` | `TrajectoryFollower`: modes, failure handling, output stage |
 | `prediction.py` | command history, delay compensation |
 | `gear.py` | `GearManager` |
-| `follower.py` | `TrajectoryFollower`: modes, failure handling, output stage |
+| `registry.py` | controller plugins (`Controller` protocol) |
 | `node.py` | Dora node (`controller` in the dataflow) |
 
 Node API:
@@ -23,9 +26,10 @@ cmd, dbg = follower.step(state: VehicleState, t_now_ns: int)  # -> (ControlComma
 ```
 
 `config` is the full system configuration (`configs/default.yaml` layout);
-the controller reads `controller`, `timing` (`controller_hz`,
-`command_validity`), `actuator` (dead times / time constants for the
-prediction) and `fault_injection.solver_failure_after`. Vehicle limits come
+the controller reads `control.controller.mpc`, `timing` (`controller_hz`,
+`command_validity`), `vehicle.actuator` (dead times / time constants for the
+prediction) and `fault_injection.solver_failure_after`. The controller node
+creates it through `control/registry.py`. Vehicle limits come
 from `VehicleParameters` (`wheel_base`, `max_steer_angle`, `max_steer_rate`,
 `max_acceleration`, `max_deceleration`, `max_jerk`).
 
@@ -57,7 +61,7 @@ MPC; they are handled by delay compensation (§7).
 
 ## 2. Linearisation (LTV)
 
-Prediction step $\Delta t$ (`controller.mpc.dt`, default 0.1 s), horizon
+Prediction step $\Delta t$ (`control.controller.mpc.dt`, default 0.1 s), horizon
 $N$ (`horizon_steps`, default 30). Both are independent of the controller
 period $T = 1/f_{ctrl}$.
 
@@ -141,7 +145,7 @@ $$
 * QP form: $J = \tfrac12 X^\top P X + q^\top X + \text{const}$, $P = 2Q$,
   $q = -2Qr$ (upper triangle stored).
 
-Weights (`controller.mpc.weights`): `longitudinal`, `lateral`, `yaw`,
+Weights (`control.controller.mpc.weights`): `longitudinal`, `lateral`, `yaw`,
 `velocity`, `steering`, `acceleration`, `steering_rate`, `jerk`,
 `terminal_scale`, `velocity_slack`.
 
@@ -208,7 +212,7 @@ $$ z_0 = [x(t_0), y(t_0), \psi(t_0), v(t_0), \delta^{cmd}_{prev}, a^{cmd}_{prev}
 
 with $\delta, a$ clipped into their bounds, and $a_0 := 0$ if the car is at
 standstill while braking (a brake at rest produces no motion). Delay
-parameters come from the `actuator` section; `delay_compensation: false`
+parameters come from the `vehicle.actuator` section; `delay_compensation: false`
 sets $D=0$.
 
 *Command*: $u_0$ is constant on $[t_0, t_0+\Delta t)$, so the command for the
@@ -274,18 +278,18 @@ $a^{cmd}\in[a_{lo}(g), a_{hi}(g)]$; `valid_until = stamp + command_validity`.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `controller.mpc.horizon_steps`, `dt` | 30, 0.1 s | prediction horizon (3 s) |
-| `controller.mpc.weights.*` | see §4 | cost weights |
-| `controller.mpc.max_iterations`, `eps_abs`, `eps_rel`, `time_limit` | 4000, 1e-4, 1e-4, 0.02 s | OSQP |
-| `controller.mpc.max_speed` | 3.0 m/s | soft speed magnitude bound |
-| `controller.gear_change_speed` | 0.03 m/s | gear request threshold |
-| `controller.stop_hold_acceleration` | 0.8 m/s² | brake at standstill / shifting |
-| `controller.fallback_deceleration` | 2.0 m/s² | safe stop |
-| `controller.max_consecutive_failures` | 3 | solution reuse budget |
-| `controller.delay_compensation`, `lag_compensation` | true, true | §7 |
-| `controller.stop_position_tolerance` | 0.03 m | hold entry (exit at 2×) |
-| `controller.stop_speed` | 0.05 m/s | hold entry speed |
-| `controller.hold_release_lookahead` | 0.3 s | brake release before departure |
+| `control.controller.mpc.horizon_steps`, `dt` | 30, 0.1 s | prediction horizon (3 s) |
+| `control.controller.mpc.weights.*` | see §4 | cost weights |
+| `control.controller.mpc.max_iterations`, `eps_abs`, `eps_rel`, `time_limit` | 4000, 1e-4, 1e-4, 0.02 s | OSQP |
+| `control.controller.mpc.max_speed` | 3.0 m/s | soft speed magnitude bound |
+| `control.controller.mpc.gear_change_speed` | 0.03 m/s | gear request threshold |
+| `control.controller.mpc.stop_hold_acceleration` | 0.8 m/s² | brake at standstill / shifting |
+| `control.controller.mpc.fallback_deceleration` | 2.0 m/s² | safe stop |
+| `control.controller.mpc.max_consecutive_failures` | 3 | solution reuse budget |
+| `control.controller.mpc.delay_compensation`, `lag_compensation` | true, true | §7 |
+| `control.controller.mpc.stop_position_tolerance` | 0.03 m | hold entry (exit at 2×) |
+| `control.controller.mpc.stop_speed` | 0.05 m/s | hold entry speed |
+| `control.controller.mpc.hold_release_lookahead` | 0.3 s | brake release before departure |
 
 ## 12. Validation (unit tests, Python plant)
 
@@ -310,5 +314,5 @@ trajectory, republish without jumps, late windows, stale messages).
   the shift is requested immediately; the remaining distance is not driven
   in the old gear (the next leg starts with that longitudinal offset).
 * The command-level constraints are guaranteed by the output stage; the
-  plant's own actuator limits (e.g. `actuator.jerk_limit`) are not modelled
+  plant's own actuator limits (e.g. `vehicle.actuator.jerk_limit`) are not modelled
   in the MPC beyond the vehicle limits.

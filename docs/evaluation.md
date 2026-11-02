@@ -62,7 +62,8 @@ By class (fixed scenarios + seed 42):
   contact). A tracking-aware margin would be required to guarantee the planner's margin.
 * **Goal tolerance allocation.** The planner is asked for 0.05 m / 1°; if that exhausts its
   budget it re-plans with its defaults (0.10 m / 2°), leaving little room for tracking error.
-* **Determinism scope.** Physics, control and vehicle signals are bit-identical across runs and GUI/headless;
+* **Determinism scope.** Physics, control and vehicle signals are bit-identical across runs, GUI/headless
+  and simulator start-up timing;
   a recording may contain a few ticks after the verdict (asynchronous shutdown).
 * **Dora 1.1 quirks** worked around in the nodes and the runner: SHM payload lifetime, ~120 s idle
   stop (heartbeat timer), occasional startup hang with many concurrent dataflows (watchdog

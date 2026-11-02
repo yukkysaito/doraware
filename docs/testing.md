@@ -4,9 +4,9 @@
 
 | Level | Location | What | Runs |
 |---|---|---|---|
-| Unit | `tests/unit/<package>/` (mirrors `src/doraware/`; shared fixtures in `tests/helpers/`) | interfaces/codec, clock & coordinator, scenario conversion (grid ⇄ boxes exact), frame transforms, planner adapter, trajectory generator limits, signal decision (both policies), MPC/controller on a Python plant, judge/metrics | `pytest tests/unit` |
-| Integration | `tests/integration` (`-m godot`) | Godot vehicle through `GodotSimulator` (no Dora): directions/signs, rear-axle radius, actuator responses, gear logic, signal latching / flasher / hazard priority / no effect on motion, collisions, determinism, GUI = headless | `pytest tests/integration` |
-| End-to-end closed loop | `tests/e2e` (`-m e2e`) + runner | full Dora dataflow + Godot: B2, timing variants, fault injection, determinism | `pytest tests/e2e -m e2e`, `doraware run` |
+| Unit | `tests/unit/<package>/` (mirrors `src/doraware/`; shared fixtures in `tests/helpers/`) | interfaces/codec, clock & coordinator, plugin registries (built-in and entry points), scenario conversion (grid ⇄ boxes exact), frame transforms, planner adapter, trajectory generator limits, signal decision (both policies), MPC/controller on a Python plant, judge/metrics | `pytest tests/unit` |
+| Integration | `tests/integration` (`-m godot`) | Godot vehicle through `GodotSimulator` (no Dora): directions/signs, rear-axle radius, actuator responses, gear logic, signal latching / flasher / hazard priority / no effect on motion, collisions, determinism, GUI = headless (all cameras rendered), no Godot script errors | `pytest tests/integration` |
+| End-to-end closed loop | `tests/e2e` (`-m e2e`) + runner | full Dora dataflow + Godot: B2, timing variants, fault injection, determinism (also with a late simulator start), vehicle signals, replay | `pytest tests/e2e -m e2e`, `doraware run` |
 | Scenario suites | runner | all 107 fixed scenarios + 100 seeded random scenarios | `scripts/test_all.sh` |
 | Regression | runner + baseline | regression set vs. `tests/regression/baseline.json` | `scripts/test_regression.sh` |
 | Planner (upstream) | submodule | `pytest tests`, `run_tests.py --regression`, `--all --random 100` | as documented upstream |
@@ -50,7 +50,8 @@ simulated vehicle are reported separately (`min_clearance_planned`, `min_clearan
 6. stop at gear change — e2e check `gear_changes_while_moving == 0`, unit tests.
 7. solver failure → safe stop — `fault_injection.solver_failure_after`.
 8. planner timeout (silent trajectory generator) → safe stop — `fault_injection.planner_silence_after`.
-9. reproducibility — two identical runs give identical state logs.
+9. reproducibility — two identical runs give identical state logs, also when the simulator starts 5 s
+   late (`fault_injection.simulator_start_delay`, the plan is then ready before the first state).
 10. GUI vs headless — identical physics results (integration test with display; e2e when available).
 11. vehicle signals — default policy: hazard lights for the whole parking manoeuvre and off once parked;
     `turn_indicators` policy: both turns of B2 indicated, no hazard; rejection (G1) and silent planning →

@@ -204,7 +204,15 @@ a silent controller → expired command → simulator emergency braking).
 Execution order inside one controller period: command(t) applied → physics
 steps t → t + Δ (n = physics_hz / controller_hz steps) → state(t + Δ).
 
-## 7. Simulator protocol (sim_bridge ⇄ Godot)
+## 7. Simulator backend and the Godot protocol
+
+The sim bridge drives the simulator through the `SimulatorBackend` contract
+(`simulation/backend.py`): `reset(scene, seed)`, `step(n, command, signals)`
+and the GUI-only `send_viz` / `screenshot`, all in interface types and the
+map frame. A step returns a `SimFrame` (`VehicleState`, `VehicleSignalStatus`,
+contacts). The Godot backend (`simulation/plugins/godot/`) implements it with
+the protocol below; `frame.py` is the only place where the map and Godot
+frames meet.
 
 TCP, the bridge listens, Godot connects (`--port` user argument).
 Newline-delimited JSON, one request → at most one reply. All coordinates are
@@ -214,7 +222,8 @@ in the **Godot frame** (see §5), rear-axle reference.
 |---|---|
 | `{"type":"reset","physics_hz":100,"seed":0,"vehicle":{…VehicleParameters…},"actuator":{…},"scene":{"bounds":[xmin,xmax,zmin,zmax],"obstacles":[{"x","z","rot_y","length","width","height"}],"goal":{"x","z","rot_y"}},"initial":{"x","z","rot_y"}}` | `state` |
 | `{"type":"step","n":2,"command":{"accel","steer","gear","emergency","signals":{"turn_indicator","hazard_lights"}}}` | `state` after n physics steps |
-| `{"type":"viz","planned":[[x,z],…],"predicted":[[x,z],…],"text":"…"}` | none |
+| `{"type":"viz","planned":[[x,z],…],"predicted":[[x,z],…],"path":[[x,z],…],"path_gear":[…],"info":{…}}` | none |
+| `{"type":"screenshot","path":"…","camera":0}` | none |
 | `{"type":"quit"}` | none (Godot exits) |
 
 `state`: `{"type":"state","step","time","x","z","rot_y","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
@@ -234,9 +243,18 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   index in the `obstacles` list) in order of first contact.
 * `state` additionally carries `shifting` (gear engagement in progress) and
   `gear_refusals` (cumulative gear requests refused because the car was moving).
-* `viz` may carry `"path":[[x,z],…]` (the full planned geometric path); a debug
-  request `{"type":"screenshot","path":…,"camera":0|1|2}` (GUI only, no reply)
-  saves a rendered frame.
+* `viz` (GUI only) updates the overlays: `planned` (trajectory window),
+  `predicted` (controller prediction), and, only when it changed, `path` (the
+  planned geometric path) with `path_gear` (Gear per point). `info` holds HUD
+  values (scenario, planning status, controller mode and solver, tracking
+  errors, command, emergency).
+* `screenshot` (GUI only) queues a PNG of a rendered frame from camera 0 top,
+  1 chase, 2 free or 3 overview (`simulation.screenshot_times` /
+  `screenshot_cameras`).
+* The Godot scripts are split into `scripts/sim/` (vehicle, actuators, tires:
+  deterministic physics) and `scripts/gui/` (world, car model, overlays, HUD,
+  cameras). The GUI only reads the simulation, so GUI and headless runs are
+  bit-identical (integration and e2e tests).
 * Godot runs with `--fixed-fps <physics_hz>` (no real-time sync). Headless, the
   physics tick blocks until the next request; in GUI mode a tick without a
   pending step deactivates the physics server so the window keeps rendering.
@@ -261,7 +279,7 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   Gear changes are executed only below `gear_shift_max_speed` and take
   `gear_shift_time`.
 * Signal lamps: a latched turn indicator / hazard light state and a flasher at
-  `actuator.flasher_frequency` (50 % duty, counted in physics steps). A change
+  `vehicle.actuator.flasher_frequency` (50 % duty, counted in physics steps). A change
   of the active function restarts the flasher with the lamps on. Hazard lights
   flash both sides; otherwise only the indicated side flashes.
 * Actuators: dead time (FIFO), first-order lag, rate/jerk limits, angle and
@@ -273,20 +291,32 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
 
 ## 9. Configuration
 
-`configs/default.yaml` holds all tunables (timing, vehicle dynamics,
-actuator model, trajectory generation, MPC, simulator, evaluation,
-recording, fault injection). Nodes read the file named by
-`$DORAWARE_CONFIG`; runs overlay dotted overrides
-(`--set timing.controller_hz=20`). Scenario-specific data (vehicle geometry,
-map, start, goal, planner overrides) comes from the scenario, not the config.
+`configs/default.yaml` holds all tunables, in one section per package:
+
+| Section | Content |
+|---|---|
+| `timing` | rates on the sim clock, trajectory/command validity, lockstep timeouts, real-time pacing |
+| `vehicle` | dynamics and limits; `vehicle.actuator`: actuator behaviour (emulated by the simulator, compensated by the controller), flasher |
+| `planning` | `planner` (`type` + per-plugin sections), `trajectory_generation`, `signals` |
+| `control` | `controller` (`type` + per-plugin sections) |
+| `simulation` | `backend` + per-backend sections, GUI screenshots |
+| `evaluation` | acceptance criteria, terminal conditions, `scenario_source` |
+| `recording`, `fault_injection` | MCAP on/off; failures injected by tests |
+
+Nodes read the file named by `$DORAWARE_CONFIG`; runs overlay dotted overrides
+(`--set timing.controller_hz=20`), and unknown keys are an error. Scenario-specific
+data (vehicle geometry, map, start, goal, planner overrides) comes from the
+scenario, not the config.
 
 ## 10. Recording and replay
 
-The recorder node writes every dataflow edge to MCAP: topic = Dora input id, schema name = message class,
+The runner appends the recorder node to the dataflow and subscribes it to every output of every node, so new
+components are recorded without configuration. It writes MCAP: topic = output name (`<node>_<output>` when
+several nodes share the name, e.g. `controller_diagnostics`), schema name = message class,
 encoding JSON with a JSON-Schema derived from the same dataclass as the Arrow schema, log time = header stamp
 (sim clock). Replay (`doraware.recording.replay`) distinguishes **state playback** (recorded VehicleState →
-offline metrics/plots, no physics) from **command re-simulation** (recorded ControlCommand → fresh Godot
-physics with the recorded scene, actuator config and seed, together with the recorded VehicleSignalCommand;
+offline metrics/plots, no physics) from **command re-simulation** (recorded ControlCommand → a fresh
+simulator backend with the recorded scene, actuator config and seed, together with the recorded VehicleSignalCommand;
 vehicle states and signal states are verified bit-identical to the recording).
 
 ## 11. Lifecycle, shutdown, restart and reset
@@ -316,7 +346,7 @@ vehicle states and signal states are verified bit-identical to the recording).
   vehicle.steering_control_margin` (0.05 rad). Result on B1: lateral error 12.3 cm → 1.4 cm.
 * **Planner wall-clock limit.** The planner's deterministic budget is its node-expansion limit (product
   spec). Its wall-clock limit (default 20 s) made results depend on host load when many closed loops ran in
-  parallel; `planner.base_config.max_planning_time` raises it to 120 s (the same knob as the upstream
+  parallel; `planning.planner.state_lattice.base_config.max_planning_time` raises it to 120 s (the same knob as the upstream
   `run_tests.py --time-limit`). Scenario overrides still take precedence; the original `max_time`
   expectations are still checked.
 * **Dora idle stop.** Dora 1.1 stops a dataflow after ~120 s without traffic; the scenario manager has a 5 s
@@ -327,7 +357,7 @@ vehicle states and signal states are verified bit-identical to the recording).
   car) cannot be met if the planner may itself end 0.10 m / 2.0° from the goal — in the first full random run
   six scenes failed exactly that way (plan end error = tolerance, controller error vs. the plan end
   0.5–2.8 cm / 0.2–1.9°). The planner's terminal tolerance is therefore configured to 0.05 m / 1.0°
-  (`planner.base_config`), leaving 0.05 m / 1.0° for tracking. Acceptance thresholds are unchanged;
+  (`planning.planner.state_lattice.base_config`), leaving 0.05 m / 1.0° for tracking. Acceptance thresholds are unchanged;
   scenarios with their own tolerance settings (L-*) keep them and are judged with the documented rule in
   testing.md. The upstream planner test-suite is still run with upstream defaults.
   **Accuracy fallback:** a tighter tolerance can make a scene unsolvable within the planner's budget (N-030:
@@ -338,7 +368,7 @@ vehicle states and signal states are verified bit-identical to the recording).
   `tolerance_fallback` and the summed planning time.
 * **Signal policy.** The signal decision uses only the executable `Trajectory`, so it works for any planner,
   including future planners that output trajectories directly. Two policies exist
-  (`vehicle_signals.policy`). `maneuver_hazard` is the default for the current low-speed parking use: hazard
+  (`planning.signals.policy`). `maneuver_hazard` is the default for the current low-speed parking use: hazard
   lights for the whole manoeuvre (also while standing at a cusp or before departure), off once nothing moves
   any more, and no turn indicator. `turn_indicators` is for driving among traffic: it indicates the side the
   vehicle is about to move to (end of the upcoming motion within `lookahead_distance`, with hysteresis), and

@@ -6,7 +6,7 @@ adapters and controller improvements are welcome.
 ## Development setup
 
 ```bash
-git clone --recursive <repository> && cd doraware
+git clone --recursive https://github.com/yukkysaito/doraware.git && cd doraware
 GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 ./scripts/setup.sh
 source .venv/bin/activate
 ```
@@ -48,7 +48,8 @@ CI runs lint and unit tests only. Godot and closed-loop tests must be run locall
 
 ## Code layout and conventions
 
-The layout and extension points are described in [docs/architecture.md §3](docs/architecture.md).
+The layout is described in [docs/architecture.md §3](docs/architecture.md), and how to add planners,
+components, controllers, simulator backends and scenario sources in [docs/extending.md](docs/extending.md).
 In short:
 
 * One package per component under `src/doraware/<component>/`. Its Dora entry point is `node.py`. All
@@ -58,9 +59,11 @@ In short:
   `doraware.interfaces`. The Arrow codec is derived from the type annotations, so add fields there
   instead of hand-writing serialization. Changing a message is an interface change: say so in the
   pull request description.
-* Algorithms that a component can host in several variants are plugins (for example
-  `planning/plugins/<name>/` plus `planning/registry.py`). Heavy dependencies go in an optional extra and
-  are imported lazily.
+* Algorithms that a component can host in several variants are plugins: `<component>/plugins/<name>/`
+  registered in `<component>/registry.py`, with their parameters under their name in the component's
+  config section. Heavy dependencies go in an optional extra and are imported lazily, or live in a
+  separate package that registers through an entry point.
+* The Godot GUI (`simulator/godot/scripts/gui/`) only displays; physics lives in `scripts/sim/`.
 * Tests mirror the package: `tests/unit/<component>/`. Shared fixtures are in `tests/helpers/`.
 * Use absolute imports (`from doraware.core.geometry import ...`).
 * Units are SI, angles are radians, timestamps are integer nanoseconds of simulation time, and

@@ -23,14 +23,24 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
 
 ## Where things live
 
-* The layout and extension points are in `docs/architecture.md` §3. Keep that section, the README layout
-  block and the code in sync.
-* Algorithms: `src/doraware/<component>/*.py`. They have no Dora imports and are unit-tested in
-  `tests/unit/<component>/`.
-* Dora entry points: `src/doraware/<component>/node.py` and the shared runtime in `core/node.py`.
-  The dataflow template is `dataflows/closed_loop.yml`; `evaluation/suite/runner.py` renders it per run.
-* Messages: `src/doraware/interfaces/<domain>.py`.
-* Configuration: `configs/default.yaml` is the only source of parameters.
+* The layout and extension points are in `docs/architecture.md` §3 and `docs/extending.md`. Keep them,
+  the README layout and "Extending" blocks, and the code in sync.
+* Components: `src/doraware/<component>/`. Algorithms are plain Python (no Dora imports), unit-tested in
+  `tests/unit/<component>/`. The Dora entry point is `<component>/node.py`; shared node helpers are
+  `core/node.py` (runtime), `core/clock.py` (`RateClock`) and `core/lockstep.py` (`InputBarrier`).
+* Plugins: `<component>/plugins/<name>/`, registered in `<component>/registry.py` (built on
+  `core/registry.py`, which also loads entry points). Today: planning (state_lattice), control (mpc),
+  simulation (godot), evaluation/scenarios (parking).
+* Dataflows: `dataflows/closed_loop.yml`; `evaluation/suite/runner.py` renders it per run and appends the
+  recorder (subscribed to every output). Node ids must equal the `NodeRuntime` names.
+* Messages: `src/doraware/interfaces/<domain>.py`. Every dataclass with a `header` is a topic message.
+  Interfaces matter most: design them as documented contracts (complete-state commands, request vs.
+  reported state, frames/units/stamps) and update architecture.md §4.
+* Configuration: `configs/default.yaml` is the only source of parameters, one section per package;
+  plugin parameters live under the plugin name.
+* Simulator: `simulator/godot/scripts/sim/` is deterministic physics; `scripts/gui/` is display only and
+  must never write simulation state. Integration tests fail on any Godot `SCRIPT ERROR`. Check GUI changes
+  with screenshots (`--gui --set "simulation.screenshot_times=[…]" "simulation.screenshot_cameras=[…]"`).
 * Regression baseline: `tests/regression/baseline.json`. Update it only for an intentional,
   explained change.
 * Planner: git submodule `third_party/state_lattice_based_valet_parking`. Do not patch it in place;
@@ -38,6 +48,7 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
 * Platform direction: a modular AD platform (Diffusion Planner, localization and perception are planned).
   Do not add parking-specific logic outside `planning/plugins/state_lattice/` and
   `evaluation/scenarios/parking.py`.
+* No CHANGELOG (maintainer decision). Behaviour changes go into the docs and the commit messages.
 
 ## Known Dora 1.1 quirks (already handled; keep these workarounds)
 
