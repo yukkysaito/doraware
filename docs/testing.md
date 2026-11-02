@@ -4,8 +4,8 @@
 
 | Level | Location | What | Runs |
 |---|---|---|---|
-| Unit | `tests/unit/<package>/` (mirrors `src/doraware/`; shared fixtures in `tests/helpers/`) | interfaces/codec, clock & coordinator, scenario conversion (grid ⇄ boxes exact), frame transforms, planner adapter, trajectory generator limits, MPC/controller on a Python plant, judge/metrics | `pytest tests/unit` |
-| Integration | `tests/integration` (`-m godot`) | Godot vehicle through `GodotSimulator` (no Dora): directions/signs, rear-axle radius, actuator responses, gear logic, collisions, determinism, GUI = headless | `pytest tests/integration` |
+| Unit | `tests/unit/<package>/` (mirrors `src/doraware/`; shared fixtures in `tests/helpers/`) | interfaces/codec, clock & coordinator, scenario conversion (grid ⇄ boxes exact), frame transforms, planner adapter, trajectory generator limits, signal decision (both policies), MPC/controller on a Python plant, judge/metrics | `pytest tests/unit` |
+| Integration | `tests/integration` (`-m godot`) | Godot vehicle through `GodotSimulator` (no Dora): directions/signs, rear-axle radius, actuator responses, gear logic, signal latching / flasher / hazard priority / no effect on motion, collisions, determinism, GUI = headless | `pytest tests/integration` |
 | End-to-end closed loop | `tests/e2e` (`-m e2e`) + runner | full Dora dataflow + Godot: B2, timing variants, fault injection, determinism | `pytest tests/e2e`, `scripts/run_sim.sh` |
 | Scenario suites | runner | all 107 fixed scenarios + 100 seeded random scenarios | `scripts/test_all.sh` |
 | Regression | runner + baseline | regression set vs. `tests/regression/baseline.json` | `scripts/test_regression.sh` |
@@ -52,6 +52,9 @@ simulated vehicle are reported separately (`min_clearance_planned`, `min_clearan
 8. planner timeout (silent trajectory generator) → safe stop — `fault_injection.planner_silence_after`.
 9. reproducibility — two identical runs give identical state logs.
 10. GUI vs headless — identical physics results (integration test with display; e2e when available).
+11. vehicle signals — default policy: hazard lights for the whole parking manoeuvre and off once parked;
+    `turn_indicators` policy: both turns of B2 indicated, no hazard; rejection (G1) and silent planning →
+    hazard lights; signal states are deterministic and reproduced by command re-simulation.
 
 ## Updating the regression baseline
 

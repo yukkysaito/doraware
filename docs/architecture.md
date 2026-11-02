@@ -38,15 +38,18 @@ and the test strategy is in [`testing.md`](testing.md).
         └──scenario_info──► evaluator ◄──┴───────────────────────┘
                                │ scenario_done ──► sim_bridge (shutdown)
                   recorder (MCAP) ◄── all topics
+
+ trajectory + vehicle_state ──► signal_decider ──vehicle_signal_command──► sim_bridge ──vehicle_signal_status──► evaluator
 ```
 
 | Node (dataflow id) | Package | Responsibility |
 |---|---|---|
 | `planner` | `doraware.planning` | Runs the configured planner plugin on a `PlanningRequest` and returns a `PlanningResult` with a planner-agnostic `GeometricPath`. |
 | `trajectory_generator` | `doraware.planning.trajectory_generation` | Converts a `GeometricPath` into a time-parameterised profile (speed, jerk and steering-rate limits, stops at cusps), publishes fixed-step `Trajectory` windows at `planner_hz`, and revalidates collisions. |
+| `signal_decider` | `doraware.planning.signals` | Decides the turn indicator and hazard lights from the executable `Trajectory` (planner-agnostic) at `planner_hz` and publishes `VehicleSignalCommand`. |
 | `controller` | `doraware.control` | Tracks the `Trajectory` with the LTV-MPC at `controller_hz`, manages gears and falls back safely. Outputs `ControlCommand` (acceleration, front-wheel angle, gear). |
-| `sim_bridge` | `doraware.simulation` | Simulation coordinator: owns sim time, steps the simulator backend (Godot) in lockstep, converts frames, and publishes `VehicleState` / `SimulationStatus`. |
-| Godot | `simulator/godot` | Rigid-body vehicle physics (Jolt), tire forces, actuator dynamics, gear logic, collisions and visualization. |
+| `sim_bridge` | `doraware.simulation` | Simulation coordinator: owns sim time, steps the simulator backend (Godot) in lockstep, converts frames, and publishes `VehicleState` / `VehicleSignalStatus` / `SimulationStatus`. |
+| Godot | `simulator/godot` | Rigid-body vehicle physics (Jolt), tire forces, actuator dynamics, gear logic, signal lamps, collisions and visualization. |
 | `scenario_manager` | `doraware.evaluation.scenarios` | Turns a scenario from a scenario source (currently the parking planner's test patterns) into a `SimulationScene`, a `PlanningRequest` and the expected behaviour. |
 | `evaluator` | `doraware.evaluation` | Online metrics, terminal conditions, pass/fail and result JSON. It is never in the control path. |
 | `recorder` | `doraware.recording` | Writes every topic to MCAP (JSON encoding, JSON-Schema channels). It is off the control path. |
@@ -66,6 +69,7 @@ src/doraware/
   planning/              planner node, plugin registry, planning policy
     plugins/<name>/      planner plugins (state_lattice/)
     trajectory_generation/  path -> Trajectory node and algorithms
+    signals/             turn indicator / hazard light decision node
   control/               controller node, trajectory follower, gear manager
     mpc/                 LTV-MPC: model, reference, QP
   simulation/            sim bridge node, lockstep coordinator
@@ -121,6 +125,8 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `Trajectory` | `start_time` [ns], `time_step` [s], `valid_until` [ns], per point: x, y, yaw, signed `longitudinal_velocity`, `longitudinal_acceleration`, `curvature`, `front_wheel_angle`, `gear` |
 | `ControlCommand` | `target_acceleration` [m/s², signed along base_link x], `target_steering_angle` [rad, front wheel], `gear_request`, `valid_until`, `emergency_stop` |
 | `ControlDebug` | MPC mode, solver status/time/iterations/cost, tracking errors, predicted trajectory |
+| `VehicleSignalCommand` | `turn_indicator` (`TurnIndicator`: `OFF`/`LEFT`/`RIGHT`), `hazard_lights` |
+| `VehicleSignalStatus` | active `turn_indicator` / `hazard_lights`, instantaneous `left_lamp_on` / `right_lamp_on` |
 | `VehicleParameters` | Autoware VehicleInfo geometry + mass, CoG, yaw inertia, friction, actuator limits |
 | `OccupancyGrid` | row-major `data[iy*width+ix]`, resolution, origin |
 | `PlanningRequest` | start, goal (`Pose2D`), map, vehicle, opaque `planner_config` JSON |
@@ -141,6 +147,14 @@ Rules:
   query it by sim time (`doraware.core.trajectory.sample`), never by index.
 * After the last point a trajectory may only be held if that point is
   stationary.
+* Vehicle signals follow the same split as the gear: a request
+  (`VehicleSignalCommand`) and what the vehicle actually does
+  (`VehicleSignalStatus`). A command is the complete desired state (there is
+  no "keep" value), so it is idempotent. The vehicle latches it, so it is
+  published at a fixed rate. Turn indicator and hazard lights are independent
+  requests. Hazard lights take priority on the lamps, and the requested
+  indicator resumes after them. The vehicle does the flashing; publishers
+  never toggle lamps. Signals never affect motion.
 
 ## 5. Frames, units and time
 
@@ -178,9 +192,12 @@ is the only clock source.
    available at t = 0 deterministically).
 3. `controller`, on `VehicleState(t)` with `t` a controller tick, waits until
    it holds the trajectory of the latest planner tick `≤ t` (barrier), then
-   publishes `ControlCommand` stamped `t`.
+   publishes `ControlCommand` stamped `t`. `signal_decider` does the same on
+   planner ticks and publishes `VehicleSignalCommand` stamped `t`.
 4. `sim_bridge` steps Godot only after the command for the current controller
-   tick has arrived, applies it at `t` and advances physics to the next tick.
+   tick (and, on planner ticks, the signal command, if a signal source is wired
+   in the dataflow) has arrived, applies it at `t` and advances physics to the
+   next tick.
 
 Because each consumer waits for the producer's message of the same sim time,
 the result does not depend on host load or rendering frame rate. Every
@@ -201,17 +218,22 @@ in the **Godot frame** (see §5), rear-axle reference.
 | Request | Reply |
 |---|---|
 | `{"type":"reset","physics_hz":100,"seed":0,"vehicle":{…VehicleParameters…},"actuator":{…},"scene":{"bounds":[xmin,xmax,zmin,zmax],"obstacles":[{"x","z","rot_y","length","width","height"}],"goal":{"x","z","rot_y"}},"initial":{"x","z","rot_y"}}` | `state` |
-| `{"type":"step","n":2,"command":{"accel","steer","gear","emergency"}}` | `state` after n physics steps |
+| `{"type":"step","n":2,"command":{"accel","steer","gear","emergency","signals":{"turn_indicator","hazard_lights"}}}` | `state` after n physics steps |
 | `{"type":"viz","planned":[[x,z],…],"predicted":[[x,z],…],"text":"…"}` | none |
 | `{"type":"quit"}` | none (Godot exits) |
 
-`state`: `{"type":"state","step","time","x","z","rot_y","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","contacts","contact_names":[…],"step_wall_time"}`
+`state`: `{"type":"state","step","time","x","z","rot_y","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes).
 
 Details fixed by the implementation (`simulator/godot`, `doraware.simulation.godot.client`):
 
 * `gear` (command and state) is the integer `Gear` value (0 = keep current gear).
   `reset.initial` may carry an optional `gear` (default `PARK`).
+* `signals` is optional. When present it is latched before the steps; when
+  absent the latched signals are kept. A `reset` switches all signals off.
+  `turn_indicator` is the integer `TurnIndicator` value (an invalid value is
+  treated as `OFF`). The lamp fields report the lamp outputs during the last
+  physics step.
 * `contacts` is the cumulative number of new contacts (Jolt `body_entered`) with
   obstacle bodies; `contact_names` the unique obstacle names (`obstacle_<i>`,
   index in the `obstacles` list) in order of first contact.
@@ -243,6 +265,10 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.god
   the car at standstill (never pushes it the other way). `PARK` holds.
   Gear changes are executed only below `gear_shift_max_speed` and take
   `gear_shift_time`.
+* Signal lamps: a latched turn indicator / hazard light state and a flasher at
+  `actuator.flasher_frequency` (50 % duty, counted in physics steps). A change
+  of the active function restarts the flasher with the lamps on. Hazard lights
+  flash both sides; otherwise only the indicated side flashes.
 * Actuators: dead time (FIFO), first-order lag, rate/jerk limits, angle and
   acceleration limits, optional Gaussian noise (seeded).
 * Obstacles are static boxes built from the planner's occupancy grid (merged
@@ -265,7 +291,8 @@ The recorder node writes every dataflow edge to MCAP: topic = Dora input id, sch
 encoding JSON with a JSON-Schema derived from the same dataclass as the Arrow schema, log time = header stamp
 (sim clock). Replay (`doraware.recording.replay`) distinguishes **state playback** (recorded VehicleState →
 offline metrics/plots, no physics) from **command re-simulation** (recorded ControlCommand → fresh Godot
-physics with the recorded scene, actuator config and seed; verified bit-identical to the recording).
+physics with the recorded scene, actuator config and seed, together with the recorded VehicleSignalCommand;
+vehicle states and signal states are verified bit-identical to the recording).
 
 ## 11. Lifecycle, shutdown, restart and reset
 
@@ -314,6 +341,15 @@ physics with the recorded scene, actuator config and seed; verified bit-identica
   max_expansions) — never after a proof (unreachable, start/goal in collision, invalid input) or an
   exhausted search space. Planning capability is thus never below the upstream defaults; the result records
   `tolerance_fallback` and the summed planning time.
+* **Signal policy.** The signal decision uses only the executable `Trajectory`, so it works for any planner,
+  including future planners that output trajectories directly. Two policies exist
+  (`vehicle_signals.policy`). `maneuver_hazard` is the default for the current low-speed parking use: hazard
+  lights for the whole manoeuvre (also while standing at a cusp or before departure), off once nothing moves
+  any more, and no turn indicator. `turn_indicators` is for driving among traffic: it indicates the side the
+  vehicle is about to move to (end of the upcoming motion within `lookahead_distance`, with hysteresis), and
+  hazard lights are used only when there is no plan to follow. In both policies the hazard lights are on
+  while the newest trajectory is empty (planning failed) or has expired (pipeline silent). When a behaviour
+  or mission layer exists, the policy should come from the current manoeuvre instead of configuration.
 * **Random-scene rejections** are accepted only as upstream's spec accepts them (`no_path` /
   `max_expansions` within the budget, and only where the spec allows a rejection); a wall-clock timeout is
   a failure.

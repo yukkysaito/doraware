@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+* Turn indicators and hazard lights. New messages `VehicleSignalCommand` / `VehicleSignalStatus` and
+  `TurnIndicator` (`interfaces/vehicle.py`). The new `signal_decider` node (`planning/signals/`) decides
+  them from the trajectory, with the `vehicle_signals.policy` options `maneuver_hazard` (default: hazard
+  lights for the whole parking manoeuvre) and `turn_indicators`. Both policies switch the hazard lights on
+  when there is no plan to follow. The Godot vehicle latches the command, flashes the lamps
+  (`actuator.flasher_frequency`), reports the lamp state and shows the lamps in the GUI. The signals are
+  part of the lockstep, the recording, command re-simulation and the evaluation metrics (`signal_*`).
+
 ### Changed
 * Restructured the package around platform components: `interfaces/` (split per domain), `core/`,
   `planning/` (with `plugins/` and `trajectory_generation/`), `control/` (with `mpc/`), `simulation/`

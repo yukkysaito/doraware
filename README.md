@@ -35,10 +35,10 @@ verified in closed loop on a simulated vehicle, reproducibly.
 
 | Area | Available now | Planned |
 |---|---|---|
-| Planning | State Lattice planner plugin (parking), path → time-based trajectory generation | Diffusion Planner and other trajectory-output planners, lane driving |
+| Planning | State Lattice planner plugin (parking), path → time-based trajectory generation, turn indicator / hazard light decision | Diffusion Planner and other trajectory-output planners, lane driving |
 | Control | LTV-MPC (OSQP): acceleration and front-wheel steering, gear manager, delay compensation, safe fallback | |
 | Localization / Perception | — (the simulator provides ground truth) | localization, perception, sensor simulation |
-| Simulation | Godot 4.7 planar vehicle: tire model, actuator delays and limits, collisions, deterministic lockstep | richer scenes, sensors |
+| Simulation | Godot 4.7 planar vehicle: tire model, actuator delays and limits, gears, turn indicators and hazard lights, collisions, deterministic lockstep | richer scenes, sensors |
 | Evaluation | closed-loop scenario suites, regression baseline, MCAP recording, replay | |
 
 With the parking planner, all 107 fixed and 100 random scenarios pass in closed loop. The median goal
@@ -71,7 +71,7 @@ Each run writes `result.json`, `recording.mcap` (which you can open in Foxglove)
 src/doraware/
   interfaces/      typed messages per domain + Arrow codec       ← the contract between components
   core/            config, clock, geometry, Dora node runtime
-  planning/        planner node, plugin registry, plugins/, trajectory_generation/
+  planning/        planner node, plugin registry, plugins/, trajectory_generation/, signals/
   control/         controller node, trajectory follower, mpc/
   simulation/      sim bridge node, lockstep coordinator, godot/ backend
   evaluation/      evaluator node, metrics, judge, scenarios/, suite/ (runner, regression)
