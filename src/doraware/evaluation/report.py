@@ -18,7 +18,7 @@ METRIC_KEYS = ["final_position_error", "final_yaw_error_deg", "final_speed", "pa
 
 
 def failure_cause(r: Dict) -> str:
-    """Coarse root-cause class of a failed run (PROJECT_GOAL Phase 5)."""
+    """Coarse root-cause class of a failed run, used to group failures in reports."""
     reasons = " ".join(r.get("reasons", [])).lower()
     outcome = r.get("outcome", "")
     m = r.get("metrics") or {}

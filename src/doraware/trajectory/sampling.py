@@ -67,7 +67,3 @@ def sample(traj: Trajectory, t: float) -> Optional[ReferencePoint]:
                           wrap_angle(float(traj.yaw[i]) + w * angle_diff(float(traj.yaw[j]), float(traj.yaw[i]))),
                           lerp(traj.longitudinal_velocity), lerp(traj.longitudinal_acceleration),
                           lerp(traj.curvature), lerp(traj.front_wheel_angle), gear)
-
-
-def sample_many(traj: Trajectory, times) -> list:
-    return [sample(traj, float(t)) for t in times]

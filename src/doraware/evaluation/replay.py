@@ -1,6 +1,6 @@
 """Replay of recorded runs (MCAP written by the recorder node).
 
-Two clearly separated operations (PROJECT_GOAL §10):
+Two clearly separated operations:
 
 * ``states``  — *playback* of the recorded VehicleState stream: no physics is
   run. The recorded states are re-evaluated offline with the same metrics as

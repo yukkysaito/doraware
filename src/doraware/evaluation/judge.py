@@ -1,7 +1,7 @@
 """Scenario outcome judge: terminal conditions + pass/fail against the
 expected behaviour (pure logic, unit-testable, no Dora).
 
-Acceptance (docs/test_plan.md):
+Acceptance (docs/testing.md):
 * plan produced → the vehicle must come to rest at the goal:
   position error ≤ max(0.10 m, scenario goal tolerance), yaw ≤ max(2°, …),
   |v| ≤ 0.02 m/s, terminal error w.r.t. the planned path end ≤ 0.10 m / 2°,

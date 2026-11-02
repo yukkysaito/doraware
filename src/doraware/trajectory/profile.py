@@ -112,10 +112,6 @@ class TimedProfile:
     def duration(self) -> float:
         return float(self.starts[-1])
 
-    @property
-    def n_segments(self) -> int:
-        return len(self.segments)
-
     def sample(self, t_rel: float) -> ProfileSample:
         if not self.phases:
             raise ValueError("empty profile")

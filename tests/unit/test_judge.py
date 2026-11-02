@@ -1,6 +1,5 @@
 """Judge: terminal conditions and pass/fail against expectations (synthetic data)."""
 import numpy as np
-import pytest
 
 from doraware.evaluation.judge import ScenarioJudge
 from doraware.evaluation.metrics import ClosedLoopMetrics
@@ -52,7 +51,9 @@ def _drive(j, m, x_end, t_end=12.0):
 def test_goal_reached_passes():
     j, m = _judge({"scenario_class": "feasible", "plan_expected": True})
     p = _plan()
-    m.on_plan(p); j.on_plan(p, 0.0); j.on_plan_timing(0.0, 10.0)
+    m.on_plan(p)
+    j.on_plan(p, 0.0)
+    j.on_plan_timing(0.0, 10.0)
     v = _drive(j, m, 15.0)
     assert v.done and v.passed and v.outcome == "goal_reached", v.reasons
 
@@ -60,7 +61,9 @@ def test_goal_reached_passes():
 def test_goal_missed_fails():
     j, m = _judge({"scenario_class": "feasible", "plan_expected": True})
     p = _plan()
-    m.on_plan(p); j.on_plan(p, 0.0); j.on_plan_timing(0.0, 10.0)
+    m.on_plan(p)
+    j.on_plan(p, 0.0)
+    j.on_plan_timing(0.0, 10.0)
     v = _drive(j, m, 14.8)
     assert v.done and not v.passed and any("goal position" in r for r in v.reasons)
 
@@ -92,7 +95,9 @@ def test_rejection_with_motion_or_wrong_status_fails():
 def test_collision_terminates_and_fails():
     j, m = _judge({"scenario_class": "feasible", "plan_expected": True})
     p = _plan()
-    m.on_plan(p); j.on_plan(p, 0.0); j.on_plan_timing(0.0, 10.0)
+    m.on_plan(p)
+    j.on_plan(p, 0.0)
+    j.on_plan_timing(0.0, 10.0)
     m.on_state(_state(0.0, 5.0))
     m.on_sim_status(SimulationStatus(header=Header(stamp=to_ns(0.0)), collision_count=1, collision_objects="wall"))
     m.on_state(_state(0.6, 5.0))

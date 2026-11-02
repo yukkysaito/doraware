@@ -2,18 +2,16 @@
 from __future__ import annotations
 
 import math
-import time
 
 import numpy as np
-import pytest
 import scipy.linalg
 
 from doraware.control.gear import GearManager, GearPhase
 from doraware.control.model import NU, NZ, discretize, rk4_step, rollout
 from doraware.control.mpc import LtvMpc, accel_bounds
-from doraware.control.params import ControllerParams, MpcParams
+from doraware.control.params import ControllerParams
 from doraware.control.reference import build_reference, trajectory_usable
-from doraware.interfaces.messages import Gear, Header, Trajectory, VehicleParameters, to_ns
+from doraware.interfaces.messages import Gear, VehicleParameters, to_ns
 
 from test_controller_sim import Seg, build_master, make_config, window
 

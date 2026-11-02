@@ -71,7 +71,7 @@ def _states(run_dir):
     from mcap.reader import make_reader
     out = []
     with open(Path(run_dir) / "recording.mcap", "rb") as f:
-        for _, ch, msg in make_reader(f).iter_messages(topics=["vehicle_state"]):
+        for _, _ch, msg in make_reader(f).iter_messages(topics=["vehicle_state"]):
             d = json.loads(msg.data)
             p = d["pose"]["position"]
             out.append((d["header"]["stamp"], p["x"], p["y"], d["twist"]["linear"]["x"], d["steering_angle"]))

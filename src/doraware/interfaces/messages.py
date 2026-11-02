@@ -21,7 +21,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from enum import IntEnum
-from typing import Annotated, Dict, Optional
+from typing import Annotated, Dict
 
 import numpy as np
 

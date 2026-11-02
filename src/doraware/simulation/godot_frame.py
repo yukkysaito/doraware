@@ -57,10 +57,6 @@ def map_to_godot_polyline(points: Iterable[Sequence[float]]) -> List[List[float]
     return [list(map_to_godot_point(p[0], p[1])) for p in points]
 
 
-def godot_to_map_polyline(points: Iterable[Sequence[float]]) -> List[Tuple[float, float]]:
-    return [godot_to_map_point(p[0], p[1]) for p in points]
-
-
 # ------------------------------------------------------------------ vectors
 def base_link_to_godot_local(v: Sequence[float]) -> Tuple[float, float, float]:
     """Vector in base_link (x fwd, y left, z up) -> Godot vehicle local (X fwd, Y up, Z right)."""

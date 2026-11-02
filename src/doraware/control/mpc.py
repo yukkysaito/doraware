@@ -73,7 +73,7 @@ class LtvMpc:
 
     # -------------------------------------------------------------- cost
     def _cost(self, ref: HorizonReference) -> tuple:
-        p, n, w = self.p, self.n, self.p.weights
+        n, w = self.n, self.p.weights
         scale = ref.valid[1:].astype(float)
         if scale.any():
             scale[np.nonzero(scale)[0][-1]] *= w.terminal_scale

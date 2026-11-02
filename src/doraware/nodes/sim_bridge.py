@@ -10,8 +10,7 @@ import time
 from typing import Optional
 
 from ..interfaces.messages import (ControlCommand, ControlDebug, DiagnosticLevel, Gear, PlanningResult,
-                                   ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory,
-                                   to_ns)
+                                   ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory)
 from ..simulation.coordinator import StepCoordinator
 from ..simulation.godot_frame import state_to_vehicle_state
 from ..simulation.godot_sim import GodotSimulator

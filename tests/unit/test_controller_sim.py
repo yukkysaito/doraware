@@ -21,7 +21,7 @@ import numpy as np
 from doraware.common.config import load_config
 from doraware.control import TrajectoryFollower
 from doraware.interfaces.messages import (ControlCommand, Gear, Header, Pose, Trajectory, Twist,
-                                          Vector3, VehicleParameters, VehicleState, to_ns, to_sec)
+                                          Vector3, VehicleParameters, VehicleState, to_ns)
 from doraware.trajectory.sampling import sample
 
 VP = VehicleParameters()

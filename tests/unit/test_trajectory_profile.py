@@ -46,7 +46,6 @@ def test_signed_velocity_and_gear_on_reverse_segment():
     dx, dy = arr["x"][i + 1] - arr["x"][i - 1], arr["y"][i + 1] - arr["y"][i - 1]
     assert dx * math.cos(arr["yaw"][i]) + dy * math.sin(arr["yaw"][i]) < 0
     # signed acceleration: speeding up backwards is negative
-    t = arr["t"]
     seg_rev = (g == int(Gear.REVERSE)) & (v < -1e-3)
     first = np.argmax(seg_rev)
     assert arr["acceleration"][first + 5] < 0

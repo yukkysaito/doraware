@@ -5,7 +5,6 @@ stamps) it publishes the window starting at that tick. At the first tick it
 waits for the PlanningResult (planning is not sim time)."""
 from __future__ import annotations
 
-import json
 
 from ..common.clock import TickSchedule, ns_to_step
 from ..interfaces.messages import (DiagnosticLevel, PlanningRequest, PlanningResult, Trajectory, VehicleState,

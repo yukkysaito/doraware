@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from doraware.common.config import load_config
+from doraware.common.config import REPO_ROOT, load_config
 from doraware.interfaces import Gear, Pose2D, SimulationScene, VehicleParameters
 from doraware.simulation import godot_frame as gf
 from doraware.simulation.godot_sim import GodotSimulator
@@ -20,7 +20,7 @@ CFG = load_config()
 HZ = 100.0
 DT = 1.0 / HZ
 VP = VehicleParameters()
-LOG_DIR = Path(os.environ.get("DORAWARE_TEST_LOG_DIR", "/tmp/doraware_test_logs"))
+LOG_DIR = Path(os.environ.get("DORAWARE_TEST_LOG_DIR", REPO_ROOT / "results" / "test_logs"))
 
 
 def actuator(**over):

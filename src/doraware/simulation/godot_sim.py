@@ -95,9 +95,9 @@ class GodotSimulator:
                 except socket.timeout:
                     if self._proc.poll() is not None:
                         raise SimulatorDisconnected(
-                            f"Godot exited with code {self._proc.returncode} before connecting (log: {log_path})")
+                            f"Godot exited with code {self._proc.returncode} before connecting (log: {log_path})") from None
                     if time.monotonic() > deadline:
-                        raise SimulatorTimeout(f"Godot did not connect within {timeout} s (log: {log_path})")
+                        raise SimulatorTimeout(f"Godot did not connect within {timeout} s (log: {log_path})") from None
         except BaseException:
             server.close()
             self._kill()

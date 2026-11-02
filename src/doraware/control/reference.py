@@ -37,10 +37,6 @@ class HorizonReference:
     valid: np.ndarray      # (N+1,) bool
     clamped: np.ndarray    # (N+1,) bool, True after a direction change (cusp hold)
 
-    @property
-    def any_valid(self) -> bool:
-        return bool(self.valid[1:].any())
-
 
 def trajectory_usable(traj: Optional[Trajectory], t_now: float) -> bool:
     """A trajectory may be used at ``t_now`` [s] iff it is unexpired and defined there."""
