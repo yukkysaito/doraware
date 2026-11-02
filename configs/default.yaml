@@ -139,7 +139,8 @@ control:
 
 simulation:
   backend: godot                 # a name in simulation/registry.py or a `doraware.simulators` entry point
-  screenshot_times: []           # [s, sim] GUI only: save top/chase PNGs into the run directory
+  screenshot_times: []           # [s, sim] GUI only: save PNGs into the run directory at these times
+  screenshot_cameras: [top, chase]   # cameras per screenshot time: top, chase, free, overview
   godot:
     binary: tools/godot
     project_dir: simulator/godot

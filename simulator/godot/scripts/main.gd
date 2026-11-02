@@ -11,8 +11,8 @@
 extends Node3D
 
 const Protocol = preload("res://scripts/protocol.gd")
-const Vehicle = preload("res://scripts/vehicle.gd")
-const Viz = preload("res://scripts/viz.gd")
+const Vehicle = preload("res://scripts/sim/vehicle.gd")
+const Gui = preload("res://scripts/gui/gui.gd")
 
 const GUI_WAIT_USEC := 4000
 const POLL_DELAY_USEC := 20
@@ -20,7 +20,7 @@ const POLL_DELAY_USEC := 20
 var proto := Protocol.new()
 var headless := true
 var vehicle: RigidBody3D = null
-var viz: Node3D = null
+var gui: Node = null                   # GUI only (display; never touches physics)
 var obstacles: Array[Node] = []
 var dt := 0.01
 var step_count := 0
@@ -32,8 +32,6 @@ var contact_names: Array[String] = []
 var quitting := false
 var _chunk_t0 := 0
 var last_state: Dictionary = {}
-var _shot_path := ""
-var _shot_frames := 0
 
 
 func _ready() -> void:
@@ -42,8 +40,8 @@ func _ready() -> void:
 	print("doraware_sim: physics engine = ", ProjectSettings.get_setting("physics/3d/physics_engine"),
 		", headless = ", headless)
 	if not headless:
-		viz = Viz.new()
-		add_child(viz)
+		gui = Gui.new()
+		add_child(gui)
 	var host: String = args.get("host", "127.0.0.1")
 	var port := int(args.get("port", "0"))
 	if port <= 0 or not proto.connect_to(host, port, float(args.get("connect_timeout", "30"))):
@@ -101,13 +99,11 @@ func _physics_process(_delta: float) -> void:
 				_reset(msg)
 				_send_state()
 			"viz":
-				if viz != null:
-					viz.update_viz(msg)
-			"screenshot":   # debug (GUI only): save the next rendered frames to a PNG
-				_shot_path = str(msg.get("path", ""))
-				_shot_frames = 3
-				if viz != null and msg.has("camera"):
-					viz.cam.mode = int(msg.camera)
+				if gui != null:
+					gui.update_overlay(msg)
+			"screenshot":   # GUI only: save a rendered frame from the given camera
+				if gui != null:
+					gui.queue_screenshot(str(msg.get("path", "")), int(msg.get("camera", -1)))
 			"quit":
 				_quit()
 				return
@@ -124,13 +120,8 @@ func _do_step() -> void:
 
 
 func _process(_delta: float) -> void:
-	if viz != null and vehicle != null and not last_state.is_empty():
-		viz.update_vehicle(vehicle, last_state)
-	if _shot_path != "" and viz != null:
-		_shot_frames -= 1
-		if _shot_frames <= 0:
-			get_viewport().get_texture().get_image().save_png(_shot_path)
-			_shot_path = ""
+	if gui != null and vehicle != null and not last_state.is_empty():
+		gui.update_vehicle(vehicle, last_state)
 
 
 func _quit() -> void:
@@ -149,8 +140,8 @@ func _send_state() -> void:
 	s["step_wall_time"] = (Time.get_ticks_usec() - _chunk_t0) * 1e-6
 	proto.send(s)
 	last_state = s
-	if viz != null and vehicle != null:
-		viz.add_trail_point(s.x, s.z)
+	if gui != null and vehicle != null:
+		gui.add_trail_point(s.x, s.z)
 
 
 func _reset(msg: Dictionary) -> void:
@@ -184,8 +175,8 @@ func _reset(msg: Dictionary) -> void:
 		int(init.get("gear", Vehicle.GEAR_PARK)))
 	add_child(vehicle)
 	vehicle.body_entered.connect(_on_body_entered)
-	if viz != null:
-		viz.build_scene(scene, msg.get("vehicle", {}), vehicle)
+	if gui != null:
+		gui.build_scene(scene, msg.get("vehicle", {}), vehicle)
 
 
 func _make_obstacle(ob: Dictionary, idx: int) -> StaticBody3D:

@@ -3,8 +3,9 @@
 doraware is a modular autonomous-driving platform built on Dora. This document
 covers the platform's design principles, how components and plugins are
 organised, the message contracts, frames, units and time, the deterministic
-stepping scheme and the simulator protocol. MPC details are in [`mpc.md`](mpc.md)
-and the test strategy is in [`testing.md`](testing.md).
+stepping scheme and the simulator protocol. MPC details are in [`mpc.md`](mpc.md),
+the test strategy is in [`testing.md`](testing.md), and how to add packages is in
+[`extending.md`](extending.md).
 
 ## 1. Design principles
 
@@ -30,86 +31,80 @@ and the test strategy is in [`testing.md`](testing.md).
  scenario_manager ──scene──────────────────────────────────────────────┐
         │  └──planning_request──► planner ──planning_result──┐         │
         │                                                     ▼         ▼
-        │                         trajectory_generator ◄── vehicle_state ── sim_bridge ◄──TCP──► Godot
-        │                                │ trajectory            ▲   │          ▲              (physics,
-        │                                ▼                       │   │          │               actuators,
-        │                            controller (MPC) ──control_command──────────┘              collisions,
-        │                                │ control_debug         │   └─sim_status              viz)
+        │                         trajectory_generator ◄── vehicle_state ── sim_bridge ◄──► simulator backend
+        │                                │ trajectory            ▲   │          ▲           (Godot: physics,
+        │                                ▼                       │   │          │            actuators, lamps,
+        │                            controller ──control_command────────────────┘            collisions, GUI)
+        │                                │ control_debug         │   └─sim_status
         └──scenario_info──► evaluator ◄──┴───────────────────────┘
                                │ scenario_done ──► sim_bridge (shutdown)
-                  recorder (MCAP) ◄── all topics
+                  recorder (MCAP) ◄── every output (added by the runner)
 
  trajectory + vehicle_state ──► signal_decider ──vehicle_signal_command──► sim_bridge ──vehicle_signal_status──► evaluator
 ```
 
 | Node (dataflow id) | Package | Responsibility |
 |---|---|---|
-| `planner` | `doraware.planning` | Runs the configured planner plugin on a `PlanningRequest` and returns a `PlanningResult` with a planner-agnostic `GeometricPath`. |
+| `planner` | `doraware.planning` | Runs the configured path planner plugin on a `PlanningRequest` and returns a `PlanningResult` with a planner-agnostic `GeometricPath`. |
 | `trajectory_generator` | `doraware.planning.trajectory_generation` | Converts a `GeometricPath` into a time-parameterised profile (speed, jerk and steering-rate limits, stops at cusps), publishes fixed-step `Trajectory` windows at `planner_hz`, and revalidates collisions. |
 | `signal_decider` | `doraware.planning.signals` | Decides the turn indicator and hazard lights from the executable `Trajectory` (planner-agnostic) at `planner_hz` and publishes `VehicleSignalCommand`. |
-| `controller` | `doraware.control` | Tracks the `Trajectory` with the LTV-MPC at `controller_hz`, manages gears and falls back safely. Outputs `ControlCommand` (acceleration, front-wheel angle, gear). |
-| `sim_bridge` | `doraware.simulation` | Simulation coordinator: owns sim time, steps the simulator backend (Godot) in lockstep, converts frames, and publishes `VehicleState` / `VehicleSignalStatus` / `SimulationStatus`. |
-| Godot | `simulator/godot` | Rigid-body vehicle physics (Jolt), tire forces, actuator dynamics, gear logic, signal lamps, collisions and visualization. |
-| `scenario_manager` | `doraware.evaluation.scenarios` | Turns a scenario from a scenario source (currently the parking planner's test patterns) into a `SimulationScene`, a `PlanningRequest` and the expected behaviour. |
+| `controller` | `doraware.control` | Runs the configured controller plugin (LTV-MPC) at `controller_hz`: tracks the `Trajectory`, manages gears and falls back safely. Outputs `ControlCommand` (acceleration, front-wheel angle, gear). |
+| `sim_bridge` | `doraware.simulation` | Simulation coordinator: owns sim time, steps the configured simulator backend in lockstep, and publishes `VehicleState` / `VehicleSignalStatus` / `SimulationStatus`. |
+| Godot | `simulator/godot` (backend `doraware.simulation.plugins.godot`) | Rigid-body vehicle physics (Jolt), tire forces, actuator dynamics, gear logic, signal lamps, collisions and the GUI. |
+| `scenario_manager` | `doraware.evaluation.scenarios` | Builds the scenario from the configured scenario source (today the parking planner's test patterns): a `SimulationScene`, a `PlanningRequest` and the expected behaviour. |
 | `evaluator` | `doraware.evaluation` | Online metrics, terminal conditions, pass/fail and result JSON. It is never in the control path. |
-| `recorder` | `doraware.recording` | Writes every topic to MCAP (JSON encoding, JSON-Schema channels). It is off the control path. |
+| `recorder` | `doraware.recording` | Writes every topic to MCAP (JSON encoding, JSON-Schema channels). The runner subscribes it to every node output. It is off the control path. |
 
 Localization, perception and sensing are not implemented yet. The simulator
 currently provides the ground-truth `VehicleState` and the planner receives the
 map directly. These components will be added as new packages with their own
 messages and nodes, and the dataflow will route their outputs where ground truth
-is used today.
+is used today ([extending.md](extending.md)).
 
 ## 3. Package layout and extension points
 
 ```text
 src/doraware/
   interfaces/            message types per domain (common, vehicle, map, planning, control, simulation, system) + Arrow codec
-  core/                  config, clock, geometry, occupancy, trajectory sampling, Dora node runtime (core/node.py)
-  planning/              planner node, plugin registry, planning policy
-    plugins/<name>/      planner plugins (state_lattice/)
-    trajectory_generation/  path -> Trajectory node and algorithms
-    signals/             turn indicator / hazard light decision node
-  control/               controller node, trajectory follower, gear manager
-    mpc/                 LTV-MPC: model, reference, QP
-  simulation/            sim bridge node, lockstep coordinator
-    godot/               Godot backend: process, protocol, frame conversion
+  core/                  config, clock, lockstep barrier, plugin registry, geometry, occupancy,
+                         trajectory sampling, Dora node runtime (core/node.py)
+  planning/              planner node + registry.py (path planner plugins)
+    plugins/state_lattice/   State Lattice adapter and request policy
+    trajectory_generation/   path -> Trajectory node and algorithms
+    signals/                 turn indicator / hazard light decision node
+  control/               controller node + registry.py, gear manager, delay compensation
+    plugins/mpc/             LTV-MPC trajectory follower: model, reference, QP, modes
+  simulation/            sim bridge node, lockstep coordinator, backend contract + registry.py
+    plugins/godot/           Godot backend: process, protocol, frame conversion
   evaluation/            evaluator node, metrics, judge
-    scenarios/           scenario manager node + scenario sources (parking.py)
-    suite/               batch runner, reports, closed-loop regression
+    scenarios/               scenario manager node, ScenarioBundle, registry.py, parking source
+    suite/                   runner (`doraware run`), reports, closed-loop regression
   recording/             MCAP recorder node, replay
   cli.py                 `doraware run | regression | replay`
 ```
 
-Conventions: a component's Dora entry point is always `<package>/node.py` and is
-referenced from the dataflow as `-m doraware.<package>.node`. Only `node.py`
-and `core/node.py` import Dora.
+Conventions:
 
-**Adding a planner plugin.** Implement `plan(PlanningRequest) -> PlanningResult`
-in `planning/plugins/<name>/`, register its factory in `planning/registry.py`,
-and select it with `planner.type`. Import heavy dependencies (for example
-PyTorch) lazily inside the factory and declare them as an optional extra in
-`pyproject.toml`, so the core install stays light. Planners that output a
-time-based trajectory directly (for example learning-based planners) should
-publish `Trajectory` themselves and bypass `trajectory_generation`. The
-dataflow for that wiring does not exist yet and is part of the roadmap.
+* A component's Dora entry point is always `<package>/node.py`, referenced from the
+  dataflow as `-m doraware.<package>.node`. Only `node.py` and `core/node.py`
+  import Dora. The `NodeRuntime` name is the node id in the dataflow.
+* A component that hosts several algorithms has a `registry.py` and a
+  `plugins/<name>/` directory. The plugin is chosen by a config key, its own
+  parameters live under its name in the component's config section, and external
+  packages can add plugins through Python entry points (`core/registry.py`).
+* Configuration sections follow the packages: `planning`, `control`, `simulation`,
+  `evaluation`, `recording`, plus the system-wide `timing` and `vehicle`.
 
-**Adding a component** (for example localization):
-1. Define its messages in a new `interfaces/<domain>.py` and re-export them in
-   `interfaces/__init__.py`.
-2. Create `src/doraware/<component>/` with the algorithms and a `node.py`.
-3. Wire it into a dataflow in `dataflows/` and add its parameters to
-   `configs/default.yaml`.
-4. Add unit tests under `tests/unit/<component>/`. If it affects driving,
-   extend the closed-loop evaluation too.
+| Extension | Registry / place | Selected by |
+|---|---|---|
+| path planner | `planning/registry.py` | `planning.planner.type` |
+| trajectory-output planner | its own node, dataflow variant | `doraware run --dataflow` |
+| controller | `control/registry.py` | `control.controller.type` |
+| simulator backend | `simulation/registry.py` | `simulation.backend` |
+| scenario source | `evaluation/scenarios/registry.py` | `evaluation.scenario_source` |
+| new component (perception, localization, ...) | `src/doraware/<component>/`, `interfaces/<domain>.py` | dataflow |
 
-**Adding a simulator backend.** `simulation/node.py` drives a backend through
-the `reset / step / close` interface of `simulation/godot/client.py`. A new
-backend goes in `simulation/<backend>/`.
-
-**Adding a scenario source.** Write a module in `evaluation/scenarios/` that
-produces the same bundle as `parking.py`: a `SimulationScene`, a
-`PlanningRequest` and the expected behaviour.
+Step-by-step instructions and code skeletons are in [extending.md](extending.md).
 
 ## 4. Messages
 

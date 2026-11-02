@@ -21,6 +21,7 @@ def main() -> None:
     path = os.path.join(rt.run_dir or ".", "recording.mcap")
     schemas, channels = {}, {}
     n = 0
+    skipped = set()
     with open(path, "wb") as f:
         w = Writer(f)
         w.start(profile="", library="doraware")
@@ -31,6 +32,9 @@ def main() -> None:
             name = meta.get("schema")
             cls = MESSAGE_TYPES.get(name)
             if cls is None:
+                if ev["id"] not in skipped:   # never drop silently: say once per topic what is not recorded
+                    skipped.add(ev["id"])
+                    rt.log.warning("not recording %s: unknown message schema %r", ev["id"], name)
                 continue
             msg = codec.decode(ev["value"], cls)
             if name not in schemas:

@@ -7,8 +7,8 @@
 ## The pose/velocity are written only by `setup()` (reset).
 extends RigidBody3D
 
-const Actuator = preload("res://scripts/actuator.gd")
-const Tire = preload("res://scripts/tire.gd")
+const Actuator = preload("res://scripts/sim/actuator.gd")
+const Tire = preload("res://scripts/sim/tire.gd")
 
 enum { GEAR_NONE = 0, GEAR_PARK = 1, GEAR_REVERSE = 2, GEAR_NEUTRAL = 3, GEAR_DRIVE = 4 }
 enum { TURN_OFF = 0, TURN_LEFT = 1, TURN_RIGHT = 2 }

@@ -43,12 +43,20 @@ def make_sim(name, headless=True):
     return GodotSimulator(CFG["simulation"]["godot"], str(LOG_DIR / f"{name}.log"), physics_hz=HZ, headless=headless)
 
 
+def assert_clean_log(name):
+    """Godot keeps running after a GDScript error; the log is the only witness."""
+    log = (LOG_DIR / f"{name}.log").read_text(errors="ignore")
+    errors = [line for line in log.splitlines() if "SCRIPT ERROR" in line or line.startswith("ERROR:")]
+    assert not errors, "\n".join(errors[:20])
+
+
 @pytest.fixture(scope="module")
 def sim():
     s = make_sim("test_godot_vehicle")
     yield s
     s.close()
     assert s.returncode == 0
+    assert_clean_log("test_godot_vehicle")
 
 
 def pose(state):
@@ -379,10 +387,13 @@ def test_gui_matches_headless(sim):
     try:
         gui.send_viz(planned=[(0, 0), (5, 1)], predicted=[(0, 0), (2, 0.5)], path=[(0, 0), (9, 9)],
                      info={"scenario": "gui test"})
+        for cam in range(4):
+            gui.screenshot(str(LOG_DIR / f"test_godot_gui_camera{cam}.png"), cam)
         c = _scripted_run(gui)
     finally:
         gui.close()
     assert a == c
+    assert_clean_log("test_godot_vehicle_gui")
 
 
 def test_disconnect_raises_clear_error():

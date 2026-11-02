@@ -21,6 +21,7 @@ from doraware.simulation.backend import SimFrame, SimulatorBackend, VizFrame
 from doraware.simulation.coordinator import StepCoordinator
 from doraware.simulation.registry import make_simulator
 
+CAMERAS = {"top": 0, "chase": 1, "free": 2, "overview": 3}    # GUI cameras for screenshots
 INPUTS = {"scene": SimulationScene, "control_command": ControlCommand, "scenario_done": ScenarioDone,
           "trajectory": Trajectory, "control_debug": ControlDebug, "planning_result": PlanningResult,
           "vehicle_signal_command": VehicleSignalCommand}
@@ -61,6 +62,10 @@ class Bridge:
         self.plan: Optional[PlanningResult] = None
         self.plan_sent = False
         self.shots = sorted(float(x) for x in (cfg["simulation"].get("screenshot_times") or []))
+        self.shot_cameras = list(cfg["simulation"].get("screenshot_cameras") or ["top", "chase"])
+        unknown = [c for c in self.shot_cameras if c not in CAMERAS]
+        if unknown:
+            raise ValueError(f"simulation.screenshot_cameras: unknown {unknown}; use {sorted(CAMERAS)}")
 
     # ---------------------------------------------------------- events
     def handle(self, ev) -> None:
@@ -207,9 +212,9 @@ class Bridge:
         t = self.step * self.coord.dt
         while self.shots and t >= self.shots[0]:
             ts = self.shots.pop(0)
-            for cam, name in ((0, "top"), (1, "chase")):
+            for name in self.shot_cameras:
                 path = os.path.join(self.rt.run_dir or ".", f"screenshot_{ts:05.1f}s_{name}.png")
-                self.sim.screenshot(path, cam)
+                self.sim.screenshot(path, CAMERAS[name])
 
     # ---------------------------------------------------------- main loop
     def run(self) -> None:
