@@ -10,12 +10,8 @@ import time
 
 from ..interfaces.messages import DiagnosticLevel, PlanningRequest, PlanningResult, PlanningStatus
 from ..planning.policy import plan_with_policy
+from ..planning.registry import make_planner
 from .runtime import NodeRuntime
-
-
-def make_planner(cfg: dict):
-    from ..planning.state_lattice_adapter import StateLatticeAdapter
-    return StateLatticeAdapter()
 
 
 def main() -> None:

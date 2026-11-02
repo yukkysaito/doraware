@@ -48,3 +48,13 @@ def test_no_fallback_on_proofs_or_scenario_tolerance():
 def test_no_fallback_when_search_space_exhausted():
     p = FakePlanner([(PlanningStatus.NO_PATH, "no_path")])
     assert plan_with_policy(p, PlanningRequest(), BASE, KEYS).status == PlanningStatus.NO_PATH and len(p.configs) == 1
+
+
+def test_planner_registry():
+    import pytest
+
+    from doraware.planning.registry import make_planner
+    from doraware.planning.state_lattice_adapter import StateLatticeAdapter
+    assert isinstance(make_planner({"planner": {"type": "state_lattice"}}), StateLatticeAdapter)
+    with pytest.raises(ValueError, match="unknown planner.type"):
+        make_planner({"planner": {"type": "nope"}})
