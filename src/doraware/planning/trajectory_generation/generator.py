@@ -131,6 +131,11 @@ class TrajectoryGenerator:
                                self.validity, self._seq)
 
     @property
+    def has_result(self) -> bool:
+        """True once a PlanningResult has been applied (successfully or not)."""
+        return self.status != TrajectoryStatus.WAITING
+
+    @property
     def ok(self) -> bool:
         return self.status == TrajectoryStatus.OK
 

@@ -36,6 +36,7 @@ class VizFrame:
     planned: Polyline = ()                   # current trajectory window
     predicted: Polyline = ()                 # controller prediction
     path: Optional[Polyline] = None          # full planned path
+    path_gear: Sequence[int] = ()            # Gear per path point (direction colouring)
     info: Dict[str, object] = field(default_factory=dict)
 
 

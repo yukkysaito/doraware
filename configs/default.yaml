@@ -169,3 +169,4 @@ fault_injection:                # all disabled by default (tests enable them)
   planner_silence_after: null    # [s, sim] trajectory generator stops publishing from this time
   controller_silence_after: null # [s, sim] controller stops publishing commands
   planner_crash_once: false      # the planner process crashes on its first request (Dora restarts it)
+  simulator_start_delay: 0.0     # [s, wall] the sim bridge starts the simulator this late (startup races)

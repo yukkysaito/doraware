@@ -104,10 +104,11 @@ def _signals(run_dir):
 
 
 def test_determinism():
-    """Same scenario and seed twice -> identical vehicle state sequences."""
+    """Same scenario and seed twice -> identical vehicle state sequences, also when the
+    simulator starts late (the plan is then ready before the first vehicle state)."""
     states = _states
     r1, m1 = _run("det_1")
-    r2, m2 = _run("det_2")
+    r2, m2 = _run("det_2", overrides=["fault_injection.simulator_start_delay=5.0"])
     a, b = states(r1["run_dir"]), states(r2["run_dir"])
     # the evaluator's verdict time is deterministic; after it the bridge may run a few
     # extra (asynchronous) ticks before it receives scenario_done, so compare up to it

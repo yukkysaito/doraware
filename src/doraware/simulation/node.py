@@ -181,16 +181,17 @@ class Bridge:
         if self.sim.headless:
             return
         info: Dict[str, object] = {"scenario": self.scene.scenario_id if self.scene else ""}
-        path = None
+        path, path_gear = None, ()
         if self.plan is not None:
             info["planning"] = self.plan.status.name
             if not self.plan_sent:
                 path = list(zip(self.plan.path.x.tolist(), self.plan.path.y.tolist()))
+                path_gear = self.plan.path.gear.tolist()
                 self.plan_sent = True
         c = self.cmd
         if c is not None:
             info.update(cmd_accel=c.target_acceleration, cmd_steer=c.target_steering_angle,
-                        emergency=bool(c.emergency_stop) or self.expired)
+                        gear_request=int(c.gear_request), emergency=bool(c.emergency_stop) or self.expired)
         d = self.debug
         if d is not None:
             info.update(mode=d.mode, solver=d.solver_status, solve_ms=d.solve_time * 1e3,
@@ -198,7 +199,7 @@ class Bridge:
         self.sim.send_viz(VizFrame(
             planned=list(zip(self.traj.x.tolist(), self.traj.y.tolist())) if self.traj is not None else [],
             predicted=list(zip(d.predicted_x.tolist(), d.predicted_y.tolist())) if d is not None else [],
-            path=path, info=info))
+            path=path, path_gear=path_gear, info=info))
 
     def maybe_screenshot(self) -> None:
         if self.sim.headless:
@@ -216,6 +217,9 @@ class Bridge:
         if self.scene is None:
             self.rt.log.error("no scene received")
             return
+        delay = float(self.rt.cfg["fault_injection"].get("simulator_start_delay") or 0.0)
+        if delay > 0:
+            time.sleep(delay)    # fault injection: a slow simulator start (e.g. GUI) must not change results
         self.sim = make_simulator(self.rt.cfg, physics_hz=self.coord.physics_hz, gui=self.gui,
                                   log_path=os.path.join(self.rt.run_dir or ".", "simulator.log"))
         try:
