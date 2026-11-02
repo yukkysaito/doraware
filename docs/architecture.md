@@ -4,7 +4,7 @@ This document is the design reference of the Dora + Godot + MPC closed-loop
 autonomous driving framework. It defines the components, their message
 contracts, frames/units/time, the deterministic stepping scheme and the
 simulator protocol. Implementation details of the MPC are in
-[`mpc.md`](mpc.md), test strategy in [`test_plan.md`](test_plan.md).
+[`mpc.md`](mpc.md), test strategy in [`testing.md`](testing.md).
 
 ## 1. Components and data flow
 
@@ -236,7 +236,7 @@ physics with the recorded scene, actuator config and seed; verified bit-identica
   0.5–2.8 cm / 0.2–1.9°). The planner's terminal tolerance is therefore configured to 0.05 m / 1.0°
   (`planner.base_config`), leaving 0.05 m / 1.0° for tracking. Acceptance thresholds are unchanged;
   scenarios with their own tolerance settings (L-*) keep them and are judged with the documented rule in
-  test_plan.md. The upstream planner test-suite is still run with upstream defaults.
+  testing.md. The upstream planner test-suite is still run with upstream defaults.
   **Accuracy fallback:** a tighter tolerance can make a scene unsolvable within the planner's budget (N-030:
   NO_PATH after 200k expansions at 1°, solved in 20 s at the default 2°). The planner node therefore re-plans
   once with the planner's default tolerance when the tight attempt ran out of budget (timeout /

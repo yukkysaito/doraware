@@ -1,11 +1,11 @@
-# doraware — Dora + Godot + MPC closed-loop autonomous driving framework
+# doraware
 
-A planner-agnostic autonomous-driving stack on [Dora](https://github.com/dora-rs/dora)
-with a Godot (Jolt physics) vehicle simulator and a custom LTV-MPC, integrated
-with the [State Lattice valet parking planner](https://github.com/yukkysaito/state_lattice_based_valet_parking)
-as the first use case. Every planner test pattern is executed in closed loop:
-the physics vehicle, driven by the MPC, must reach the goal (or the system must
-reject the request and stay still).
+A planner-agnostic autonomous-driving stack built on [Dora](https://github.com/dora-rs/dora),
+with a deterministic [Godot](https://godotengine.org/) (Jolt physics) vehicle simulator and a
+custom linear time-varying MPC. The first integrated planner is the
+[State Lattice valet-parking planner](https://github.com/yukkysaito/state_lattice_based_valet_parking).
+Every planner test pattern runs in closed loop: the MPC drives the simulated vehicle to the goal,
+or the system rejects the request and the vehicle does not move.
 
 ```text
 scenario_manager → planner → trajectory_generator → controller (MPC) → sim_bridge ⇄ Godot (physics)
@@ -14,78 +14,83 @@ scenario_manager → planner → trajectory_generator → controller (MPC) → s
 evaluator (metrics, pass/fail) · recorder (MCAP)   — observers, off the control path
 ```
 
-## Results (final run, see [docs/final_report.md](docs/final_report.md))
+* **Planner-agnostic interfaces.** Planners output a geometric path; a trajectory generator turns it
+  into a time-based trajectory (speed, jerk and steering-rate limits, stops at gear changes).
+* **LTV-MPC** (OSQP) with acceleration and front-wheel steering outputs, gear manager, delay compensation
+  and safe fallback modes.
+* **Deterministic lockstep simulation.** A run gives the same result every time, with or without the GUI.
+* **Built-in evaluation.** Metrics and pass/fail are computed from the simulated vehicle state.
+  Every run is recorded to MCAP and can be replayed.
 
-| Evaluation | Result |
-|---|---|
-| 107 fixed planner scenarios, closed loop | 107 / 107 pass |
-| 100 random scenarios (seed 42), closed loop | 100 / 100 pass |
-| 100 random scenarios (seed 142), closed loop | 100 / 100 pass |
-| complete pytest suite (unit, Godot integration, 17 e2e system tests: rates, time step, horizon, delays, faults, restart, determinism, GUI = headless, replay) | 188 / 188 pass |
-| goal error (186 goal-reaching runs) | median 7 mm / 0.19°, max 8.2 cm¹ / 1.76°; 0 collisions |
-
-¹ L-pos0.20 sets a 0.20 m planner tolerance; tracking error vs. the planned end ≤ 5 cm in every run.
+Current results: all 107 fixed and 100 random planner scenarios pass in closed loop. The median
+goal error is 7 mm / 0.19° and there are no collisions. See [docs/evaluation.md](docs/evaluation.md).
 
 ## Requirements
 
-* Linux x86_64, Python 3.12 via [uv](https://docs.astral.sh/uv/), git
-* Godot **4.7.2-stable** (official binary) — `setup.sh` links `$GODOT_BIN` or downloads it
-* Pinned Python dependencies in `pyproject.toml` (dora-rs 1.1.0, osqp 1.1.3, numpy, pyarrow, mcap, …)
+* Linux x86_64, git, Python 3.12 via [uv](https://docs.astral.sh/uv/)
+* Godot **4.7.2-stable** (official binary)
 
 ## Quick start
 
 ```bash
-./scripts/setup.sh                       # or: GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 ./scripts/setup.sh
-./scripts/run_sim.sh --scenario B2       # GUI, real-time
-./scripts/run_sim.sh --scenario B2 --headless
-./scripts/test_all.sh                    # unit/integration + all 107 fixed + 100 random scenarios
-./scripts/test_regression.sh             # regression set vs. results/regression_baseline.json
+git clone --recursive <this repository> && cd doraware
+GODOT_BIN=/path/to/Godot_v4.7.2-stable_linux.x86_64 ./scripts/setup.sh   # or: ./scripts/setup.sh --download-godot
+./scripts/run_sim.sh --scenario B2               # GUI, real time (keys 1/2/3: top / chase / free camera)
+./scripts/run_sim.sh --scenario B2 --headless    # as fast as possible
 ```
 
-Useful options: `--set timing.controller_hz=20`, `--set actuator.steering_dead_time=0.1`,
-`--set "simulator.screenshot_times=[5.0, 20.0]"` (GUI screenshots), `--no-record`, `--workers N`,
-`--suite fixed|random|all --random 100 --seed 7`. In the GUI: keys 1/2/3 switch top / chase / free camera.
-
-Run outputs go to `results/runs/<timestamp>/<scenario>/` (`result.json`, `recording.mcap`,
-`dora.log`, `godot.log`, the exact `config.yaml` and `dataflow.yml`).
-
-## Recording and replay
-
-Every run writes `recording.mcap` (JSON messages, JSON-Schema channels; topic = Dora input id, schema =
-message type — open it in Foxglove). Two replay modes are deliberately separate:
-
-```bash
-python -m doraware.evaluation.replay states   results/runs/<run>/<scenario>   # playback: offline metrics + plot, no physics
-python -m doraware.evaluation.replay commands results/runs/<run>/<scenario>   # re-simulation: recorded commands -> fresh Godot physics
-```
-
-The re-simulation reproduces the recorded states bit-identically (deterministic lockstep simulator).
+Runs are written to `results/runs/<timestamp>/<scenario>/`. Each run directory contains `result.json`,
+`recording.mcap`, `dora.log` and `godot.log`, plus the exact `config.yaml` and `dataflow.yml` that were used.
 
 ## Configuration
 
-`configs/default.yaml` — timing (physics/controller/planner/state/visualization rates,
-trajectory time step & horizon), vehicle dynamics, actuator delays, trajectory
-generation limits, MPC weights/horizon, evaluation thresholds, fault injection.
-Override from the command line: `--set timing.controller_hz=20 actuator.steering_dead_time=0.1`.
+All parameters are in [`configs/default.yaml`](configs/default.yaml): rates, trajectory time step and
+horizon, vehicle dynamics, actuator delays, trajectory limits, MPC weights, evaluation thresholds and
+fault injection. You can override any key from the command line:
 
-## Layout
+```bash
+./scripts/run_sim.sh --scenario B2 --headless --set timing.controller_hz=20 actuator.steering_dead_time=0.1
+```
+
+## Evaluation and replay
+
+```bash
+source .venv/bin/activate
+python -m doraware.evaluation.runner --suite all --random 100 --workers 8   # all scenarios
+./scripts/test_regression.sh                                                # regression vs. baseline
+python -m doraware.evaluation.replay states   results/runs/<run>/<scenario> # offline metrics + plot
+python -m doraware.evaluation.replay commands results/runs/<run>/<scenario> # re-simulate recorded commands
+```
+
+Recordings use JSON messages with JSON-Schema channels, so you can open them in Foxglove.
+
+## Repository layout
 
 | Path | Content |
 |---|---|
-| `src/doraware/interfaces` | common messages (Header, VehicleState, Trajectory, ControlCommand, …) + typed Arrow codec |
-| `src/doraware/planning` | planner adapter (State Lattice → `GeometricPath`) |
-| `src/doraware/trajectory` | path → time-based trajectory (speed/jerk/steer-rate limits, gear-change stops, revalidation) |
-| `src/doraware/control` | LTV-MPC (OSQP), gear manager, trajectory follower |
-| `src/doraware/simulation` | Godot process/protocol, frame conversion, step coordinator |
-| `src/doraware/evaluation` | scenario conversion, metrics, judge, runner, reports, regression |
-| `src/doraware/nodes` | thin Dora node adapters |
+| `src/doraware/interfaces` | message types (VehicleState, Trajectory, ControlCommand, …) and the typed Arrow codec |
+| `src/doraware/planning` | planner adapters (State Lattice → `GeometricPath`) and planning policy |
+| `src/doraware/trajectory` | path → time-based trajectory generation and revalidation |
+| `src/doraware/control` | LTV-MPC, QP, vehicle model, gear manager, trajectory follower |
+| `src/doraware/simulation` | Godot process and protocol, frame conversion, step coordinator |
+| `src/doraware/evaluation` | scenario conversion, metrics, judge, runner, reports, regression, replay |
+| `src/doraware/nodes` | thin Dora node adapters around the modules above |
 | `simulator/godot` | Godot project (vehicle physics, actuators, collisions, visualization) |
-| `dataflows/closed_loop.yml` | Dora dataflow template |
-| `docs/` | architecture, MPC math, test plan, development plan, final report |
+| `dataflows/` | Dora dataflow template |
+| `configs/` | default configuration |
+| `scripts/` | setup, run and test entry points |
+| `tests/` | unit, Godot integration, end-to-end tests and the regression baseline |
+| `third_party/` | State Lattice planner (git submodule) |
 
 ## Documentation
 
-* [docs/architecture.md](docs/architecture.md) — components, messages, frames, time, lockstep, protocol
-* [docs/mpc.md](docs/mpc.md) — MPC model, linearisation, discretisation, cost, constraints
-* [docs/test_plan.md](docs/test_plan.md) — test levels, scenario classes, acceptance criteria
-* [docs/final_report.md](docs/final_report.md) — evaluation results
+* [Architecture](docs/architecture.md): components, messages, frames, time, lockstep, simulator protocol
+* [MPC](docs/mpc.md): model, linearisation, discretisation, cost, constraints
+* [Testing](docs/testing.md): test levels, scenario classes, acceptance criteria
+* [Evaluation](docs/evaluation.md): reference results and known limitations
+* [Contributing](CONTRIBUTING.md)
+
+## License
+
+[Apache License 2.0](LICENSE). The State Lattice planner submodule is distributed under its own license
+(Apache 2.0).

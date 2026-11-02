@@ -1,4 +1,4 @@
-# Test plan
+# Testing
 
 ## Levels
 
@@ -8,8 +8,11 @@
 | Integration | `tests/integration` (`-m godot`) | Godot vehicle through `GodotSimulator` (no Dora): directions/signs, rear-axle radius, actuator responses, gear logic, collisions, determinism, GUI = headless | `pytest tests/integration` |
 | End-to-end closed loop | `tests/e2e` (`-m e2e`) + runner | full Dora dataflow + Godot: B2, timing variants, fault injection, determinism | `pytest tests/e2e`, `scripts/run_sim.sh` |
 | Scenario suites | runner | all 107 fixed scenarios + 100 seeded random scenarios | `scripts/test_all.sh` |
-| Regression | runner + baseline | regression set vs. `results/regression_baseline.json` | `scripts/test_regression.sh` |
+| Regression | runner + baseline | regression set vs. `tests/regression/baseline.json` | `scripts/test_regression.sh` |
 | Planner (upstream) | submodule | `pytest tests`, `run_tests.py --regression`, `--all --random 100` | as documented upstream |
+
+All Python test commands should run from the repository's virtual environment
+(`source .venv/bin/activate`). Results of e2e tests are kept under `results/runs/e2e/` for inspection.
 
 ## Scenario classification (from the original `Expectation`)
 
@@ -37,7 +40,7 @@ sweeps) are additionally covered by the upstream unit tests (301 tests).
 Geometric safety margin of the plan (planner guarantee, 0.1 m) and the actual minimum clearance of the
 simulated vehicle are reported separately (`min_clearance_planned`, `min_clearance_actual`).
 
-## Required system tests (PROJECT_GOAL §9.3)
+## System tests (`tests/e2e/test_closed_loop.py`)
 
 1. planner 10 Hz / controller 50 Hz / physics 100 Hz (default config) — B2 e2e.
 2. trajectory time step 0.02 / 0.05 / 0.1 s — e2e.
@@ -49,3 +52,17 @@ simulated vehicle are reported separately (`min_clearance_planned`, `min_clearan
 8. planner timeout (silent trajectory generator) → safe stop — `fault_injection.planner_silence_after`.
 9. reproducibility — two identical runs give identical state logs.
 10. GUI vs headless — identical physics results (integration test with display; e2e when available).
+
+## Updating the regression baseline
+
+`tests/regression/baseline.json` stores pass/fail and the goal/tracking errors of the
+regression scenario set (`REGRESSION_IDS` in `src/doraware/evaluation/regression.py`).
+A run fails if a passing scenario now fails or if an error grows beyond the tolerance.
+After an intentional, reviewed behaviour change:
+
+```bash
+python -m doraware.evaluation.regression --update-baseline
+```
+
+and commit the new baseline together with the change, stating why the numbers moved.
+Never loosen the acceptance criteria or the tolerances to make a run pass.

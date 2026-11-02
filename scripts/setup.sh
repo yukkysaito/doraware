@@ -10,7 +10,7 @@ command -v uv >/dev/null || { echo "uv is required: https://docs.astral.sh/uv/";
 [ -d .venv ] || uv venv --python 3.12 .venv
 # shellcheck disable=SC1091
 source .venv/bin/activate
-uv pip install -e .
+uv pip install -e ".[dev]"
 
 mkdir -p tools
 if [ ! -x tools/godot ]; then
