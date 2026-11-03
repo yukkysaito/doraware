@@ -185,8 +185,11 @@ The planners need a `LaneMap` and a route. Candidates for building one in a worl
 
 * **PLATEAU road LOD3** (`tran:TrafficArea` with function 1010 車線, lanes as
   surfaces): where a dataset has LOD3, lane polygons can be turned into centrelines
-  and neighbours. Caveats: LOD3 exists only in parts of some cities (the built-in
-  tiles have LOD2 carriageways, not lanes), lane direction and connectivity at
+  and neighbours. Caveats: LOD3 exists only in parts of some cities, and not every
+  LOD3 dataset has lanes (`kamata` / `heiwajima` have LOD2 carriageways and LOD1 roads;
+  `nishishinjuku` has LOD3 road surfaces with the functions 1000 / 1020 / 2000 / 3000 only,
+  i.e. carriageway, intersection, sidewalk, island, and no 1010 lane polygons), lane
+  direction and connectivity at
   intersections are not encoded and must be inferred, and the surfaces are 2D.
 * **PLATEAU road LOD2** (`surfaces.json`, carriageway polygons): enough for a
   drivable-area check or a costmap, not for lanes.
