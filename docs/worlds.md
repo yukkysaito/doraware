@@ -157,7 +157,8 @@ controls); the teleop node turns it into the same `ControlCommand` and
 `VehicleSignalCommand` the controller and the signal decider send, so the vehicle,
 the recording and the evaluation are those of any run. The run ends when the window
 is closed and passes if the drive was collision-free, stayed inside the world and the command
-path worked (no command timeouts, commands within the vehicle limits, controller rate).
+path worked (no command timeouts, commands within the vehicle limits, controller rate and
+compute budget, no gear change while moving).
 For a reproducible drive without a keyboard, use a scripted operator
 (`dataflows/manual_scripted.yml`, `teleop.script`; see `tests/e2e`).
 

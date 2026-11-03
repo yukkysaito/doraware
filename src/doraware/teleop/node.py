@@ -36,6 +36,8 @@ def main() -> None:
     params = TeleopParams.from_config(rt.cfg["teleop"]["driver"])
     validity = float(timing["command_validity"])
     act = rt.cfg["vehicle"]["actuator"]
+    if act.get("jerk_limit") is not None and float(act["jerk_limit"]) <= 0.0:   # fail at start-up, not at the scene
+        raise ValueError(f"vehicle.actuator.jerk_limit must be > 0 (or null for none), got {act['jerk_limit']}")
     shift_timing = dict(actuator_dead_time=float(act.get("acceleration_dead_time") or 0.0),
                         actuator_time_constant=float(act.get("acceleration_time_constant") or 0.0),
                         gear_shift_time=float(act.get("gear_shift_time") or 0.0),

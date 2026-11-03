@@ -8,7 +8,8 @@ PARK (checked to be on a carriageway and clear of buildings for the run's
 vehicle), and there is no goal: a human operator drives (``dataflows/manual.yml``,
 ``doraware drive``) and the run is judged as a free drive (collision-free,
 inside the world's bounds, command path working: no command timeouts,
-commands within the vehicle limits, controller rate). Autonomous scenarios in a world (lanes, routes,
+commands within the vehicle limits, controller rate and compute budget,
+no gear change while moving). Autonomous scenarios in a world (lanes, routes,
 goals) are future work (docs/worlds.md).
 """
 from __future__ import annotations

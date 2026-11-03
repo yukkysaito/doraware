@@ -23,7 +23,7 @@ All Python test commands should run from the repository's virtual environment
 | invalid_input | `expect_exception` (G6) or `expected_status ∈ {start,goal}_in_collision` (G4, G5, G7) | rejection with the expected status, vehicle stays still |
 | parameter | no expectation (I/J/K/L sweeps, F-* model comparisons, C4/D4/D5) | if planned: goal reached safely; if rejected: vehicle stays still |
 | randomized | `N-000…N-099`, seed 42 | if planned: goal reached; if rejected: only when the product spec allows a rejection |
-| free_drive | `city` scenarios (a human or scripted operator drives a world) | no plan, no goal: the run ends when the operator closes the simulator (or at `max_sim_time`; collisions do not end it); passes if collision-free and inside the world and the command path worked (no command timeouts, commands within the vehicle limits, controller rate, no gear change while moving) |
+| free_drive | `city` scenarios (a human or scripted operator drives a world) | no plan, no goal: the run ends when the operator closes the simulator (or at `max_sim_time`; collisions do not end it); passes if collision-free and inside the world and the command path worked (no command timeouts, commands within the vehicle limits, controller rate and compute budget, no gear change while moving) |
 
 Any run ends as `aborted` (failed) when the simulator is closed by its user (except a free drive)
 or when the sim bridge ends without a verdict (e.g. the simulator could not start).

@@ -3,7 +3,8 @@
 #   doraware drive kamata                            # = doraware run --config configs/drive.yaml --scenario kamata --gui
 # The GUI keyboard is the operator (keys: [H] in the window); the run ends when the
 # window is closed and is judged as a free drive (collision-free, inside the world, command path
-# working: no command timeouts, commands within the vehicle limits, controller rate).
+# working: no command timeouts, commands within the vehicle limits, controller rate and compute
+# budget, no gear change while moving).
 dataflow: dataflows/manual.yml
 
 timing:
