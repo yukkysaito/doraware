@@ -110,8 +110,10 @@ worlds: building footprints cover 0.6 % (`kamata`) and 0.1 % (`heiwajima`) of th
 carriageway area, mostly as slivers along road edges (a few decimetres); two buildings
 per world lie partly on a carriageway in the source data itself. In the GUI, the building
 footprints projected with the top camera's geometry match the rendered buildings best at a shift of
-0 px (searched over ±12 px at about 0.4 px/m) for both `kamata` and `heiwajima`, so display and
-physics share the same frame; `tests/integration/test_prepared_worlds.py` checks the data side
+0 px (searched over ±12 px at about 0.4 px/m) for both `kamata` and `heiwajima`; with the
+perspective overview camera, footprints projected on the ground match within 1 / 4 px (the residual
+upward offset is the building bodies rising above their footprints). Display and physics share the
+same frame; `tests/integration/test_prepared_worlds.py` checks the data side
 (mesh vertices within 5 cm of every wall corner).
 
 ## In the simulator
