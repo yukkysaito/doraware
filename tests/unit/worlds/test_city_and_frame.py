@@ -77,3 +77,17 @@ def test_bad_spawn_points_are_refused_at_prepare_and_at_drive(world, tmp_path):
     p.write_text(y.safe_dump(d))
     with pytest.raises(ValueError, match="drivable"):
         CityScenarios().build("testworld/inside", 0, load_config())
+
+
+def test_worlds_prepared_by_an_older_doraware_are_prepared_again(world):
+    import json as j
+    from doraware.worlds.registry import prepared_world, world_dir
+    assert prepare("testworld") == 0
+    mp = world_dir("testworld") / "manifest.json"
+    d = j.loads(mp.read_text())
+    d["format"] = 1
+    mp.write_text(j.dumps(d))
+    assert prepared_world("testworld") is None
+    with pytest.raises(RuntimeError, match="--force"):
+        require_world("testworld")
+    assert prepare("testworld") == 0 and prepared_world("testworld") is not None     # rebuilt without --force

@@ -3,6 +3,7 @@
 // storey height ~3.2 m, bays ~3 m, a recessed glass band per storey with a
 // little variation per window. Horizontal faces keep the plain wall colour.
 shader_type spatial;
+render_mode cull_disabled;   // PLATEAU wall orientation is not reliable (the glTF material is double sided)
 
 uniform vec3 wall_color : source_color = vec3(0.8);
 uniform float storey = 3.2;      // [m]

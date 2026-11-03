@@ -212,3 +212,13 @@ def test_a_lost_simulator_ends_any_run_as_a_failure():
         j.on_simulator_lost(2.0)
         v = j.update(2.0)
         assert v.done and not v.passed and v.outcome == "aborted" and "unexpectedly" in v.reasons[0]
+
+
+def test_a_free_drive_closed_at_once_is_not_failed_for_its_command_rate():
+    from doraware.interfaces import ControlCommand
+    j, m = _judge({"scenario_class": "free_drive", "plan_expected": None})
+    m.on_state(_state(0.0, 5.0))
+    m.on_command(ControlCommand(header=Header(stamp=0)))
+    j.on_simulator_stopped(0.02)
+    v = j.update(0.02)
+    assert v.done and v.passed, v.reasons

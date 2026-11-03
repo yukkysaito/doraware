@@ -29,7 +29,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-FORMAT = 1
+FORMAT = 2     # 2: footprints with all building parts and holes, raised sidewalks with kerbs
+
+
+class OutdatedWorld(ValueError):
+    """The world was prepared by an older doraware (manifest format): prepare it again."""
 MANIFEST = "manifest.json"
 LAYER_KINDS = ("buildings", "roads", "bridges", "terrain", "other")
 
@@ -61,7 +65,8 @@ class WorldManifest:
 
     def validate(self, directory: Path) -> None:
         if self.format != FORMAT:
-            raise ValueError(f"world {self.name!r}: manifest format {self.format}, expected {FORMAT}")
+            raise OutdatedWorld(f"world {self.name!r} was prepared with manifest format {self.format}, this "
+                                f"doraware needs {FORMAT}: doraware world prepare {self.name} --force")
         if not self.attribution:
             raise ValueError(f"world {self.name!r}: attribution is required")
         xmin, xmax, ymin, ymax = self.bounds
@@ -91,6 +96,9 @@ def load_manifest(directory: Path) -> WorldManifest:
     if not path.is_file():
         raise FileNotFoundError(f"{path} not found: prepare the world first (doraware world prepare <name>)")
     d = json.loads(path.read_text(encoding="utf-8"))
+    if d.get("format") != FORMAT:
+        raise OutdatedWorld(f"world {d.get('name')!r} was prepared with manifest format {d.get('format')}, this "
+                            f"doraware needs {FORMAT}: doraware world prepare {d.get('name')} --force")
     d["layers"] = [WorldLayer(**x) for x in d.get("layers", [])]
     d["bounds"] = tuple(d.get("bounds", (0.0, 0.0, 0.0, 0.0)))
     m = WorldManifest(**d)

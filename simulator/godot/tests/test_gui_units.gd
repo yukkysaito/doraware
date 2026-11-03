@@ -89,4 +89,31 @@ func _test_gltf() -> void:
 				check(m.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC,
 					"anisotropic filtering")
 	check(textured, "the building layer is textured")
+	var facades := 0
+	for mi in meshes:
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		for i in mesh.get_surface_count():
+			var sm := mesh.surface_get_material(i) as ShaderMaterial
+			if sm != null and sm.resource_name.begins_with("wall_"):
+				facades += 1
+				check(sm.shader.code.contains("cull_disabled"), "facades are double sided")
+	check(facades > 0, "untextured walls get the generated facade")
 	node.free()
+	var roads_path := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--roads="):
+			roads_path = a.substr(8)
+	if roads_path == "":
+		return
+	var roads: Node3D = WorldView._load_gltf(roads_path)
+	var kerbs := 0
+	for mi in roads.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		for i in mesh.get_surface_count():
+			var m := mesh.surface_get_material(i) as BaseMaterial3D
+			if m != null and m.resource_name == "road_sidewalk":
+				kerbs += 1
+				check(m.cull_mode == BaseMaterial3D.CULL_DISABLED, "kerbs stay double sided")
+				check(m.detail_enabled, "road surfaces get their grain")
+	check(kerbs > 0, "the sidewalk layer is loaded")
+	roads.free()

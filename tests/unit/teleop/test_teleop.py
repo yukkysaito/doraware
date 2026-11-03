@@ -92,3 +92,25 @@ def test_script_holds_steps_and_parses_enums():
     for bad, msg in (([], "no steps"), ([{"t": 1.0}, {"t": 0.5}], "not after"), ([{"t": 0, "speed": 1}], "unknown")):
         with pytest.raises(ValueError, match=msg):
             OperatorScript(bad)
+
+
+def test_a_brake_held_across_a_shift_into_reverse_never_propels():
+    """Hold the brake, then select REVERSE: the command ramps to zero at the standstill, the
+    shift is requested only then, and in REVERSE the held brake never becomes propulsion."""
+    d = TeleopDriver(TeleopParams(), VP)
+    gear, prev, shift_at = Gear.DRIVE, 0.0, None
+    for k in range(400):
+        t = T + k * to_ns(0.02)
+        speed = max(3.0 - 0.06 * k, 0.0)                  # braking to a stop
+        o = op(brake=1.0, gear=Gear.REVERSE if k >= 60 else Gear.DRIVE)
+        o.header.stamp = t
+        c, _ = d.command(o, state(speed=speed, gear=gear), t, 0.1)
+        assert abs(c.target_acceleration - prev) <= VP.max_jerk * 0.02 + 1e-9
+        prev = c.target_acceleration
+        if c.gear_request == Gear.REVERSE and shift_at is None:
+            assert c.target_acceleration == 0.0
+            shift_at = k
+            gear = Gear.REVERSE                            # the vehicle engages it (shift time not modelled here)
+        if gear == Gear.REVERSE:
+            assert c.target_acceleration * -1.0 <= 0.0     # never along the reverse direction
+    assert shift_at is not None

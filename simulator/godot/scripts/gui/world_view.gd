@@ -107,6 +107,7 @@ func _build_world(world: Dictionary, b: Vector4) -> void:
 
 
 ## Parking lot / road scenes: linear tone mapping so the overlay colours match the legend.
+## Restores every setting _city_look() changes (the GUI may show both kinds of scene).
 func _lot_look() -> void:
 	var e := env_res
 	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
@@ -117,9 +118,14 @@ func _lot_look() -> void:
 	e.ssil_enabled = false
 	e.ssao_radius = 1.2
 	e.ssao_intensity = 1.6
+	e.ssao_detail = 0.5
 	e.fog_density = 0.0007
+	e.fog_light_color = Color(0.62, 0.66, 0.72)
+	e.fog_aerial_perspective = 0.0
 	e.ambient_light_energy = 0.75
+	e.ambient_light_color = Color(0, 0, 0)
 	e.ambient_light_sky_contribution = 1.0
+	sun.shadow_blur = 1.5
 	sun.light_energy = 1.0
 	sun.light_color = Color(1.0, 0.97, 0.92)
 	sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(35), 0)
@@ -196,6 +202,7 @@ static func _load_gltf(path: String) -> Node3D:
 static func _surface(m: BaseMaterial3D) -> Material:
 	var g := _ground_mat(m.albedo_color)
 	g.resource_name = m.resource_name
+	g.cull_mode = m.cull_mode           # kerbs are double sided, like the converter's material
 	g.roughness = 0.9 if m.resource_name != "road_carriageway" else 0.82
 	return g
 

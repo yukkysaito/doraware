@@ -117,3 +117,17 @@ def test_atlas_packs_and_remaps_into_each_slot(tmp_path):
     a.remap("i0", np.array([[1.5, 0.0]]))
     assert a.clamped == 1
     assert a.encode(0)[:2] == b"\xff\xd8"                     # JPEG
+
+
+def test_kerbs_face_away_from_the_raised_surface():
+    from doraware.worlds.plugins.plateau.source import _kerb
+    square = np.array([[0, 0], [4, 0], [4, 4], [0, 4]], float)            # counter-clockwise
+    for ring, hole, inward in ((square, False, False), (square[::-1], False, False),
+                               (square, True, True), (square[::-1], True, True)):
+        v, q = _kerb(ring, 0.15, hole=hole)
+        tri = v[q]
+        n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        centre = tri.mean(axis=1)[:, :2] - [2.0, 2.0]
+        outward = np.sum(n[:, :2] * centre, axis=1) > 0
+        assert np.all(outward != inward) and np.allclose(n[:, 2], 0.0)
+        assert np.isclose(v[:, 2].max(), 0.15)

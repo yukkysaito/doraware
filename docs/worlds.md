@@ -94,9 +94,11 @@ buildings, and `nishishinjuku` has photo-textured LOD2 almost everywhere plus LO
    triangulation in each polygon's plane (no new vertices, holes kept), facade
    textures packed into 4096 px atlases with padded edges, one GLB per layer and
    tile, split into chunks (`chunk_size`) for culling.
-6. **Write** `manifest.json` (worlds/manifest.py), `collision.json` (building
+6. **Write** `manifest.json` (worlds/manifest.py, format 2; a world prepared by an
+   older doraware is not loaded and is prepared again), `collision.json` (building
    footprints: the union of the bottom faces of all LOD1 solids of a building, all
-   its parts, with courtyards as holes; map frame) and `surfaces.json` (road surfaces by
+   its parts, with courtyards as holes, or of its LOD2 ground surfaces without LOD1;
+   buildings without either are counted in the notes; map frame) and `surfaces.json` (road surfaces by
    class, map frame), then check that every spawn point's vehicle footprint is on a
    drivable surface (carriageway or parking) and at least 0.5 m from a building wall
    (`worlds/check.py`). A world that fails the check is not marked as prepared, and the

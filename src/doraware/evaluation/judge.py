@@ -233,8 +233,11 @@ class ScenarioJudge:
     def _integrity_reasons(self, s: Dict) -> List[str]:
         """The command path worked: commands within the vehicle limits, none missing
         (lockstep), no gear change while moving, the commanding node fast enough.
-        Checked for every run that moved under commands (planned and free drives)."""
+        Checked for planned runs and free drives."""
         c, r = self.cfg, self._constraint_reasons(s)
+        # a free drive ended before any command could be measured (< 3 commands) and that never
+        # moved has no command rate to judge; any other run without a rate fails
+        moved_little = "controller_frequency" not in s and self.m.max_displacement() <= self.cfg["rejection_max_motion"]
         if s.get("command_timeouts", 0):
             r.append(f"{s['command_timeouts']} control command timeouts (emergency braking / lockstep broken)")
         if s.get("gear_changes_while_moving", 0):
@@ -243,7 +246,7 @@ class ScenarioJudge:
         if s.get("controller_compute_time_p95_ms", 0.0) > budget_ms:
             r.append(f"controller p95 compute {s['controller_compute_time_p95_ms']:.1f} ms > {budget_ms:.0f} ms "
                      f"(not real-time capable at {c['min_controller_hz']:g} Hz)")
-        if s.get("controller_frequency", 0.0) < c["min_controller_hz"]:
+        if s.get("controller_frequency", 0.0) < c["min_controller_hz"] and not (self.free_drive and moved_little):
             r.append(f"controller frequency {s.get('controller_frequency', 0):.1f} Hz")
         return r
 

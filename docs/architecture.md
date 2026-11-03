@@ -180,7 +180,9 @@ Rules:
   teleop node maps them with the vehicle's limits (accelerator along the
   engaged gear, brake against it and winning over the accelerator, coasting
   with neither; commands rate limited by `max_jerk` and `max_steer_rate` like
-  any command source), so input devices never need vehicle parameters. Like
+  any command source; a selected gear is requested only once the commanded
+  acceleration is zero, because the sign's meaning flips with the gear), so
+  input devices never need vehicle parameters. Like
   commands, it is a complete state per message. A stale (`teleop.driver.input_timeout`)
   or inactive input brakes the vehicle to a standstill.
 

@@ -3,15 +3,19 @@
 Maps an :class:`OperatorInput` (steering wheel, pedals, gear selector, signal
 switches) to the commands every other driver of the vehicle uses:
 
-* steering: ``steering * max_steer_angle`` (the actuator applies its own rate
-  limit, as for any command);
+* steering: ``steering * max_steer_angle``;
 * longitudinal: the accelerator drives in the direction of the engaged gear
   (``accelerator * max_acceleration``), the brake decelerates
   (``brake * max_deceleration``) and wins over the accelerator; with no pedal
   the car coasts with ``coast_deceleration`` (engine braking). The sign
   follows ``ControlCommand``: positive along base_link x, so in REVERSE
   driving is negative and braking positive;
-* gear: the selector position is requested (``Gear.NONE`` keeps the gear);
+* gear: the selector position is requested (``Gear.NONE`` keeps the gear),
+  but only once the commanded acceleration is zero: the meaning of its sign
+  flips with the gear (ControlCommand), so a brake still applied across a
+  shift into REVERSE would become propulsion. With a shift pending at a
+  standstill the brake command ramps to zero (the vehicle holds while it
+  shifts and does not move without propulsion), then the shift is requested;
 * signals: the lever and switch positions;
 * an inactive operator, or an input older than ``input_timeout``, brakes the
   vehicle to a standstill with ``inactive_deceleration`` and keeps the gear;
@@ -76,8 +80,11 @@ class TeleopDriver:
             d = _DIRECTION.get(Gear(state.gear), 0.0)
             brake = _clip(op.brake, 0.0, 1.0)
             pedal = _clip(op.accelerator, 0.0, 1.0)
+            shift_pending = req not in (Gear.NONE, Gear(state.gear))
             if brake > 0.0:
-                accel = against * brake * float(self.v.max_deceleration)
+                # at a standstill with a shift pending the brake is released for the shift
+                # (the vehicle holds while shifting); otherwise it brakes / holds
+                accel = 0.0 if shift_pending and not moving else against * brake * float(self.v.max_deceleration)
             elif pedal > 0.0 and d != 0.0:
                 accel = d * pedal * float(self.v.max_acceleration)
             else:
@@ -90,6 +97,8 @@ class TeleopDriver:
         accel = _toward(last_accel, accel, float(self.v.max_jerk) * dt)
         steer = _toward(last_steer, steer, float(self.v.max_steer_rate) * dt)
         self._last = (t_ns, accel, steer)
+        if accel != 0.0:
+            req = Gear.NONE              # shift only with no acceleration commanded (see above)
         cmd = ControlCommand(target_acceleration=accel, target_steering_angle=steer, gear_request=req,
                              valid_until=int(t_ns + validity * 1e9))
         sig = None

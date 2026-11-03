@@ -188,6 +188,9 @@ class PlateauSource:
         if stats["wallless"]:
             notes.append(f"{stats['wallless']} structures without walls (building class 3003/3004: canopies, "
                          "arcades) are shown by their roofs only and are not collision walls.")
+        if stats["no_footprint"]:
+            notes.append(f"{stats['no_footprint']} buildings have no collision footprint (no downward bottom face "
+                         "in LOD1 and no LOD2 ground surface); they are displayed but not walls.")
         if stats["skipped_polygons"]:
             notes.append(f"{stats['skipped_polygons']} degenerate polygons were skipped.")
         return WorldManifest(
@@ -255,7 +258,10 @@ class PlateauSource:
                 else:
                     roof = p.kind in ("roof", "ceiling") or (p.kind == "lod1" and _faces_up(verts))
                     parts[(chunk, "roof" if roof else group)].append((verts, idx, None))
-            for k, poly in enumerate([] if wallless else _building_footprints(obj, self)):
+            outline = [] if wallless else _building_footprints(obj, self)
+            if not wallless and not outline:
+                stats["no_footprint"] += 1       # e.g. a solid whose bottom face is mis-oriented: reported
+            for k, poly in enumerate(outline):
                 poly = shapely.geometry.polygon.orient(poly, 1.0)            # outer ring counter-clockwise
                 fps.append({"id": obj.gml_id if k == 0 else f"{obj.gml_id}#{k}", "kind": "building",
                             "points": np.round(np.asarray(poly.exterior.coords)[:-1], 3).tolist(),
@@ -333,8 +339,8 @@ class PlateauSource:
                 lo, hi = np.minimum(lo, xy.min(axis=0)), np.maximum(hi, xy.max(axis=0))
                 parts[(self._chunk(xy), cls)].append((verts, idx))
                 if cls in _KERB:
-                    for r in rings:
-                        parts[(self._chunk(xy), cls)].append(_kerb(r[:, :2], _ROAD[cls][1]))
+                    for k, r in enumerate(rings):    # holes (tree pits, cut-outs): kerbs face into the hole
+                        parts[(self._chunk(xy), cls)].append(_kerb(r[:, :2], _ROAD[cls][1], hole=k > 0))
                 surfaces.append({"id": obj.gml_id, "class": cls,
                                  "points": np.round(rings[0][:, :2], 3).tolist(),
                                  "holes": [np.round(r[:, :2], 3).tolist() for r in rings[1:]]})
@@ -361,8 +367,9 @@ class PlateauSource:
         return WorldLayer(f"roads_{code}", "roads", name, triangles), (lo, hi)
 
 
-def _kerb(ring_xy: np.ndarray, height: float) -> Tuple[np.ndarray, np.ndarray]:
-    """Vertical faces along a ring from z = 0 to ``height``, facing outwards."""
+def _kerb(ring_xy: np.ndarray, height: float, hole: bool = False) -> Tuple[np.ndarray, np.ndarray]:
+    """Vertical faces along a ring from z = 0 to ``height``, facing away from the
+    raised surface: outwards for an outer ring, into the hole for a hole."""
     a = ring_xy
     b = np.roll(ring_xy, -1, axis=0)
     n = len(a)
@@ -370,7 +377,7 @@ def _kerb(ring_xy: np.ndarray, height: float) -> Tuple[np.ndarray, np.ndarray]:
     verts = np.concatenate([np.hstack([a, z0]), np.hstack([b, z0]), np.hstack([b, z1]), np.hstack([a, z1])])
     k = np.arange(n)
     quads = np.stack([k, k + n, k + 2 * n, k, k + 2 * n, k + 3 * n], axis=1).reshape(-1, 3)
-    if _signed_area(ring_xy) < 0:                     # face outwards
+    if (_signed_area(ring_xy) < 0) != hole:            # counter-clockwise outer ring faces outwards
         quads = quads[:, ::-1]
     return verts, quads
 

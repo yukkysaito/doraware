@@ -21,6 +21,6 @@ plateau:
   attribution:
     - 出典：「3D都市モデル（Project PLATEAU）大田区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023）を加工して作成
     - "Source: PLATEAU 3D city model of Ota City (FY2023), MLIT Japan; modified by doraware (flattened, triangulated, textures re-packed)"
-spawn_points:                         # map frame [m, rad]; checked to be on a carriageway by prepare and drive
+spawn_points:                         # map frame [m, rad]; checked to be on a carriageway / parking by prepare and drive
   - {name: east_exit, x: 100.0, y: 12.0, yaw: 0.087}     # east of JR Kamata, heading east
   - {name: west_exit, x: -98.0, y: 0.0, yaw: 1.134}      # west exit bus terminal, heading north-east

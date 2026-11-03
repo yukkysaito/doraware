@@ -26,7 +26,7 @@ import yaml
 
 from doraware.core.config import REPO_ROOT
 from doraware.core.registry import Registry
-from doraware.worlds.manifest import WorldManifest, load_manifest
+from doraware.worlds.manifest import OutdatedWorld, WorldManifest, load_manifest
 
 WORLDS_DIR = REPO_ROOT / "data" / "worlds"
 
@@ -99,15 +99,19 @@ def require_world(name: str) -> Tuple[Path, WorldManifest]:
     """Directory and manifest of the prepared world ``name``; a clear error if it
     was not prepared (worlds are prepared explicitly: downloads need consent to
     the data's terms and take time)."""
-    m = prepared_world(name)
-    if m is None:
-        raise RuntimeError(f"world {name!r} is not prepared; run: doraware world prepare {Path(name).stem}")
+    try:
+        m = load_manifest(world_dir(Path(name).stem))
+    except FileNotFoundError:
+        raise RuntimeError(f"world {name!r} is not prepared; run: doraware world prepare {Path(name).stem}") from None
+    except OutdatedWorld as e:
+        raise RuntimeError(str(e)) from None
     return world_dir(Path(name).stem), m
 
 
 def prepared_world(name: str) -> Optional[WorldManifest]:
-    """The manifest of a prepared world, or None if it was not prepared."""
+    """The manifest of a prepared world, or None if it was not prepared (or was
+    prepared by an older doraware: then it is prepared again)."""
     try:
         return load_manifest(world_dir(Path(name).stem))
-    except FileNotFoundError:
+    except (FileNotFoundError, OutdatedWorld):
         return None
