@@ -23,7 +23,15 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-03, current code: plugin layout, perception and lane interfaces, map loaders
+Latest check (2026-11-04, current code: worlds (PLATEAU city models), manual driving (teleop,
+`OperatorInput`), evaluator / bridge robustness; 8 parallel workers): pytest 233 unit, 32 integration
+(Godot) and 30 end-to-end pass (including a scripted manual drive in a hand-written world);
+regression passed; **207 / 207** parking scenarios pass (186 goal reached, median 7 mm / 0.19°, no
+collisions, no command timeouts, longest lockstep wait 0.13 s) and the 8 road scenarios pass. The
+city worlds themselves are not part of the suites (their data is downloaded by the user, see
+[worlds.md](worlds.md)); manual drives were checked in the GUI with injected key presses.
+
+Previous check (2026-11-03, code before the worlds: plugin layout, perception and lane interfaces, map loaders
 (Lanelet2, OpenDRIVE), road scenarios; 8 parallel workers): pytest 204 unit, 30 integration and 27
 end-to-end pass (including the six road scenarios and a failing planner plugin); regression passed;
 **207 / 207** parking scenarios pass (186 goal reached, median 7 mm / 0.19°, no collisions, no
