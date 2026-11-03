@@ -1,8 +1,9 @@
 """A tiny, hand-written PLATEAU-style CityGML archive for tests (no PLATEAU data).
 
 One 3rd-order mesh tile with a 10 m x 8 m building (LOD1 solid; LOD2 walls,
-roof and ground, one wall textured) and a road along it (LOD1 surface; LOD2
-carriageway and sidewalk traffic areas), around ORIGIN.
+roof and ground, one wall textured), a canopy over the road (a structure
+without walls, building class 3003, LOD1 only) and a road along them (LOD1
+surface; LOD2 carriageway and sidewalk traffic areas), around ORIGIN.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ _M_LON = 111319.49 * math.cos(math.radians(35.0005))
 BUILDING = [(5.0, 5.0), (15.0, 5.0), (15.0, 13.0), (5.0, 13.0)]   # map x, y [m], CCW from above
 HEIGHT = 9.0
 BASE = 2.5                              # [m] T.P. height of the building's base (flattened away)
+CANOPY = [(25.0, -3.0), (30.0, -3.0), (30.0, 3.0), (25.0, 3.0)]   # over the road, 4 m high
 ROAD = [(-20.0, -4.0), (40.0, -4.0), (40.0, 4.0), (-20.0, 4.0)]
 SIDEWALK = [(-20.0, 4.0), (40.0, 4.0), (40.0, 6.0), (-20.0, 6.0)]
 
@@ -77,10 +79,17 @@ def building_gml() -> str:
            '<app:target uri="#w0"><app:TexCoordList><app:textureCoordinates ring="#w0_r">'
            '0 0 1 0 1 1 0 1 0 0</app:textureCoordinates></app:TexCoordList></app:target>'
            '</app:ParameterizedTexture></app:surfaceDataMember></app:Appearance></app:appearanceMember>')
+    cb = [(x, y, 0.0) for x, y in CANOPY]
+    ct = [(x, y, 4.0) for x, y in CANOPY]
+    canopy = "".join(_member(_poly(f"c{i}", p)) for i, p in enumerate(
+        [cb[::-1], ct] + [[cb[i], cb[(i + 1) % 4], ct[(i + 1) % 4], ct[i]] for i in range(4)]))
     return (_header() + app + '<core:cityObjectMember><bldg:Building gml:id="bldg_test">'
-            '<gml:name>test building</gml:name><bldg:usage>411</bldg:usage>'
+            '<gml:name>test building</gml:name><bldg:class>3001</bldg:class><bldg:usage>411</bldg:usage>'
             f'<bldg:lod1Solid><gml:Solid><gml:exterior><gml:CompositeSurface>{solid}</gml:CompositeSurface>'
             f'</gml:exterior></gml:Solid></bldg:lod1Solid>{lod2}</bldg:Building></core:cityObjectMember>'
+            '<core:cityObjectMember><bldg:Building gml:id="bldg_canopy"><bldg:class>3003</bldg:class>'
+            f'<bldg:lod1Solid><gml:Solid><gml:exterior><gml:CompositeSurface>{canopy}</gml:CompositeSurface>'
+            '</gml:exterior></gml:Solid></bldg:lod1Solid></bldg:Building></core:cityObjectMember>'
             '</core:CityModel>')
 
 

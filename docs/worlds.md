@@ -80,6 +80,9 @@ Built-in worlds, both from the PLATEAU 3D city model of Ota City, Tokyo (FY2023)
    a flat world an elevated deck would hang over the roads it should carry. Ota City
    is flat (a few metres of relief), so the error is small, but slopes, embankments
    and overpasses are not represented.
+   Structures without walls (building class 3003 / 3004 普通・堅ろう無壁舎: canopies,
+   arcades, carports) are shown by their roofs only and are not walls, so the road
+   under them stays drivable (239 of them in `kamata`).
 5. **Mesh** (`worlds/mesh.py`, `atlas.py`, `gltf.py`): constrained Delaunay
    triangulation in each polygon's plane (no new vertices, holes kept), facade
    textures packed into 4096 px atlases with padded edges, one GLB per layer and
@@ -88,6 +91,12 @@ Built-in worlds, both from the PLATEAU 3D city model of Ota City, Tokyo (FY2023)
    footprints from the LOD1 solids, map frame) and `surfaces.json` (road surfaces by
    class, map frame), then check that every spawn point's vehicle footprint is on a
    carriageway and at least 0.5 m from a building wall (`worlds/check.py`).
+
+**Accuracy.** Buildings and roads come from the same dataset and the same projection,
+so they line up as well as the data does (地図情報レベル2500). Checked on the built-in
+worlds: building footprints cover 0.6 % (`kamata`) and 0.1 % (`heiwajima`) of the
+carriageway area, mostly as slivers along road edges (a few decimetres); two buildings
+per world lie partly on a carriageway in the source data itself.
 
 ## In the simulator
 

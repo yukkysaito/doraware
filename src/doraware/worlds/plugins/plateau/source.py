@@ -49,6 +49,10 @@ _USAGE_GROUP = {"411": "house", "412": "house", "413": "house", "414": "house", 
 _WALL = {"house": (0.86, 0.84, 0.80), "office": (0.76, 0.79, 0.83), "commerce": (0.82, 0.80, 0.78),
          "public": (0.84, 0.81, 0.74), "industry": (0.72, 0.74, 0.73), "other": (0.80, 0.80, 0.79)}
 _ROOF = (0.47, 0.48, 0.50)
+# 普通無壁舎 / 堅ろう無壁舎 (codelists/Building_class.xml): roofed structures without walls
+# (canopies, arcades, carports). Only their roofs are shown and they are not walls: a car
+# passes under them, and in the flat world their solid would block the road below.
+WALLLESS_CLASSES = ("3003", "3004")
 # Road surfaces by function (codelists/TrafficArea_function.xml, AuxiliaryTrafficArea_function.xml):
 # (material, height above the ground [m], for draw order without z-fighting)
 _ROAD = {"carriageway": ((0.15, 0.155, 0.17), 0.004), "sidewalk": ((0.42, 0.41, 0.39), 0.012),
@@ -175,6 +179,9 @@ class PlateauSource:
         ]
         if stats["uv_clamped"]:
             notes.append(f"{stats['uv_clamped']} textured rings had coordinates outside [0, 1] (clamped).")
+        if stats["wallless"]:
+            notes.append(f"{stats['wallless']} structures without walls (building class 3003/3004: canopies, "
+                         "arcades) are shown by their roofs only and are not collision walls.")
         if stats["skipped_polygons"]:
             notes.append(f"{stats['skipped_polygons']} degenerate polygons were skipped.")
         return WorldManifest(
@@ -224,7 +231,12 @@ class PlateauSource:
             lo, hi = np.minimum(lo, xy.min(axis=0)), np.maximum(hi, xy.max(axis=0))
             chunk = self._chunk(xy)
             group = _USAGE_GROUP.get(obj.usage, "other")
+            wallless = obj.cls in WALLLESS_CLASSES
+            if wallless:
+                stats["wallless"] += 1
             for p, rings in zip(polys, proj):
+                if wallless and not _is_roof(p.kind, rings[0]):
+                    continue
                 tri = triangulate(rings)
                 if tri is None:
                     stats["skipped_polygons"] += 1
@@ -237,7 +249,7 @@ class PlateauSource:
                 else:
                     roof = p.kind in ("roof", "ceiling") or (p.kind == "lod1" and _faces_up(verts))
                     parts[(chunk, "roof" if roof else group)].append((verts, idx, None))
-            fp = _building_footprint(obj, self)
+            fp = None if wallless else _building_footprint(obj, self)
             if fp is not None:
                 fps.append({"id": obj.gml_id, "kind": "building", "points": np.round(fp, 3).tolist()})
         atlas = None
@@ -338,6 +350,13 @@ class PlateauSource:
 def _normal_z(verts: np.ndarray, idx: np.ndarray) -> float:
     a, b, c = verts[idx[:, 0]], verts[idx[:, 1]], verts[idx[:, 2]]
     return float(np.sum((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])))
+
+
+def _is_roof(kind: str, ring: np.ndarray) -> bool:
+    """A roof-like polygon: an LOD2 roof / ceiling, or the top face of an LOD1 solid."""
+    if kind in ("roof", "ceiling"):
+        return True
+    return kind == "lod1" and float(np.ptp(ring[:, 2])) < 1e-3 and float(ring[:, 2].max()) > 0.5
 
 
 def _faces_up(verts: np.ndarray) -> bool:

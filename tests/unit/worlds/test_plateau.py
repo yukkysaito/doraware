@@ -28,8 +28,9 @@ def test_reader_gets_lods_textures_and_functions(tmp_path):
     archive = fx.make_archive(tmp_path)
     zipfile.ZipFile(archive).extractall(tmp_path / "x")
     objs, tex = read_citygml(tmp_path / "x" / f"udx/bldg/{fx.MESH}_bldg_6697_op.gml")
-    (b,) = objs
-    assert b.type == "building" and b.name == "test building" and b.usage == "411"
+    b, canopy = objs
+    assert b.type == "building" and b.name == "test building" and b.usage == "411" and b.cls == "3001"
+    assert canopy.cls == "3003" and canopy.best_lod(2) == 1
     assert b.best_lod(2) == 2 and len(b.lods[1]) == 6 and len(b.lods[2]) == 6
     assert {p.kind for p in b.lods[2]} == {"wall", "roof", "ground"}
     assert set(tex) == {"w0_r"} and tex["w0_r"].uv.shape == (4, 2)
@@ -58,13 +59,17 @@ def test_prepare_flattens_and_places_everything_in_the_map_frame(prepared):
     lo = np.min([a["min"] for a in acc], axis=0)
     hi = np.max([a["max"] for a in acc], axis=0)
     assert abs(lo[1]) < 1e-3 and abs(hi[1] - fx.HEIGHT) < 1e-3               # Y up: 0 .. height
-    assert abs(lo[0] - 5) < 0.05 and abs(hi[0] - 15) < 0.05                  # X = map x
-    assert abs(lo[2] + 13) < 0.05 and abs(hi[2] + 5) < 0.05                  # Z = -map y
+    assert abs(lo[0] - 5) < 0.05 and abs(hi[0] - 30) < 0.05                  # X = map x (building .. canopy)
+    assert abs(lo[2] + 13) < 0.05 and abs(hi[2] - 3) < 0.05                  # Z = -map y
+    canopy = [a for a in acc if a["max"][0] > 20]
+    assert canopy and all(abs(a["min"][1] - 4.0) < 1e-3 for a in canopy)    # only its roof, at 4 m
     assert any(mat["pbrMetallicRoughness"].get("baseColorTexture") for mat in doc["materials"])
     # footprints (collision) and road surfaces in the map frame
     fp = json.loads((out / m.collision).read_text())["polygons"]
     pts = np.array(fp[0]["points"])
-    assert len(fp) == 1 and np.allclose(pts.min(axis=0), [5, 5], atol=0.05) and np.allclose(pts.max(axis=0), [15, 13],
+    assert len(fp) == 1 and fp[0]["id"] == "bldg_test"                       # the canopy is not a wall
+    assert any("without walls" in n for n in m.notes)
+    assert np.allclose(pts.min(axis=0), [5, 5], atol=0.05) and np.allclose(pts.max(axis=0), [15, 13],
                                                                                              atol=0.05)
     surf = json.loads((out / m.surfaces).read_text())["polygons"]
     assert sorted(s["class"] for s in surf) == ["carriageway", "sidewalk"]

@@ -120,6 +120,16 @@ class AccelBar extends Control:
 			draw_line(Vector2(xc, 0), Vector2(xc, h), TEXT, 2.0)
 
 
+class PedalBar extends Control:
+	var value := 0.0
+	var color := OK
+
+	func _draw() -> void:
+		var h := size.y
+		draw_rect(Rect2(0, h * 0.25, size.x, h * 0.5), DIM)
+		draw_rect(Rect2(0, h * 0.25, size.x * clampf(value, 0.0, 1.0), h * 0.5), color)
+
+
 class GearSelector extends Control:
 	const NAMES := ["P", "R", "N", "D"]
 	const GEARS := [1, 2, 3, 4]
@@ -165,6 +175,7 @@ var _manual := false
 var _control_panel: Control
 var _operator_panel: Control
 var _op_rows := {}
+var _op_bars := {}
 var _op_device := Chip.new()
 var _drive_keys: Label
 var _credits := Label.new()
@@ -180,8 +191,7 @@ func _ready() -> void:
 	_build_cluster()
 	_build_operator_panel()
 	_build_help()
-	_build_banner()
-	_build_credits()
+	_build_top_column()
 
 
 ## Manual driving: operator panel and driving keys instead of the controller panel.
@@ -361,8 +371,20 @@ func _build_operator_panel() -> void:
 		g.get_child(g.get_child_count() - 1).text = key
 		var val := _style_label(Label.new(), 14, TEXT)
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		val.custom_minimum_size = Vector2(120, 0)
-		g.add_child(val)
+		val.custom_minimum_size = Vector2(56, 0)
+		if key in ["accelerator", "brake"]:
+			var row := HBoxContainer.new()
+			var bar := PedalBar.new()
+			bar.color = OK if key == "accelerator" else ERR
+			bar.custom_minimum_size = Vector2(80, 16)
+			bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			row.add_child(bar)
+			row.add_child(val)
+			g.add_child(row)
+			_op_bars[key] = bar
+		else:
+			val.custom_minimum_size = Vector2(140, 0)
+			g.add_child(val)
 		_op_rows[key] = val
 	v.add_child(g)
 	_anchor(p, Control.PRESET_TOP_RIGHT, Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
@@ -370,19 +392,18 @@ func _build_operator_panel() -> void:
 	p.visible = false
 
 
-static func _bar(x: float) -> String:
-	var n := int(round(clampf(x, 0.0, 1.0) * 10.0))
-	return "▮".repeat(n) + "▯".repeat(10 - n) + "  %3d%%" % int(round(x * 100.0))
-
-
 func _update_operator(op: Dictionary) -> void:
 	var active := bool(op.get("active", false))
 	_op_device.show_value(str(op.get("device", "keyboard")).to_upper() if active else "NOT IN CONTROL",
 		OK if active else WARN)
-	_op_rows["accelerator"].text = _bar(float(op.get("accelerator", 0.0)))
-	_op_rows["brake"].text = _bar(float(op.get("brake", 0.0)))
+	for key in ["accelerator", "brake"]:
+		var x := float(op.get(key, 0.0))
+		_op_bars[key].value = x
+		_op_bars[key].queue_redraw()
+		_op_rows[key].text = "%d%%" % int(round(x * 100.0))
 	var st := float(op.get("steering", 0.0))
-	_op_rows["steering"].text = "%+4d%%  %s" % [int(round(st * 100.0)), "◀" if st > 0.02 else ("▶" if st < -0.02 else "·")]
+	_op_rows["steering"].text = "%d%% %s" % [int(round(absf(st) * 100.0)),
+		"left" if st > 0.005 else ("right" if st < -0.005 else "")]
 	_op_rows["selector"].text = str(GEAR_NAMES.get(int(op.get("gear", 0)), "?"))
 	var turn := str(TURN_NAMES.get(int(op.get("turn_indicator", 0)), "?"))
 	_op_rows["indicator"].text = turn + ("  + hazard" if bool(op.get("hazard_lights", false)) else "")
@@ -404,7 +425,18 @@ func _build_credits() -> void:
 	p.add_child(_style_label(_credits, 10, Color(0.85, 0.88, 0.92, 0.9)))
 	_credits_panel = p
 	p.visible = false
-	_anchor(p, Control.PRESET_CENTER_TOP, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END)
+	p.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+## Top centre: the data credits (if any) and below them the warning banner.
+func _build_top_column() -> void:
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	_build_credits()
+	_build_banner()
+	col.add_child(_credits_panel)
+	col.add_child(_banner)
+	_anchor(col, Control.PRESET_CENTER_TOP, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END)
 
 
 func _set_row(key: String, text: String) -> void:
@@ -478,8 +510,9 @@ func _build_help() -> void:
 	keys.text = "\n[1] top   [2] chase   [3] free   [4] overview\n[G] grid   [H] help   wheel: zoom   RMB: look (free)"
 	v.add_child(keys)
 	_drive_keys = _style_label(Label.new(), 12, TEXT)
-	_drive_keys.text = ("drive:  ↑ accelerator   ↓ brake   space full brake   ← → steer\n"
-		+ "        P R N D gear   Z / C indicator   X hazard")
+	_drive_keys.text = ("drive   ↑ / ↓  accelerator / brake\n"
+		+ "        ← / →  steer     space  full brake\n"
+		+ "        P R N D  gear   Z / C  indicator   X  hazard")
 	_drive_keys.visible = false
 	v.add_child(_drive_keys)
 	_help = p
@@ -497,5 +530,4 @@ func _build_banner() -> void:
 	_banner.add_theme_stylebox_override("panel", st)
 	_banner.add_child(_style_label(_banner_label, 20, Color(1, 1, 1)))
 	_banner.visible = false
-	_anchor(_banner, Control.PRESET_CENTER_TOP, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END)
-	_banner.offset_top += 64          # below the data credits
+	_banner.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

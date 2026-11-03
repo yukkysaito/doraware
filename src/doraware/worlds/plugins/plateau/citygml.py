@@ -62,6 +62,7 @@ class CityObject:
     type: str                         # building / road / railway / bridge
     name: str = ""
     usage: str = ""                   # bldg:usage / tran:function code of the object
+    cls: str = ""                     # bldg:class / tran:class code (codelists/*_class.xml)
     lods: Dict[int, List[Polygon]] = field(default_factory=dict)
 
     def best_lod(self, max_lod: int) -> Optional[int]:
@@ -115,7 +116,8 @@ def _city_object(el: ET.Element) -> Optional[CityObject]:
         return None
     prefix = {"Building": "bldg", "Bridge": "brid"}.get(local, "tran")
     obj = CityObject(el.get(GML_ID, ""), _OBJECTS[local], name=_text(el, "gml:name"),
-                     usage=_text(el, f"{prefix}:usage") or _text(el, f"{prefix}:function"))
+                     usage=_text(el, f"{prefix}:usage") or _text(el, f"{prefix}:function"),
+                     cls=_text(el, f"{prefix}:class"))
     lods: Dict[int, List[Polygon]] = {}
     if prefix in ("bldg", "brid"):
         for lod in (2, 3):
