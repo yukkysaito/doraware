@@ -18,18 +18,20 @@ const GOAL := Color(0.30, 0.95, 0.55)
 const PAINT := Color(0.93, 0.94, 0.95)
 
 const CITY_GROUND := Color(0.29, 0.30, 0.27)
+const FACADE = preload("res://scripts/gui/facade.gdshader")
 
 var grid: MeshInstance3D
 var failed_layers: Array[String] = []   # world layers that could not be loaded (shown by the HUD)
 var sun: DirectionalLight3D
 var env_res: Environment
+var sky_mat: ProceduralSkyMaterial
 var _root: Node3D
 
 
 func _ready() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
-	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat = ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.32, 0.42, 0.58)
 	sky_mat.sky_horizon_color = Color(0.66, 0.70, 0.76)
 	sky_mat.ground_horizon_color = Color(0.40, 0.42, 0.45)
@@ -83,8 +85,7 @@ func build(scene: Dictionary, vp: Dictionary, start: Transform3D) -> void:
 		_build_world(world, Vector4(x0, x1, z0, z1))
 	else:
 		_build_lot(x0, x1, z0, z1, cx, cz)
-		sun.directional_shadow_max_distance = 80.0
-		env_res.fog_density = 0.0007
+		_lot_look()
 	_build_obstacles_and_markers(scene, vp, start)
 
 
@@ -102,8 +103,64 @@ func _build_world(world: Dictionary, b: Vector4) -> void:
 			_root.add_child(node)
 		else:
 			failed_layers.append(str(layer.get("file", "")).get_file())
-	sun.directional_shadow_max_distance = 220.0
-	env_res.fog_density = 0.00012       # city scale: haze only in the distance
+	_city_look()
+
+
+## Parking lot / road scenes: linear tone mapping so the overlay colours match the legend.
+func _lot_look() -> void:
+	var e := env_res
+	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	e.tonemap_exposure = 1.0
+	e.glow_intensity = 0.6
+	e.glow_hdr_threshold = 1.2
+	e.adjustment_enabled = false
+	e.ssil_enabled = false
+	e.ssao_radius = 1.2
+	e.ssao_intensity = 1.6
+	e.fog_density = 0.0007
+	e.ambient_light_energy = 0.75
+	e.ambient_light_sky_contribution = 1.0
+	sun.light_energy = 1.0
+	sun.light_color = Color(1.0, 0.97, 0.92)
+	sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(35), 0)
+	sun.directional_shadow_max_distance = 80.0
+	sky_mat.sky_energy_multiplier = 1.0
+	sky_mat.sky_top_color = Color(0.32, 0.42, 0.58)
+	sky_mat.sky_horizon_color = Color(0.66, 0.70, 0.76)
+
+
+## City worlds: filmic (AgX) tone mapping, a brighter sun, contact shadows between
+## buildings (SSAO) and bounced light (SSIL), city-scale shadows and distance haze.
+## Only the driven path is overlaid, so exact overlay colours matter less here.
+func _city_look() -> void:
+	var e := env_res
+	e.tonemap_mode = Environment.TONE_MAPPER_AGX
+	e.tonemap_exposure = 1.05
+	e.glow_intensity = 0.25
+	e.glow_hdr_threshold = 2.5          # bloom only on real highlights, not on a sunlit roof
+	e.adjustment_enabled = true
+	e.adjustment_contrast = 1.12
+	e.adjustment_saturation = 1.05
+	e.ambient_light_color = Color(0.66, 0.67, 0.70)
+	e.ambient_light_sky_contribution = 0.35    # shade between buildings: grey, not sky blue
+	e.ssao_radius = 2.5
+	e.ssao_intensity = 2.2
+	e.ssao_detail = 0.6
+	e.ssil_enabled = true            # Forward+ only
+	e.ssil_radius = 6.0
+	e.ssil_intensity = 0.6
+	e.ambient_light_energy = 0.8
+	e.fog_density = 0.00015
+	e.fog_light_color = Color(0.70, 0.76, 0.84)
+	e.fog_aerial_perspective = 0.4
+	sun.light_energy = 2.4
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.rotation = Vector3(deg_to_rad(-38), deg_to_rad(-42), 0)
+	sun.shadow_blur = 1.0
+	sun.directional_shadow_max_distance = 260.0
+	sky_mat.sky_top_color = Color(0.22, 0.40, 0.72)
+	sky_mat.sky_horizon_color = Color(0.72, 0.78, 0.86)
+	sky_mat.sky_energy_multiplier = 1.4
 
 
 ## A glTF file (absolute path) as a scene; null with an error on failure.
@@ -121,10 +178,35 @@ static func _load_gltf(path: String) -> Node3D:
 		var mesh: Mesh = (mi as MeshInstance3D).mesh
 		for i in mesh.get_surface_count():
 			var m := mesh.surface_get_material(i) as BaseMaterial3D
-			if m != null and not done.has(m):
-				done[m] = true
+			if m == null:
+				continue
+			if not done.has(m):
 				_sharpen(m)
+				if m.resource_name.begins_with("wall_"):
+					done[m] = _facade(m)
+				elif m.resource_name.begins_with("road_"):
+					done[m] = _surface(m)
+				else:
+					done[m] = m
+			mesh.surface_set_material(i, done[m])
 	return node
+
+
+## Road and pavement surfaces: fine grain and large-scale wear in world space.
+static func _surface(m: BaseMaterial3D) -> Material:
+	var g := _ground_mat(m.albedo_color)
+	g.resource_name = m.resource_name
+	g.roughness = 0.9 if m.resource_name != "road_carriageway" else 0.82
+	return g
+
+
+## Walls without a photo texture: procedural storeys and windows (facade.gdshader).
+static func _facade(m: BaseMaterial3D) -> Material:
+	var sm := ShaderMaterial.new()
+	sm.shader = FACADE
+	sm.set_shader_parameter("wall_color", m.albedo_color)
+	sm.resource_name = m.resource_name
+	return sm
 
 
 ## Facades are seen at grazing angles: mipmaps + anisotropic filtering.

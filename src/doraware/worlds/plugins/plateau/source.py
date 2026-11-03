@@ -58,9 +58,12 @@ _ROOF = (0.47, 0.48, 0.50)
 WALLLESS_CLASSES = ("3003", "3004")
 # Road surfaces by function (codelists/TrafficArea_function.xml, AuxiliaryTrafficArea_function.xml):
 # (material, height above the ground [m], for draw order without z-fighting)
-_ROAD = {"carriageway": ((0.15, 0.155, 0.17), 0.004), "sidewalk": ((0.42, 0.41, 0.39), 0.012),
-         "median": ((0.25, 0.31, 0.21), 0.016), "parking": ((0.21, 0.215, 0.23), 0.006),
+_ROAD = {"carriageway": ((0.15, 0.155, 0.17), 0.004), "sidewalk": ((0.42, 0.41, 0.39), 0.15),
+         "median": ((0.25, 0.31, 0.21), 0.18), "parking": ((0.21, 0.215, 0.23), 0.006),
          "track": ((0.33, 0.30, 0.27), 0.008)}
+# Raised surfaces get a kerb: vertical faces from the ground to their top (display only;
+# the physics stays planar, so a car may still cross them).
+_KERB = ("sidewalk", "median")
 
 
 def road_surface(kind: str, function: str) -> str:
@@ -329,27 +332,51 @@ class PlateauSource:
                     idx = idx[:, ::-1]
                 lo, hi = np.minimum(lo, xy.min(axis=0)), np.maximum(hi, xy.max(axis=0))
                 parts[(self._chunk(xy), cls)].append((verts, idx))
+                if cls in _KERB:
+                    for r in rings:
+                        parts[(self._chunk(xy), cls)].append(_kerb(r[:, :2], _ROAD[cls][1]))
                 surfaces.append({"id": obj.gml_id, "class": cls,
                                  "points": np.round(rings[0][:, :2], 3).tolist(),
                                  "holes": [np.round(r[:, :2], 3).tolist() for r in rings[1:]]})
         if not parts:
             return None, (lo, hi)
         w = GlbWriter()
-        mats = {cls: w.add_material(Material(f"road_{cls}", (*_ROAD[cls][0], 1.0), 0.95)) for cls in _ROAD}
+        mats = {cls: w.add_material(Material(f"road_{cls}", (*_ROAD[cls][0], 1.0), 0.95, double_sided=cls in _KERB))
+                for cls in _ROAD}
         triangles = 0
         for chunk in sorted({c for c, _ in parts}):
             mesh = Mesh(f"roads_{code}_{chunk[0]}_{chunk[1]}")
             for cls in sorted(k for c, k in parts if c == chunk):
-                verts = np.concatenate([map_to_godot(v) for v, _ in parts[(chunk, cls)]])
-                offs = np.cumsum([0] + [len(v) for v, _ in parts[(chunk, cls)]])[:-1]
-                idx = np.concatenate([i + o for (_, i), o in zip(parts[(chunk, cls)], offs)])
-                triangles += len(idx)
-                nrm = np.tile([0.0, 1.0, 0.0], (len(verts), 1))
-                mesh.primitives.append(Primitive(verts, idx.reshape(-1), mats[cls], nrm))
+                pos, nrm = [], []
+                for v, i in parts[(chunk, cls)]:
+                    p_, n_ = flat_normals(map_to_godot(v), np.asarray(i).reshape(-1))
+                    pos.append(p_)
+                    nrm.append(n_)
+                pos_a = np.concatenate(pos)
+                triangles += len(pos_a) // 3
+                mesh.primitives.append(Primitive(pos_a, np.arange(len(pos_a)), mats[cls], np.concatenate(nrm)))
             w.add_mesh(mesh)
         name = f"roads_{code}.glb"
         w.write(out_dir / name, extras={"source": "PLATEAU", "mesh_code": code})
         return WorldLayer(f"roads_{code}", "roads", name, triangles), (lo, hi)
+
+
+def _kerb(ring_xy: np.ndarray, height: float) -> Tuple[np.ndarray, np.ndarray]:
+    """Vertical faces along a ring from z = 0 to ``height``, facing outwards."""
+    a = ring_xy
+    b = np.roll(ring_xy, -1, axis=0)
+    n = len(a)
+    z0, z1 = np.zeros((n, 1)), np.full((n, 1), height)
+    verts = np.concatenate([np.hstack([a, z0]), np.hstack([b, z0]), np.hstack([b, z1]), np.hstack([a, z1])])
+    k = np.arange(n)
+    quads = np.stack([k, k + n, k + 2 * n, k, k + 2 * n, k + 3 * n], axis=1).reshape(-1, 3)
+    if _signed_area(ring_xy) < 0:                     # face outwards
+        quads = quads[:, ::-1]
+    return verts, quads
+
+
+def _signed_area(p: np.ndarray) -> float:
+    return 0.5 * float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]))
 
 
 def _normal_z(verts: np.ndarray, idx: np.ndarray) -> float:
