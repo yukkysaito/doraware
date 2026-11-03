@@ -33,7 +33,9 @@ command timeouts) and the 8 road scenarios pass. A fresh clone of `b5e467f` set 
 `scripts/setup.sh` prepares kamata and heiwajima from an empty cache, passes the prepared-world
 test and drives both in the GUI. The city worlds themselves are not part of the suites (their data
 is downloaded by the user, see [worlds.md](worlds.md)); manual drives were checked in the GUI with
-injected key presses.
+injected key presses. After `b5e467f` only text and the teleop driver changed (`666d3c5`: shifts wait
+out the actuator dead time); on `666d3c5` ruff, 293 unit + integration and 30 end-to-end tests pass
+again (the parking and road suites do not use the teleop driver).
 
 Previous check (2026-11-03, code before the worlds: plugin layout, perception and lane interfaces, map loaders
 (Lanelet2, OpenDRIVE), road scenarios; 8 parallel workers): pytest 204 unit, 30 integration and 27
