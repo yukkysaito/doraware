@@ -259,3 +259,11 @@ def test_a_shift_waits_out_the_actuator_dead_time_and_lag(dead_time, tau, shift,
             req_at = k
             assert (k - zero_from) * 0.02 >= settle - 1e-9 and (k - zero_from) * 0.02 < settle + 0.02 + 1e-9
     assert req_at is not None
+
+
+def test_settle_time_covers_every_request_and_rejects_a_zero_jerk_limit():
+    strong = TeleopParams(inactive_deceleration=5.0)
+    d = TeleopDriver(strong, VP, actuator_time_constant=0.0, gear_shift_time=0.0, actuator_jerk_limit=1.0)
+    assert d._settle == pytest.approx(5.0)                       # the inactive braking is the largest request
+    with pytest.raises(ValueError, match="jerk_limit"):
+        TeleopDriver(TeleopParams(), VP, actuator_jerk_limit=0.0)

@@ -79,8 +79,11 @@ class TeleopDriver:
         # vehicle holds during the shift and the actuator keeps settling): its first-order lag to
         # e^-7 (< 0.1 %) and, if it is slower than the commands, its own jerk limit from the largest
         # request (the actuator may still be braking hard when the command reaches zero)
-        jerk = float(actuator_jerk_limit) if actuator_jerk_limit else float("inf")
-        largest = max(float(vehicle.max_deceleration), float(vehicle.max_acceleration))
+        if actuator_jerk_limit is not None and float(actuator_jerk_limit) <= 0.0:
+            raise ValueError(f"vehicle.actuator.jerk_limit must be > 0 (or null for none), got {actuator_jerk_limit}")
+        jerk = float("inf") if actuator_jerk_limit is None else float(actuator_jerk_limit)
+        largest = max(float(vehicle.max_deceleration), float(vehicle.max_acceleration),
+                      self.p.inactive_deceleration, self.p.coast_deceleration)      # any request it sends
         decay = SETTLE_TIME_CONSTANTS * max(float(actuator_time_constant), 0.0) + largest / jerk
         self._settle = max(float(actuator_dead_time), 0.0) + max(decay - max(float(gear_shift_time), 0.0), 0.0)
         self._zero_since: Optional[int] = None                     # [ns] acceleration commanded 0 since
