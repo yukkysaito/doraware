@@ -38,8 +38,8 @@ lag and jerk limit; checked in the simulator with slow actuators). On `5ce1f61` 
 `4950452`) the full ladder passed again: 207 / 207 parking, 8 road, regression, 301 planner,
 301 unit + integration (including the 3 prepared worlds), 30 end-to-end. The final code is `5124e3b`
 (free-drive criterion text, teleop node rejects a non-positive actuator jerk limit at start-up): on it
-ruff, 266 unit, 35 integration (including the 3 prepared worlds), 30 end-to-end tests and the
-regression pass; the parking and road suites do not use the teleop node.
+ruff, 266 unit, 35 integration (including the 3 prepared worlds), 30 end-to-end tests, the
+regression, 301 planner tests, **207 / 207** parking scenarios and the 8 road scenarios pass.
 
 Previous check (2026-11-03, code before the worlds: plugin layout, perception and lane interfaces, map loaders
 (Lanelet2, OpenDRIVE), road scenarios; 8 parallel workers): pytest 204 unit, 30 integration and 27
