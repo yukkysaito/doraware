@@ -185,7 +185,11 @@ Rules:
   engaged gear the vehicle is never propelled (brake / coasting only), at a
   standstill the command ramps to zero and then the gear is requested; moving the
   selector back cancels a requested shift), so input devices never need vehicle
-  parameters. Like
+  parameters. Consequence of the jerk limit, by contract: when the selector is moved
+  away from the engaged gear while accelerating, the propulsion command does not
+  drop to zero at once but ramps out, strictly decreasing, within
+  `max_acceleration / max_jerk` (0.5 s for the default vehicle); it never grows
+  (unit-tested, and checked in the GUI with real key presses). Like
   commands, it is a complete state per message. A stale (`teleop.driver.input_timeout`)
   or inactive input brakes the vehicle to a standstill.
 
