@@ -23,12 +23,15 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-04, current code: worlds (PLATEAU city models), manual driving (teleop,
-`OperatorInput`), evaluator / bridge robustness; 8 parallel workers): pytest 233 unit, 32 integration
-(Godot) and 30 end-to-end pass (including a scripted manual drive in a hand-written world);
-regression passed; **207 / 207** parking scenarios pass (186 goal reached, median 7 mm / 0.19°, no
-collisions, no command timeouts, longest lockstep wait 0.13 s) and the 8 road scenarios pass. The
-city worlds themselves are not part of the suites (their data is downloaded by the user, see
+Latest check (2026-11-04, current code: worlds (PLATEAU city models: kamata, heiwajima,
+nishishinjuku), manual driving (teleop, `OperatorInput`), evaluator / bridge robustness, after three
+review rounds; 8 parallel workers): on the final code (`4baba87`) ruff, 277 unit and 32 integration
+tests, the prepared-world consistency test (3 worlds) and 30 end-to-end tests pass (including a
+scripted manual drive in a hand-written world); regression passed; **207 / 207** parking
+scenarios and the 8 road scenarios pass (run on `cf2afa5`; the later commits change only the teleop
+driver, which these suites do not use). A fresh clone of `4baba87` set up with `scripts/setup.sh`
+prepares kamata and heiwajima from an empty cache and drives both in the GUI. The city worlds
+themselves are not part of the suites (their data is downloaded by the user, see
 [worlds.md](worlds.md)); manual drives were checked in the GUI with injected key presses.
 
 Previous check (2026-11-03, code before the worlds: plugin layout, perception and lane interfaces, map loaders
