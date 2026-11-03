@@ -31,6 +31,24 @@ def test_projection_is_true_to_scale_near_the_origin():
         LocalProjection(95.0, 0.0)
 
 
+# Reference values from PROJ 9.8.1 (pyproj 3.8.0), computed independently of this code:
+#   +proj=tmerc +lat_0=<origin lat> +lon_0=<origin lon> +k=1 +x_0=0 +y_0=0 +ellps=GRS80
+# from EPSG:6668 (JGD2011 geographic) at the origins of the kamata and heiwajima worlds.
+PROJ_REFERENCE = [
+    ((35.562623, 139.716097), (35.5726, 139.7261), (906.7487, 1107.0042)),
+    ((35.562623, 139.716097), (35.5526, 139.7061), (-906.4300, -1112.0141)),
+    ((35.562623, 139.716097), (35.5650, 139.7100), (-552.7311, 263.7475)),
+    ((35.581060, 139.748051), (35.5900, 139.7550), (629.7745, 991.9272)),
+    ((35.581060, 139.748051), (35.5750, 139.7400), (-729.7827, -672.3344)),
+]
+
+
+@pytest.mark.parametrize("origin, point, expected", PROJ_REFERENCE)
+def test_projection_matches_proj(origin, point, expected):
+    x, y = LocalProjection(*origin).to_map(*point)
+    assert abs(float(x) - expected[0]) < 1e-3 and abs(float(y) - expected[1]) < 1e-3   # 1 mm
+
+
 def test_triangulation_keeps_vertices_and_faces_the_polygon_normal():
     square = np.array([[0, 0, 0], [2, 0, 0], [2, 2, 0], [0, 2, 0]], float)      # CCW from above
     v, t = triangulate([square])
