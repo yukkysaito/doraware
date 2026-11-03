@@ -17,9 +17,11 @@ switches) to the commands every other driver of the vehicle uses:
     operator wants): the accelerator counts as released;
   - pending while moving: the brake (or coasting) slows the vehicle in the
     engaged gear (the vehicle refuses a shift while moving, like a real one);
-  - pending at a standstill: the command ramps to exactly zero, then the
-    selected gear is requested (and again on every tick until it is engaged;
-    the vehicle holds while it shifts);
+  - pending at a standstill: the command ramps to exactly zero and stays
+    zero for the acceleration actuator's dead time (so no delayed command of
+    the old gear reaches the vehicle after the shift), then the selected gear
+    is requested (and again on every tick until it is engaged; the vehicle
+    holds while it shifts);
   - the selector moved back to the engaged gear after a gear was requested:
     the request is cancelled (the engaged gear is requested, which the
     vehicle treats as a cancel) with zero acceleration;
@@ -63,10 +65,12 @@ def _clip(v: float, lo: float, hi: float) -> float:
 
 
 class TeleopDriver:
-    def __init__(self, params: TeleopParams, vehicle: VehicleParameters):
+    def __init__(self, params: TeleopParams, vehicle: VehicleParameters, actuator_dead_time: float = 0.0):
         self.p = params
         self.v = vehicle
         self._last: Optional[Tuple[int, float, float]] = None     # (t_ns, accel, steer) of the last command
+        self._dead_time = max(float(actuator_dead_time), 0.0)       # [s] acceleration actuator dead time
+        self._zero_since: Optional[int] = None                     # [ns] acceleration commanded 0 since
         self._requested: Optional[Gear] = None                     # gear requested and not engaged yet
 
     def command(self, op: Optional[OperatorInput], state: VehicleState, t_ns: int,
@@ -112,8 +116,13 @@ class TeleopDriver:
         accel = _toward(last_accel, accel, float(self.v.max_jerk) * dt)
         steer = _toward(last_steer, steer, float(self.v.max_steer_rate) * dt)
         self._last = (t_ns, accel, steer)
-        if req != Gear.NONE and (accel != 0.0 and req != gear):
-            req = Gear.NONE                  # still ramping to zero: request the shift on a later tick
+        if accel != 0.0:
+            self._zero_since = None
+        elif self._zero_since is None:
+            self._zero_since = t_ns
+        settled = accel == 0.0 and (t_ns - self._zero_since) * 1e-9 >= self._dead_time - 1e-9
+        if req != Gear.NONE and req != gear and not settled:
+            req = Gear.NONE                  # still ramping to zero (or in the actuator's dead time): later
         if req != Gear.NONE:
             self._requested = None if req == gear else req
         cmd = ControlCommand(target_acceleration=accel, target_steering_angle=steer, gear_request=req,

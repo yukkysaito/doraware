@@ -230,3 +230,26 @@ def test_operator_lost_during_a_shift_and_no_selector():
     assert car.gear == Gear.DRIVE
     car, log = _drive(lambda k: op(accelerator=0.5, gear=Gear.NONE), seconds=2.0)
     assert car.gear == Gear.DRIVE and car.speed > 0.5
+
+
+@pytest.mark.parametrize("dead_time", [0.0, 0.2, 0.6])
+def test_a_shift_waits_out_the_actuator_dead_time(dead_time):
+    """The vehicle delays acceleration requests by its dead time and interprets their sign with
+    the gear engaged when they arrive: the gear is requested only after the command has been zero
+    for the whole dead time, so no braking command of the old gear arrives in the new one."""
+    d = TeleopDriver(TeleopParams(), VP, actuator_dead_time=dead_time)
+    sent, gear, req_at, zero_from = [], Gear.DRIVE, None, None
+    for k in range(200):
+        t = T + k * to_ns(0.02)
+        o = op(brake=1.0, gear=Gear.DRIVE if k < 50 else Gear.REVERSE)
+        o.header.stamp = t
+        c, _ = d.command(o, state(speed=0.0, gear=gear), t, 0.1)
+        sent.append(c.target_acceleration)
+        if c.target_acceleration == 0.0 and zero_from is None:
+            zero_from = k
+        if c.target_acceleration != 0.0:
+            zero_from = None
+        if c.gear_request == Gear.REVERSE and req_at is None:
+            req_at = k
+            assert (k - zero_from) * 0.02 >= dead_time - 1e-9
+    assert req_at is not None
