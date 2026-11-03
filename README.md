@@ -29,7 +29,7 @@ verified in closed loop on a simulated vehicle, reproducibly.
   per-node processes, and Python, Rust or C++ nodes in the same system.
 * **Interfaces first.** The typed messages in `doraware.interfaces` are the only contract between
   components. You can replace any component without touching the others.
-* **Everything is a plugin.** Planners, controllers, simulator backends and scenario sources are selected
+* **Everything is a plugin.** Planners, controllers, simulator backends, scenario sources and world sources are selected
   by configuration from registries, and separately installed packages can add their own through Python
   entry points. A planner can be classical (search, sampling) or learning-based.
 * **Verification built in.** Lockstep simulation with Godot (Jolt physics) is bit-identical with or without
@@ -43,7 +43,8 @@ verified in closed loop on a simulated vehicle, reproducibly.
 | Planning | State Lattice planner plugin (parking), path → time-based trajectory generation, trajectory planner node for trajectory-output planners with an online lane-following reference plugin (lanes, route; follows lead vehicles, stops for objects, passes stopped obstacles through a free neighbour lane), turn indicator / hazard light decision | Diffusion Planner and other learned planners, discretionary lane changes |
 | Control | LTV-MPC plugin (OSQP): acceleration and front-wheel steering, gear manager, delay compensation, safe fallback | |
 | Localization / Perception | perception message contract (`PerceivedObjects`); the simulator publishes ground truth in it, and the GUI draws any perception output | localization, perception, sensor simulation |
-| Simulation | Godot 4.7 backend: planar vehicle with tire model, actuator delays and limits, gears, turn indicators and hazard lights, collisions, scripted traffic participants, ground truth objects, deterministic lockstep, 3D GUI | richer scenes, reactive traffic, sensors |
+| Simulation | Godot 4.7 backend: planar vehicle with tire model, actuator delays and limits, gears, turn indicators and hazard lights, collisions, scripted traffic participants, ground truth objects, deterministic lockstep, 3D GUI; city worlds from PLATEAU 3D city models (flattened; Kamata, Tokyo Ryutsu Center) | terrain, reactive traffic, sensors |
+| Manual driving | keyboard driving in the GUI through a device-independent `OperatorInput` and a teleop node (same commands as the controller), scripted operators for reproducible drives | joystick / steering wheel devices |
 | Evaluation | closed-loop scenario suites, regression baseline, MCAP recording, replay | |
 
 With the parking planner, all 107 fixed and 100 random scenarios pass in closed loop, and the
@@ -68,6 +69,21 @@ doraware run --config configs/road.yaml --scenario R3 --gui        # lane follow
 doraware regression                                                # compare with tests/regression/baseline.json
 doraware replay states results/runs/<run>/<scenario>               # offline metrics + plot from a recording
 ```
+
+### Drive a city (PLATEAU 3D city models)
+
+```bash
+doraware world prepare kamata        # once: downloads ~25 MB of the PLATEAU Ota City model, converts it (~30 s)
+doraware drive kamata                # drive around JR Kamata station with the keyboard
+doraware drive heiwajima             # the roads around Tokyo Ryutsu Center (TRC)
+```
+
+↑ / ↓ accelerator and brake, ← / → steering, `P` `R` `N` `D` gear, `Z` / `C` indicators, `X` hazard lights,
+space for a full brake. Close the window to end the drive. The city model is open data from
+[Project PLATEAU](https://www.mlit.go.jp/plateau/) (MLIT Japan) under the
+[PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/); it is downloaded and converted on your
+machine and is **not** part of this repository. The GUI shows its attribution; keep it with anything you publish.
+How worlds are made, their limits (flat: no terrain, no bridges) and the licence terms: [docs/worlds.md](docs/worlds.md).
 
 Each run writes `result.json`, `recording.mcap` (which you can open in Foxglove), the logs, and the exact
 `config.yaml` / `dataflow.yml` to `results/runs/<timestamp>/<scenario>/`. Every parameter is in
@@ -102,10 +118,13 @@ Screenshots for documentation: `--set "simulation.screenshot_times=[5.0]" "simul
 | a simulator backend | `simulation/plugins/<name>/` + `simulation/registry.py` | `simulation.backend` |
 | a scenario source | `evaluation/scenarios/` + its `registry.py` | `evaluation.scenario_source` |
 | a map loader (built in: Lanelet2, OpenDRIVE, yaml) | `maps/plugins/` + `maps/registry.py` | used by scenario sources |
+| a world (city model) or world source (built in: PLATEAU) | `data/worlds/<name>.yaml`, `worlds/plugins/<name>/` + `worlds/registry.py` | `SimulationScene.world`, `doraware drive <name>` |
+| an operator input device (joystick, …) | any node publishing `OperatorInput` | `connect: {teleop/operator_input: …}` in a dataflow |
 | a component (perception, localization, …) | `src/doraware/<component>/` + `interfaces/<domain>.py` | a dataflow |
 
 Plugins in separate pip packages register through entry points (`doraware.planners`,
-`doraware.trajectory_planners`, `doraware.controllers`, `doraware.map_loaders`, `doraware.simulators`, `doraware.scenario_sources`). The step-by-step guide with
+`doraware.trajectory_planners`, `doraware.controllers`, `doraware.map_loaders`, `doraware.simulators`, `doraware.scenario_sources`,
+`doraware.world_sources`). The step-by-step guide with
 code skeletons is [docs/extending.md](docs/extending.md).
 
 ## Repository layout
@@ -120,11 +139,14 @@ src/doraware/
   simulation/      sim bridge node, lockstep coordinator, backend contract + registry, plugins/godot
   evaluation/      evaluator node, metrics, judge, scenarios/ (sources + registry), suite/ (runner, regression)
   maps/            map loaders (Lanelet2 OSM, OpenDRIVE, yaml -> LaneMap) + registry
+  worlds/          world sources (city models -> flat simulator worlds) + registry, plugins/plateau
+  teleop/          manual driving: teleop node (OperatorInput -> commands), scripted operator
   recording/       MCAP recorder node, replay
   cli.py           the `doraware` command
-dataflows/         Dora dataflows: closed_loop.yml (path planner), trajectory_planner.yml
-configs/           parameters, one section per package; setups as overlays (road.yaml)
+dataflows/         Dora dataflows: closed_loop.yml (path planner), trajectory_planner.yml, manual(_scripted).yml
+configs/           parameters, one section per package; setups as overlays (road.yaml, drive.yaml)
 data/maps/         example map files (Lanelet2, OpenDRIVE)
+data/worlds/       world definitions (references to city model data; the data itself is never committed)
 simulator/godot/   Godot project: scripts/sim (vehicle physics, actuators) and scripts/gui (3D view, HUD)
 tests/             unit/<package>/, integration (Godot), e2e (closed loop), regression baseline
 third_party/       State Lattice planner (git submodule)
@@ -141,8 +163,10 @@ Every Dora node is the `node.py` of its package (`control/node.py`, `planning/tr
 * [MPC](docs/mpc.md): model, linearisation, cost, constraints, gear handling
 * [Testing](docs/testing.md): test levels, scenario classes, acceptance criteria
 * [Evaluation](docs/evaluation.md): reference results and known limitations
+* [Worlds](docs/worlds.md): city models (PLATEAU), how they are converted, licences, manual driving
 * [Contributing](CONTRIBUTING.md)
 
 ## License
 
 [Apache License 2.0](LICENSE). The State Lattice planner submodule has its own license (Apache 2.0).
+Third-party components and data, and their terms: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -24,6 +24,7 @@ Plugin registries (all built on `doraware.core.registry.Registry`):
 | `simulation/registry.py` | `simulation.backend` | `doraware.simulators` | `(params, cfg, *, physics_hz, log_path, gui)` | `SimulatorBackend` in `simulation/backend.py` |
 | `evaluation/scenarios/registry.py` | `evaluation.scenario_source` | `doraware.scenario_sources` | `(params)` | `ScenarioSource.suite(name, n_random)`, `.build(id, seed, cfg) -> ScenarioBundle` |
 | `maps/registry.py` | argument of `load_lane_map(path, type)` | `doraware.map_loaders` | `(params)` | `MapLoader.load(path) -> LaneMap` |
+| `worlds/registry.py` | `source` of a world definition (`data/worlds/<name>.yaml`) | `doraware.world_sources` | `(params, definition)` | `WorldSource.prepare(out_dir, log) -> WorldManifest` |
 
 `params` is the plugin's own config section (for example `planning.path_planner.my_planner`,
 `{}` when absent) and `cfg` the full system config.
@@ -50,6 +51,8 @@ Rules that keep the platform modular:
   the plugin and declared as an optional extra in `pyproject.toml`, or live in an
   external package.
 * Parking-specific logic stays in the parking plugin and the parking scenario source.
+* Data with its own licence (city models, maps from third parties) is never committed;
+  a component downloads and converts it on the user's machine (see `worlds/`).
 
 ## Add a path planner (search, sampling, optimisation)
 
@@ -188,8 +191,8 @@ three and, like a learned planner, recomputes its trajectory every tick: it foll
 vehicles at a time gap, stops for other objects in its corridor, and passes a stopped
 obstacle through a free same-direction neighbour lane. `configs/road.yaml`
 runs it on the `road` scenarios (lanes, route, a crossing pedestrian, oncoming and lead
-vehicles, Lanelet2 and OpenDRIVE maps). Lane maps from Lanelet2 or OpenDRIVE need a loader that
-converts them into `LaneMap`; none exists yet.
+vehicles, Lanelet2 and OpenDRIVE maps). Lanelet2 and OpenDRIVE files are read by the
+map loaders (`maps/`, below).
 
 ## Add a component (perception, localization, prediction, ...)
 
@@ -214,7 +217,7 @@ General recipe:
    ticks of a `RateClock` and let consumers wait with `core.lockstep.InputBarrier`.
 4. **Wiring.** Add the node to `dataflows/closed_loop.yml` (`args: -m doraware.<component>.node`)
    and connect its outputs. Variants such as `trajectory_planner.yml` build on it
-   (`extends` / `remove` / `rewire`), so they get the new node too. The runner checks
+   (`extends` / `remove` / `rewire` / `connect`), so they get the new node too. The runner checks
    that every input reads an existing output, and recording is automatic.
 5. **Config.** Add a `<component>:` section to `configs/default.yaml`.
 6. **Tests.** Unit tests in `tests/unit/<component>/`; if it influences driving, an
@@ -256,6 +259,43 @@ road scenarios R5 and R6 drive on `data/maps/two_lane_road.osm` and
 Today's parking planner plugin takes the occupancy grid of the `PlanningRequest` and does not
 read objects; a planner that does subscribes to `objects` itself (for example as a
 trajectory planner plugin with its own node inputs).
+
+## Add a world (city model) or a world source
+
+A world is a static 3D environment that a scene loads by name
+(`SimulationScene.world`). Another area of a supported source is just a definition
+file (`data/worlds/<name>.yaml`, or a directory in `$DORAWARE_WORLDS_PATH`); another
+format is a world source plugin with `prepare(out_dir, log) -> WorldManifest` that
+writes GLB layers (Godot / glTF axes, `worlds.mesh.map_to_godot`), building
+footprints and road surfaces (map frame) and a non-empty attribution. The simulator,
+the city scenario source and manual driving work unchanged. Never commit source data
+or converted worlds; check the data's licence and keep its attribution with the world.
+Details, the PLATEAU pipeline and the licence terms: [worlds.md](worlds.md).
+
+## Add an operator input device (joystick, steering wheel, remote)
+
+Manual driving goes through `OperatorInput` (interfaces/control.py): the positions of
+the controls (steering wheel [-1, 1], pedals [0, 1], gear selector, indicator lever,
+hazard switch), not vehicle commands. A device is a node that publishes it on the sim
+clock, one message per `vehicle_state` stamp (see `teleop/scripted/node.py`), and is
+connected to the teleop node in a dataflow variant:
+
+```yaml
+extends: manual.yml
+connect:
+  teleop/operator_input: my_joystick/operator_input
+nodes:
+  - id: my_joystick
+    path: ${PYTHON}
+    args: -m my_package.joystick_node
+    inputs:
+      vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
+    outputs: [operator_input]
+```
+
+The teleop node waits for the input of each tick (lockstep), so a recorded drive
+replays exactly. Set `active: false` when no one is in control: the vehicle brakes to
+a standstill. A device for a real-time human needs `timing.realtime_factor: 1.0`.
 
 ## Add a controller
 

@@ -51,9 +51,15 @@ the test strategy is in [`testing.md`](testing.md), and how to add packages is i
 | `controller` | `doraware.control` | Runs the configured controller plugin (LTV-MPC) at `controller_hz`: tracks the `Trajectory`, manages gears and falls back safely. Outputs `ControlCommand` (acceleration, front-wheel angle, gear). |
 | `sim_bridge` | `doraware.simulation` | Simulation coordinator: owns sim time, steps the configured simulator backend in lockstep, and publishes `VehicleState` / `VehicleSignalStatus` / `SimulationStatus`. |
 | Godot | `simulator/godot` (backend `doraware.simulation.plugins.godot`) | Rigid-body vehicle physics (Jolt), tire forces, actuator dynamics, gear logic, signal lamps, collisions and the GUI. |
-| `scenario_manager` | `doraware.evaluation.scenarios` | Builds the scenario from the configured scenario source (today the parking planner's test patterns): a `SimulationScene`, a `PlanningRequest` and the expected behaviour. |
+| `scenario_manager` | `doraware.evaluation.scenarios` | Builds the scenario from the configured scenario source (parking: the planner's test patterns; road; city: a free drive in a world): a `SimulationScene`, a `PlanningRequest` and the expected behaviour. |
 | `evaluator` | `doraware.evaluation` | Online metrics, terminal conditions, pass/fail and result JSON. It is never in the control path. |
 | `recorder` | `doraware.recording` | Writes every topic to MCAP (JSON encoding, JSON-Schema channels). The runner subscribes it to every node output. It is off the control path. |
+| `teleop` (manual driving, `dataflows/manual.yml`) | `doraware.teleop` | Replaces planning, control and the signal decider: turns `OperatorInput` (the GUI keyboard on `sim_bridge/operator_input`, or `scripted_operator`) into `ControlCommand` / `ControlDebug` (mode `manual`) at `controller_hz` and `VehicleSignalCommand` at `planner_hz`, in lockstep with the operator input. |
+
+A scene can be set in a **world** (a city model, `SimulationScene.world`;
+[worlds.md](worlds.md)): prepared offline by `doraware world prepare` into the
+cache, it is displayed by the GUI and its building footprints are static walls in
+the physics. Worlds are flat (the dynamics are planar).
 
 Localization, perception and sensing are not implemented yet. The simulator
 currently provides ground truth in the contracts those components will use:
@@ -80,12 +86,15 @@ src/doraware/
     plugins/mpc/             LTV-MPC trajectory follower: model, reference, QP, modes
   simulation/            sim bridge node, lockstep coordinator, ground truth, backend contract + registry.py
     plugins/godot/           Godot backend: process, protocol, frame conversion
+  teleop/                manual driving: teleop node (OperatorInput -> commands), scripted/ operator node
+  worlds/                world sources (city models -> flat simulator worlds) + registry.py, manifest,
+                         projection, meshing, glTF writer, `doraware world`; plugins/plateau (PLATEAU CityGML)
   evaluation/            evaluator node, metrics, judge
-    scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road
+    scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road, city
     suite/                   runner (`doraware run`), reports, closed-loop regression
   maps/                  map loaders (file formats -> LaneMap) + registry.py, plugins: lanelet2_osm, opendrive, yaml_lanes
   recording/             MCAP recorder node, replay (a tool: it uses the simulation and evaluation packages)
-  cli.py                 `doraware run | regression | replay`
+  cli.py                 `doraware run | regression | replay | world | drive`
 ```
 
 Conventions:
@@ -95,7 +104,9 @@ Conventions:
   referenced from the dataflow as `-m doraware.<package>.node`. Only `node.py` and
   `core/node.py` import Dora. The `NodeRuntime` name is the node id in the dataflow.
 * `dataflows/closed_loop.yml` is the base dataflow; variants build on it
-  (`extends` / `remove` / `rewire`, composed and wiring-checked by the runner).
+  (`extends` / `remove` / `rewire` / `connect`, composed and wiring-checked by the
+  runner; inputs of removed nodes that are not rewired are dropped):
+  `trajectory_planner.yml`, `manual.yml` and `manual_scripted.yml`.
 * A component that hosts several algorithms has a `registry.py` and a
   `plugins/<name>/` directory. The plugin is chosen by a config key, its own
   parameters live under its name in the component's config section, and external
@@ -111,6 +122,8 @@ Conventions:
 | controller | `control/registry.py` | `control.controller.type` |
 | simulator backend | `simulation/registry.py` | `simulation.backend` |
 | scenario source | `evaluation/scenarios/registry.py` | `evaluation.scenario_source` |
+| world source (city models; built in: PLATEAU) | `worlds/registry.py` | `source:` of a world definition (`data/worlds/*.yaml`) |
+| operator input device (keyboard, joystick, script) | any node publishing `OperatorInput` | dataflow (`teleop/operator_input`) |
 | new component (perception, localization, ...) | `src/doraware/<component>/`, `interfaces/<domain>.py` | dataflow |
 
 Step-by-step instructions and code skeletons are in [extending.md](extending.md).
@@ -128,7 +141,8 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `VehicleState` | pose (base_link in map), twist/accel (base_link frame), `steering_angle` (front-wheel equivalent), `gear` |
 | `Trajectory` | `start_time` [ns], `time_step` [s], `valid_until` [ns], per point: x, y, yaw, signed `longitudinal_velocity`, `longitudinal_acceleration`, `curvature`, `front_wheel_angle`, `gear` |
 | `ControlCommand` | `target_acceleration` [m/s², signed along base_link x], `target_steering_angle` [rad, front wheel], `gear_request`, `valid_until`, `emergency_stop` |
-| `ControlDebug` | MPC mode, solver status/time/iterations/cost, tracking errors, predicted trajectory |
+| `ControlDebug` | MPC mode, solver status/time/iterations/cost, tracking errors, predicted trajectory (mode `manual` from the teleop node) |
+| `OperatorInput` | a human driver's controls, device independent: `steering` [-1, 1] (+left, 1 = full lock), `accelerator` / `brake` [0, 1], `gear` (selector, `NONE` = keep), `turn_indicator`, `hazard_lights`, `active` (an operator is in control), `device` |
 | `VehicleSignalCommand` | `turn_indicator` (`TurnIndicator`: `OFF`/`LEFT`/`RIGHT`), `hazard_lights` |
 | `VehicleSignalStatus` | active `turn_indicator` / `hazard_lights`, instantaneous `left_lamp_on` / `right_lamp_on` |
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |
@@ -138,8 +152,8 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `Route` | lane ids to drive, start lane to goal lane |
 | `PlanningRequest` | start, goal (`Pose2D`), occupancy grid, vehicle, opaque `planner_config` JSON, and (on roads) `lanes` and `route` |
 | `PlanningResult` | `status` (`PlanningStatus`), message, planning time, `GeometricPath` (x, y, yaw, curvature, gear) |
-| `SimulationScene` | map bounds, obstacle boxes, initial pose, goal pose (for display), vehicle, scripted actors (id, `ObjectClass`, box size, timed waypoints; linear interpolation by sim time) |
-| `SimulationStatus` | state, step count, physics dt, collision count/objects, command timeouts, longest lockstep wait (wall) |
+| `SimulationScene` | map bounds, obstacle boxes, initial pose, goal pose (for display; equal to the start = no goal), vehicle, scripted actors (id, `ObjectClass`, box size, timed waypoints; linear interpolation by sim time), `world` (name of a prepared world, "" = none) |
+| `SimulationStatus` | state (`STOPPED`: the simulator's user closed it), step count, physics dt, collision count/objects, command timeouts, longest lockstep wait (wall) |
 | `Diagnostics` | node, level, message, JSON values |
 | `ScenarioDone` | outcome, passed, JSON summary |
 
@@ -162,6 +176,12 @@ Rules:
   requests. Hazard lights take priority on the lamps, and the requested
   indicator resumes after them. The vehicle does the flashing; publishers
   never toggle lamps. Signals never affect motion.
+* `OperatorInput` describes the controls, not the vehicle's response: the
+  teleop node maps them with the vehicle's limits (accelerator along the
+  engaged gear, brake against it and winning over the accelerator, coasting
+  with neither), so input devices never need vehicle parameters. Like
+  commands, it is a complete state per message. A stale (`teleop.driver.input_timeout`)
+  or inactive input brakes the vehicle to a standstill.
 
 ## 5. Frames, units and time
 
@@ -254,8 +274,20 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   treated as `OFF`). The lamp fields report the lamp outputs during the last
   physics step.
 * `contacts` is the cumulative number of new contacts (Jolt `body_entered`) with
-  obstacle and actor bodies; `contact_names` the unique names (`obstacle_<i>`,
-  index in the `obstacles` list, or `actor_<id>`) in order of first contact.
+  obstacle, actor and world bodies; `contact_names` the unique names (`obstacle_<i>`,
+  index in the `obstacles` list, `actor_<id>`, or `building` for the walls of a
+  world) in order of first contact.
+* `reset.scene.world` (optional, a scene with a world): `layers` (`kind`, absolute
+  `file` of a GLB in the Godot frame; loaded by the GUI only), `walls` (building
+  footprints `[[x, z], …]`, static walls in the physics), `attribution` (shown by
+  the GUI), `name`, `title`. `reset.scene.goal` is omitted when the goal equals the
+  start (free driving).
+* `reset.keyboard_operator` (GUI only): the GUI's keyboard reports the operator's
+  controls in every `state` as `operator`: `{steering, accelerator, brake, gear,
+  turn_indicator, hazard_lights, active, device}` (`OperatorInput`; the sim
+  bridge publishes it on `operator_input`). It never affects the simulation.
+* When the GUI window is closed, Godot exits; the bridge then publishes a
+  `SimulationStatus` with state `STOPPED` and the evaluator ends the run.
 * `reset.scene.actors` lists the scripted actors (`id`, `cls`, box size,
   `waypoints: [[t, x, z, rot_y], …]`); `state.actors` reports `[[id, x, z, rot_y], …]`
   (float32 node transforms) for tests.
@@ -308,6 +340,10 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   (an integration test compares them at every step). Contacts with them count as
   collisions. The ground truth (`ground_truth_objects`) includes them with their
   velocities (ids `1_000_000 + actor id`).
+* A world's building footprints are static walls (`scripts/sim/world_walls.gd`,
+  3 m high, one concave shape built once per reset, deterministic); contacts count
+  as collisions. The world's meshes are display only, and the ground stays the
+  flat plane (worlds are flattened, [worlds.md](worlds.md)).
 * Obstacles are static boxes built from the planner's occupancy grid (merged
   occupied cells), so the simulated world and the planner's map coincide
   exactly. Contacts are counted from the physics engine; the evaluator
@@ -323,13 +359,16 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
 | `vehicle` | dynamics and limits; `vehicle.actuator`: actuator behaviour (emulated by the simulator, compensated by the controller), flasher |
 | `planning` | `planner` (`type` + per-plugin sections), `trajectory_generation`, `signals` |
 | `control` | `controller` (`type` + per-plugin sections) |
-| `simulation` | `backend` + per-backend sections, GUI screenshots |
+| `teleop` | manual driving: `driver` (pedal / coasting / no-operator behaviour), `script` (scripted operator) |
+| `simulation` | `backend` + per-backend sections, GUI screenshots, `keyboard_operator` |
 | `evaluation` | acceptance criteria, terminal conditions, `scenario_source` |
 | `recording`, `fault_injection` | MCAP on/off; failures injected by tests |
 
 The top-level `dataflow` key names the dataflow a run uses. A setup is a YAML overlay
 on the defaults (`configs/road.yaml`: road scenarios, the `trajectory_planner` dataflow
-with the `lane_follow` plugin), selected with `doraware run --config`.
+with the `lane_follow` plugin; `configs/drive.yaml`: manual driving in a world), selected
+with `doraware run --config`. World definitions are not configuration: they are data
+references in `data/worlds/` (worlds.md).
 Nodes read the file named by `$DORAWARE_CONFIG`; runs overlay dotted overrides
 (`--set timing.controller_hz=20`), and unknown keys are an error. Scenario-specific
 data (vehicle geometry, map, start, goal, planner overrides) comes from the

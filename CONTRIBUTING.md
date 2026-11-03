@@ -38,6 +38,10 @@ CI runs lint and unit tests only. Godot and closed-loop tests must be run locall
   If a scenario fails, report it and its cause.
 * **Physics is the source of truth.** Metrics and verdicts are computed from the simulated vehicle
   state.
+* **Respect data licences.** Third-party data (city models such as PLATEAU, maps) is downloaded and
+  converted on the user's machine; never commit it, converted worlds, or screenshots of it unless its
+  terms allow that and the attribution goes with it. List new dependencies and data sources with
+  their licences in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (see [docs/worlds.md](docs/worlds.md)).
 * **Keep determinism.** Simulation time is owned by the sim bridge (lockstep). Do not use wall-clock
   time in control or physics paths, and do not use unseeded randomness.
 * **Configuration over constants.** New parameters go into `configs/default.yaml` and are

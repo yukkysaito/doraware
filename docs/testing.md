@@ -4,8 +4,8 @@
 
 | Level | Location | What | Runs |
 |---|---|---|---|
-| Unit | `tests/unit/<package>/` (mirrors `src/doraware/`; shared fixtures in `tests/helpers/`) | interfaces/codec, clock & coordinator, plugin registries (built-in and entry points), scenario conversion (grid ⇄ boxes exact), frame transforms, planner adapter, trajectory generator limits, signal decision (both policies), MPC/controller on a Python plant, judge/metrics | `pytest tests/unit` |
-| Integration | `tests/integration` (`-m godot`) | Godot vehicle through `GodotSimulator` (no Dora): directions/signs, rear-axle radius, actuator responses, gear logic, signal latching / flasher / hazard priority / no effect on motion, scripted actors (same pose as the Python model at every step, contacts, determinism), collisions, determinism, GUI = headless (all cameras rendered), no Godot script errors | `pytest tests/integration` |
+| Unit | `tests/unit/<package>/` (mirrors `src/doraware/`; shared fixtures in `tests/helpers/`) | interfaces/codec, clock & coordinator, plugin registries (built-in and entry points), scenario conversion (grid ⇄ boxes exact), frame transforms, planner adapter, trajectory generator limits, signal decision (both policies), MPC/controller on a Python plant, judge/metrics, worlds (projection, triangulation, GLB, atlas, PLATEAU reader and conversion on a hand-written CityGML, spawn checks), teleop (pedal mapping, scripted operator) | `pytest tests/unit` |
+| Integration | `tests/integration` (`-m godot`) | Godot vehicle through `GodotSimulator` (no Dora): directions/signs, rear-axle radius, actuator responses, gear logic, signal latching / flasher / hazard priority / no effect on motion, scripted actors (same pose as the Python model at every step, contacts, determinism), collisions, world walls, determinism, GUI = headless (all cameras rendered), GDScript units (keyboard operator, runtime glTF loading with mipmaps), no Godot script errors | `pytest tests/integration` |
 | End-to-end closed loop | `tests/e2e` (`-m e2e`) + runner | full Dora dataflow + Godot: B2, timing variants, fault injection, determinism (also with a late simulator start), vehicle signals, replay | `pytest tests/e2e -m e2e`, `doraware run` |
 | Scenario suites | runner | all 107 fixed scenarios + 100 seeded random scenarios | `scripts/test_all.sh` |
 | Regression | runner + baseline | regression set vs. `tests/regression/baseline.json` | `scripts/test_regression.sh` |
@@ -23,6 +23,10 @@ All Python test commands should run from the repository's virtual environment
 | invalid_input | `expect_exception` (G6) or `expected_status ∈ {start,goal}_in_collision` (G4, G5, G7) | rejection with the expected status, vehicle stays still |
 | parameter | no expectation (I/J/K/L sweeps, F-* model comparisons, C4/D4/D5) | if planned: goal reached safely; if rejected: vehicle stays still |
 | randomized | `N-000…N-099`, seed 42 | if planned: goal reached; if rejected: only when the product spec allows a rejection |
+| free_drive | `city` scenarios (a human or scripted operator drives a world) | no plan, no goal: the run ends when the operator closes the simulator (or at `max_sim_time`; collisions do not end it); passes if collision-free and inside the world |
+
+Any run ends as `aborted` (failed) when the simulator is closed by its user (except a free drive)
+or when the sim bridge ends without a verdict (e.g. the simulator could not start).
 
 Properties of the planner (symmetry M-*, collision-model F-*, parameter
 sweeps) are additionally covered by the upstream unit tests (301 tests).
@@ -62,6 +66,9 @@ simulated vehicle are reported separately (`min_clearance_planned`, `min_clearan
     R6 on an OpenDRIVE map file); in R3 the vehicle stands before the crossing pedestrian; in R7 it
     follows a lead vehicle, stops behind it and continues; in R8 it passes a stopped car through the
     neighbour lane and returns.
+14. manual driving — `dataflows/manual_scripted.yml` in a prepared hand-written world: a scripted
+    operator shifts to DRIVE, accelerates, turns and indicates through the teleop node; the drive ends
+    against a building wall (free drive fails with a `building` contact) and is reproduced bit for bit.
 
 ## Updating the regression baseline
 

@@ -1,0 +1,159 @@
+# Worlds: city models in the simulator
+
+A **world** is the static 3D environment of a scene beyond the scenario's own
+obstacles: a city model with buildings and roads. You can drive a world with the
+keyboard (`doraware drive`), and any scenario can be set in one through
+`SimulationScene.world`.
+
+```bash
+doraware world list                 # defined worlds and whether they are prepared
+doraware world prepare kamata       # download (cached) + convert, ~30 s
+doraware drive kamata               # drive it (GUI, keyboard)
+doraware world info kamata          # layers, notes, attribution
+```
+
+Built-in worlds, both from the PLATEAU 3D city model of Ota City, Tokyo (FY2023):
+
+| World | Area | Mesh codes | Spawn points |
+|---|---|---|---|
+| `kamata` | JR Kamata station, 1.3 km x 1.0 km | 53392576, 53392577 (buildings LOD2 with textures) | `east_exit`, `west_exit` |
+| `heiwajima` | Tokyo Ryutsu Center (TRC), Heiwajima, 1.2 km x 1.0 km | 53392599, 53393509, 53392690, 53393600 (buildings LOD1) | `trc_north` |
+
+## Data and licences (read before using a world)
+
+* **The data is not part of doraware.** The repository holds only *references*:
+  the dataset URL, mesh codes, an origin and spawn points (`data/worlds/*.yaml`).
+  `doraware world prepare` downloads the data and converts it on your machine into
+  the cache (`$DORAWARE_CACHE_DIR`, default `~/.cache/doraware`: `downloads/` and
+  `worlds/<name>/`). Do not commit downloaded or converted data, or screenshots of
+  it, without checking the terms below.
+* **PLATEAU** (国土交通省 / MLIT Japan, [Project PLATEAU](https://www.mlit.go.jp/plateau/)):
+  the datasets on [G空間情報センター](https://www.geospatial.jp/ckan/dataset/plateau)
+  are open data under the [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/):
+  the 公共データ利用規約 (第1.0版, PDL1.0), which is compatible with CC BY 4.0
+  (MLIT also permits use under CC BY 4.0, ODC-BY or ODbL). The copyright of the 3D
+  city model open data belongs to the local governments. The terms ask you to:
+  * **state the source**, e.g. 出典：「3D都市モデル（Project PLATEAU）大田区（2023年度）」（国土交通省）（URL）;
+  * **state that you modified it** when you did: 「…」（国土交通省）（URL）を加工して作成.
+    A converted world *is* modified (flattened, triangulated, re-packed textures), so
+    the attribution of the built-in worlds says so;
+  * not present modified data as if MLIT had made it;
+  * note that some content can be restricted by other laws; the site policy names
+    the Survey Act (測量法) for public survey results
+    ([handbooks](https://www.mlit.go.jp/plateau/libraries/handbooks/)). Check this
+    for your use, in particular before redistributing derived data.
+* Every world carries its **attribution** in its definition and manifest. The GUI
+  shows it whenever the world is loaded (top centre), `doraware world prepare` and
+  `info` print it, and each run's `scenario.json` records it. Keep it with anything
+  you publish from a world (screenshots, videos, recordings).
+* doraware's converter is its own code (Apache-2.0) and uses only numpy, shapely
+  and Pillow (see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). The PLATEAU
+  SDK library (libplateau, MIT) and its Godot binding
+  ([godot-plateau](https://github.com/shiena/godot-plateau), MIT) were evaluated as
+  references but are not used: they need a native build, libplateau links libcitygml
+  (LGPL-2.1), and its FBX export needs the proprietary FBX SDK. A pure-Python
+  converter keeps doraware free of native extensions and of LGPL code.
+
+## How a PLATEAU world is made
+
+`worlds/plugins/plateau/source.py`, parameters in `data/worlds/kamata.yaml`:
+
+1. **Fetch.** PLATEAU publishes a city as one ZIP (Ota City: 527 MB). Only the
+   needed members are downloaded with HTTP range requests (`fetch.py`): for each
+   3rd-order mesh code (標準地域メッシュ 3次, about 1.1 km x 0.9 km) the building
+   (`udx/bldg`) and road (`udx/tran`) files and the textures (about 25 MB for
+   `kamata`). Members are CRC-checked and cached, so a rebuild works offline.
+   `citygml_url` may also be a local ZIP.
+2. **Read** (`citygml.py`, streaming): buildings with LOD2 thematic surfaces
+   (wall, roof, ground, ...) and their `rgbTexture` coordinates, else LOD1 solids;
+   roads with LOD2/3 traffic areas by `function` (carriageway, sidewalk, median,
+   parking, track), else LOD1 surfaces. The CRS must be EPSG:6697 (JGD2011
+   latitude, longitude + height); other CRSs are refused.
+3. **Project** (`worlds/geo.py`): a Transverse Mercator projection of GRS80 with
+   its origin at the world's `origin` and scale 1 there (the Japanese plane
+   rectangular system with the origin moved), accurate to well below a millimetre;
+   distances are true to 1e-4 within the few kilometres of a world. x east, y north.
+4. **Flatten.** The simulator's vehicle dynamics are planar (architecture §8), so
+   the world is brought onto the ground plane: each building is lowered by its own
+   lowest point (its height above its base is kept), road surfaces are put on z = 0
+   (they are 2D in PLATEAU anyway). Terrain relief and bridges are not converted: on
+   a flat world an elevated deck would hang over the roads it should carry. Ota City
+   is flat (a few metres of relief), so the error is small, but slopes, embankments
+   and overpasses are not represented.
+5. **Mesh** (`worlds/mesh.py`, `atlas.py`, `gltf.py`): constrained Delaunay
+   triangulation in each polygon's plane (no new vertices, holes kept), facade
+   textures packed into 4096 px atlases with padded edges, one GLB per layer and
+   tile, split into chunks (`chunk_size`) for culling.
+6. **Write** `manifest.json` (worlds/manifest.py), `collision.json` (building
+   footprints from the LOD1 solids, map frame) and `surfaces.json` (road surfaces by
+   class, map frame), then check that every spawn point's vehicle footprint is on a
+   carriageway and at least 0.5 m from a building wall (`worlds/check.py`).
+
+## In the simulator
+
+* `SimulationScene.world` names the world. The Godot backend resolves it
+  (`require_world`: a clear error if it was not prepared) and sends the layers,
+  footprints and attribution with the reset request.
+* **Physics** (`simulator/godot/scripts/sim/world_walls.gd`): every footprint edge
+  is a 3 m static wall in one concave shape. Contacts count as collisions
+  (`collision_objects: building`). Nothing else of the world is physical: the
+  ground is the flat plane.
+* **Display** (`scripts/gui/world_view.gd`, GUI only): the GLB layers are loaded at
+  runtime (Godot's glTF importer), facade textures get mipmaps and anisotropic
+  filtering, shadows reach 220 m and the haze is set for city scale. Headless runs
+  never load the meshes.
+
+## Driving a world
+
+`doraware drive <world> [--spawn <name>]` runs `configs/drive.yaml`:
+`dataflows/manual.yml` (the `teleop` node instead of planning and control), the
+`city` scenario source (a free drive from the spawn point, vehicle in PARK), the GUI
+keyboard as the operator and real-time pacing.
+
+| Key | Control |
+|---|---|
+| Up / Down | accelerator / brake (pressure builds while held) |
+| Space | full brake |
+| Left / Right | steering wheel (returns to the centre when released) |
+| P R N D | gear selector (a shift needs a standstill) |
+| Z / C | left / right indicator (press again to cancel) |
+| X | hazard lights |
+| 1-4, G, H | cameras, grid, help (as in every run) |
+
+The keyboard is a device that reports `OperatorInput` (the positions of the
+controls); the teleop node turns it into the same `ControlCommand` and
+`VehicleSignalCommand` the controller and the signal decider send, so the vehicle,
+the recording and the evaluation are those of any run. The run ends when the window
+is closed and passes if the drive was collision-free and stayed inside the world.
+For a reproducible drive without a keyboard, use a scripted operator
+(`dataflows/manual_scripted.yml`, `teleop.script`; see `tests/e2e`).
+
+## Adding a world or a world source
+
+* **Another area of a PLATEAU city:** copy `data/worlds/kamata.yaml`, set the
+  dataset's CityGML URL (from its G空間情報センター page), the mesh codes (from the
+  dataset's index map, 索引図), an origin, an extent, the attribution of that
+  dataset, and spawn points on carriageways (`prepare` checks them). Definitions can
+  also live outside the repository: `$DORAWARE_WORLDS_PATH`.
+* **Another format** (3D Tiles, OpenStreetMap, ...): a world source plugin
+  (`worlds/registry.py`, entry point `doraware.world_sources`) with
+  `prepare(out_dir, log) -> WorldManifest`. Write layers as GLB in the Godot / glTF
+  axes (`worlds.mesh.map_to_godot`), footprints and surfaces in the map frame, and
+  a non-empty attribution. Nothing in the simulator changes.
+
+## Towards autonomous driving in a world (not implemented)
+
+The planners need a `LaneMap` and a route. Candidates for building one in a world:
+
+* **PLATEAU road LOD3** (`tran:TrafficArea` with function 1010 車線, lanes as
+  surfaces): where a dataset has LOD3, lane polygons can be turned into centrelines
+  and neighbours. Caveats: LOD3 exists only in parts of some cities (the built-in
+  tiles have LOD2 carriageways, not lanes), lane direction and connectivity at
+  intersections are not encoded and must be inferred, and the surfaces are 2D.
+* **PLATEAU road LOD2** (`surfaces.json`, carriageway polygons): enough for a
+  drivable-area check or a costmap, not for lanes.
+* **Lanelet2 / OpenDRIVE maps** of the same area aligned to the world's origin
+  (both loaders exist, `maps/`); or OpenStreetMap roads (lane counts only, ODbL).
+
+Whatever the source, the lane map must be in the world's map frame (same origin and
+projection) and must come with its own licence and attribution.

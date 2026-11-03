@@ -32,10 +32,17 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
   `core/registry.py`, which also loads entry points; create plugins with `create_from_section`). Today:
   planning/path_planning (state_lattice),
   planning/trajectory_planning (path_pipeline, lane_follow), control (mpc), simulation (godot),
-  evaluation/scenarios (parking, road), maps (yaml). Setups are config overlays (`configs/road.yaml`,
-  `doraware run --config`).
-* Dataflows: `dataflows/closed_loop.yml` (default) and `dataflows/trajectory_planner.yml`; `evaluation/suite/runner.py` renders it per run and appends the
-  recorder (subscribed to every output). Node ids must equal the `NodeRuntime` names.
+  evaluation/scenarios (parking, road, city), maps (yaml, lanelet2, opendrive), worlds (plateau).
+  Setups are config overlays (`configs/road.yaml`, `configs/drive.yaml`, `doraware run --config`).
+* Dataflows: `dataflows/closed_loop.yml` (default), `trajectory_planner.yml`, `manual.yml` and
+  `manual_scripted.yml` (teleop); `evaluation/suite/runner.py` composes (`extends` / `remove` /
+  `rewire` / `connect`) and renders it per run and appends the recorder (subscribed to every output).
+  Node ids must equal the `NodeRuntime` names.
+* Worlds (city models, `docs/worlds.md`): definitions in `data/worlds/` hold only references.
+  Downloaded and converted data lives in `$DORAWARE_CACHE_DIR` (default `~/.cache/doraware`) and must
+  never be committed, nor screenshots of it without checking the data's terms. Keep attributions, and
+  update `THIRD_PARTY_NOTICES.md` when a dependency or data source changes. Tests use the hand-written
+  CityGML of `tests/unit/worlds/plateau_fixture.py`, never real PLATEAU data.
 * Messages: `src/doraware/interfaces/<domain>.py`. Every dataclass with a `header` is a topic message.
   Interfaces matter most: design them as documented contracts (complete-state commands, request vs.
   reported state, frames/units/stamps) and update architecture.md §4.

@@ -1,0 +1,42 @@
+# Third-party components and data
+
+doraware itself is licensed under the Apache License 2.0 ([LICENSE](LICENSE)). It
+uses the components below; none is copied into this repository except the planner
+submodule. Licences were taken from each component's own licence file or package
+metadata (versions as pinned in `pyproject.toml` / `scripts/setup.sh`). Keep this
+list up to date when a dependency is added or changed.
+
+## Software
+
+| Component | Version | Licence | How doraware uses it |
+|---|---|---|---|
+| [Godot Engine](https://godotengine.org) | 4.7.2-stable | MIT (Jolt Physics inside: MIT) | simulator; downloaded by `scripts/setup.sh`, not redistributed |
+| [Dora](https://github.com/dora-rs/dora) (`dora-rs`, `dora-rs-cli`) | 1.1.0 | Apache-2.0 (repository LICENSE; the 1.1.0 wheels' metadata says MIT) | dataflow runtime (PyPI) |
+| numpy | 2.5.4 | BSD-3-Clause (bundled parts: 0BSD, MIT, Zlib, CC0-1.0) | PyPI |
+| scipy | 1.18.1 | BSD-3-Clause | PyPI |
+| osqp | 1.1.3 | Apache-2.0 | MPC solver (PyPI) |
+| pyarrow | 26.0.0 | Apache-2.0 | message codec (PyPI) |
+| PyYAML | 6.0.x | MIT | configuration (PyPI) |
+| mcap | 1.6.0 | MIT | recording (PyPI) |
+| shapely | 2.2.0 | BSD-3-Clause; its wheels bundle **GEOS (LGPL-2.1)** as a shared library | geometry, triangulation of world polygons (PyPI) |
+| numba | 0.68.1 | BSD-2-Clause (llvmlite: BSD-2-Clause and Apache-2.0 WITH LLVM-exception) | planner acceleration (PyPI) |
+| matplotlib | 3.11.2 | Matplotlib licence (PSF-based) | plots in reports (PyPI) |
+| Pillow | 13.0.0 | MIT-CMU | world texture atlases (PyPI) |
+| pytest, ruff | 9.2.0, 0.14.0 | MIT | development only |
+| [state_lattice_based_valet_parking](https://github.com/yukkysaito/state_lattice_based_valet_parking) | submodule | Apache-2.0 | path planner (git submodule) |
+
+GEOS is used unmodified, as the separate shared library shipped in shapely's wheel
+(dynamic linking), which the LGPL-2.1 permits; doraware does not distribute it.
+
+Evaluated for city models but **not used**: [libplateau](https://github.com/Synesthesias/libplateau)
+(MIT; links libcitygml, LGPL-2.1; FBX export needs the proprietary Autodesk FBX SDK)
+and [godot-plateau](https://github.com/shiena/godot-plateau) (MIT, a GDExtension on
+libplateau). See [docs/worlds.md](docs/worlds.md).
+
+## Data
+
+| Data | Terms | In the repository |
+|---|---|---|
+| PLATEAU 3D city models (国土交通省 / MLIT Japan; copyright of the local governments), e.g. 3D都市モデル（Project PLATEAU）大田区（2023年度） | [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/): 公共データ利用規約 第1.0版, compatible with CC BY 4.0; source and modification must be stated | **No.** Only references (URL, mesh codes, origin) in `data/worlds/`; the data is downloaded and converted by the user (`doraware world prepare`) |
+| `data/maps/*.osm`, `*.xodr` | written for doraware (Apache-2.0) | yes |
+| Test CityGML (`tests/unit/worlds/plateau_fixture.py`) | written for doraware (Apache-2.0), contains no PLATEAU data | yes (generated at test time) |
