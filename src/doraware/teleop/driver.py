@@ -18,8 +18,9 @@ switches) to the commands every other driver of the vehicle uses:
   - pending while moving: the brake (or coasting) slows the vehicle in the
     engaged gear (the vehicle refuses a shift while moving, like a real one);
   - pending at a standstill: the command ramps to exactly zero and stays
-    zero for the acceleration actuator's dead time plus the time its lag needs
-    beyond the shift to decay (7 time constants), so no delayed or lagging
+    zero for the acceleration actuator's dead time plus the time its output
+    needs beyond the shift time to settle (7 lag time constants, plus the
+    largest request over the actuator's jerk limit), so no delayed or lagging
     request of the old gear acts in the new one; then the selected gear is
     requested (and again on every tick until it is engaged; the vehicle
     holds while it shifts);
@@ -68,15 +69,20 @@ def _clip(v: float, lo: float, hi: float) -> float:
 
 class TeleopDriver:
     def __init__(self, params: TeleopParams, vehicle: VehicleParameters, actuator_dead_time: float = 0.0,
-                 actuator_time_constant: float = 0.0, gear_shift_time: float = 0.0):
+                 actuator_time_constant: float = 0.0, gear_shift_time: float = 0.0,
+                 actuator_jerk_limit: Optional[float] = None):
         self.p = params
         self.v = vehicle
         self._last: Optional[Tuple[int, float, float]] = None     # (t_ns, accel, steer) of the last command
         # [s] how long the command must have been zero before a shift is requested: the acceleration
-        # actuator's dead time, plus what its first-order lag needs beyond the shift time to decay to
-        # e^-7 (< 0.1 %) of the last request (the vehicle holds during the shift, the lag keeps decaying)
-        self._settle = max(float(actuator_dead_time), 0.0) + max(
-            SETTLE_TIME_CONSTANTS * max(float(actuator_time_constant), 0.0) - max(float(gear_shift_time), 0.0), 0.0)
+        # actuator's dead time, plus what its output needs beyond the shift time to reach zero (the
+        # vehicle holds during the shift and the actuator keeps settling): its first-order lag to
+        # e^-7 (< 0.1 %) and, if it is slower than the commands, its own jerk limit from the largest
+        # request (the actuator may still be braking hard when the command reaches zero)
+        jerk = float(actuator_jerk_limit) if actuator_jerk_limit else float("inf")
+        largest = max(float(vehicle.max_deceleration), float(vehicle.max_acceleration))
+        decay = SETTLE_TIME_CONSTANTS * max(float(actuator_time_constant), 0.0) + largest / jerk
+        self._settle = max(float(actuator_dead_time), 0.0) + max(decay - max(float(gear_shift_time), 0.0), 0.0)
         self._zero_since: Optional[int] = None                     # [ns] acceleration commanded 0 since
         self._requested: Optional[Gear] = None                     # gear requested and not engaged yet
 

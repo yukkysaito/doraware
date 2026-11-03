@@ -38,7 +38,8 @@ def main() -> None:
     act = rt.cfg["vehicle"]["actuator"]
     shift_timing = dict(actuator_dead_time=float(act.get("acceleration_dead_time") or 0.0),
                         actuator_time_constant=float(act.get("acceleration_time_constant") or 0.0),
-                        gear_shift_time=float(act.get("gear_shift_time") or 0.0))
+                        gear_shift_time=float(act.get("gear_shift_time") or 0.0),
+                        actuator_jerk_limit=act.get("jerk_limit"))     # null: no jerk limit
     driver: Optional[TeleopDriver] = None
     latest: Optional[OperatorInput] = None
     active = None

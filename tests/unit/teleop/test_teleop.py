@@ -99,7 +99,7 @@ def test_a_brake_held_across_a_shift_into_reverse_never_propels():
     shift is requested only then, and in REVERSE the held brake never becomes propulsion."""
     d = TeleopDriver(TeleopParams(), VP)
     gear, prev, shift_at = Gear.DRIVE, 0.0, None
-    for k in range(400):
+    for k in range(600):
         t = T + k * to_ns(0.02)
         speed = max(3.0 - 0.06 * k, 0.0)                  # braking to a stop
         o = op(brake=1.0, gear=Gear.REVERSE if k >= 60 else Gear.DRIVE)
@@ -232,18 +232,20 @@ def test_operator_lost_during_a_shift_and_no_selector():
     assert car.gear == Gear.DRIVE and car.speed > 0.5
 
 
-@pytest.mark.parametrize("dead_time, tau, shift, settle", [(0.0, 0.0, 0.3, 0.0), (0.2, 0.05, 0.3, 0.25),
-                                                           (0.6, 0.05, 0.3, 0.65), (0.0, 0.5, 0.3, 3.2),
-                                                           (0.6, 0.3, 0.3, 2.4)])
-def test_a_shift_waits_out_the_actuator_dead_time_and_lag(dead_time, tau, shift, settle):
+@pytest.mark.parametrize("dead_time, tau, shift, jerk, settle", [
+    (0.0, 0.0, 0.3, None, 0.0), (0.2, 0.05, 0.3, None, 0.25), (0.6, 0.05, 0.3, None, 0.65),
+    (0.0, 0.5, 0.3, None, 3.2), (0.6, 0.3, 0.3, None, 2.4),
+    (0.0, 0.05, 0.3, 10.0, 0.35),         # default actuator: + 3 m/s^2 / 10 m/s^3
+    (0.0, 0.05, 0.3, 1.0, 3.05)])         # a slow actuator jerk limit: 3 s to release a full brake
+def test_a_shift_waits_out_the_actuator_dead_time_and_lag(dead_time, tau, shift, jerk, settle):
     """The vehicle delays acceleration requests by its dead time, smooths them with a first-order
     lag and interprets their sign with the gear engaged: the gear is requested only after the
-    command has been zero for the dead time plus the lag's decay beyond the shift time
-    (7 tau - shift), so no braking of the old gear acts in the new one."""
+    command has been zero for the dead time plus the actuator's settling beyond the shift time
+    (7 tau + largest request / jerk limit - shift), so no braking of the old gear acts in the new one."""
     d = TeleopDriver(TeleopParams(), VP, actuator_dead_time=dead_time, actuator_time_constant=tau,
-                     gear_shift_time=shift)
+                     gear_shift_time=shift, actuator_jerk_limit=jerk)
     sent, gear, req_at, zero_from = [], Gear.DRIVE, None, None
-    for k in range(400):
+    for k in range(600):
         t = T + k * to_ns(0.02)
         o = op(brake=1.0, gear=Gear.DRIVE if k < 50 else Gear.REVERSE)
         o.header.stamp = t
