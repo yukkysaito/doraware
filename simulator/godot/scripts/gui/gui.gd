@@ -77,7 +77,11 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	operator.reset()
 	hud.set_manual(keyboard_operator)
 	var w: Dictionary = scene.get("world", {})
-	hud.set_credits(w.get("attribution", []))
+	var credits: Array = w.get("attribution", []).duplicate()
+	if not world.failed_layers.is_empty():   # never show a partial city silently
+		credits.append("WARNING: world layers failed to load (see simulator.log): %s"
+			% ", ".join(PackedStringArray(world.failed_layers)))
+	hud.set_credits(credits)
 	if not w.is_empty():
 		get_window().title = "doraware · %s" % str(w.get("title", w.get("name", "")))
 	# the car model lives under the physics body, which main.gd frees on every reset:

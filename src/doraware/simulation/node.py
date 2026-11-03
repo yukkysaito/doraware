@@ -248,8 +248,9 @@ class Bridge:
                 self.sim.screenshot(path, name)
 
     def stopped_by_user(self) -> None:
-        """The GUI window was closed: report STOPPED (the evaluator ends the run)
-        and stop stepping. Headless, a lost simulator stays an error."""
+        """The user closed the GUI window (the simulator exited normally): report
+        STOPPED (the evaluator ends the run) and stop stepping. Any other loss of
+        the simulator stays an error."""
         t = self.coord.time_ns(self.step)
         self.rt.log.info("simulator window closed at t=%.2f s: stopping", self.step * self.coord.dt)
         self.rt.send("sim_status", SimulationStatus(
@@ -287,17 +288,17 @@ class Bridge:
                 n = self.coord.chunk(self.step)
                 try:
                     self.frame = self.sim.step(n, cmd, signals)
+                    self.step += n
+                    if self.coord.publishes_state(self.step):
+                        self.publish()
+                    if self.coord.sends_viz(self.step):
+                        self.send_viz()
+                        self.maybe_screenshot()
                 except SimulatorDisconnected:
-                    if self.sim.headless:
-                        raise
+                    if not self.sim.closed_by_user():
+                        raise              # a crash: the run ends as "aborted" (evaluator: input closed)
                     self.stopped_by_user()
                     break
-                self.step += n
-                if self.coord.publishes_state(self.step):
-                    self.publish()
-                if self.coord.sends_viz(self.step):
-                    self.send_viz()
-                    self.maybe_screenshot()
                 if self.rtf > 0:
                     lag = self.step * self.coord.dt / self.rtf - (time.monotonic() - wall0)
                     if lag > 0:

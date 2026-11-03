@@ -1,7 +1,8 @@
 """A tiny, hand-written PLATEAU-style CityGML archive for tests (no PLATEAU data).
 
 One 3rd-order mesh tile with a 10 m x 8 m building (LOD1 solid; LOD2 walls,
-roof and ground, one wall textured), a canopy over the road (a structure
+roof and ground, one wall textured), a building of two parts (LOD1 per
+BuildingPart), a canopy over the road (a structure
 without walls, building class 3003, LOD1 only) and a road along them (LOD1
 surface; LOD2 carriageway and sidewalk traffic areas), around ORIGIN.
 """
@@ -23,6 +24,8 @@ _M_LON = 111319.49 * math.cos(math.radians(35.0005))
 BUILDING = [(5.0, 5.0), (15.0, 5.0), (15.0, 13.0), (5.0, 13.0)]   # map x, y [m], CCW from above
 HEIGHT = 9.0
 BASE = 2.5                              # [m] T.P. height of the building's base (flattened away)
+PARTS = [[(20.0, 8.0), (24.0, 8.0), (24.0, 12.0), (20.0, 12.0)],     # a building of two parts
+         [(24.0, 8.0), (28.0, 8.0), (28.0, 12.0), (24.0, 12.0)]]
 CANOPY = [(25.0, -3.0), (30.0, -3.0), (30.0, 3.0), (25.0, 3.0)]   # over the road, 4 m high
 ROAD = [(-20.0, -4.0), (40.0, -4.0), (40.0, 4.0), (-20.0, 4.0)]
 SIDEWALK = [(-20.0, 4.0), (40.0, 4.0), (40.0, 6.0), (-20.0, 6.0)]
@@ -83,10 +86,21 @@ def building_gml() -> str:
     ct = [(x, y, 4.0) for x, y in CANOPY]
     canopy = "".join(_member(_poly(f"c{i}", p)) for i, p in enumerate(
         [cb[::-1], ct] + [[cb[i], cb[(i + 1) % 4], ct[(i + 1) % 4], ct[i]] for i in range(4)]))
+    parts = ""
+    for k, part in enumerate(PARTS):
+        pb = [(x, y, BASE) for x, y in part]
+        pt = [(x, y, BASE + 6.0) for x, y in part]
+        faces = [pb[::-1], pt] + [[pb[i], pb[(i + 1) % 4], pt[(i + 1) % 4], pt[i]] for i in range(4)]
+        parts += (f'<bldg:consistsOfBuildingPart><bldg:BuildingPart gml:id="part{k}"><bldg:lod1Solid><gml:Solid>'
+                  '<gml:exterior><gml:CompositeSurface>'
+                  + "".join(_member(_poly(f"p{k}_{i}", f)) for i, f in enumerate(faces))
+                  + '</gml:CompositeSurface></gml:exterior></gml:Solid></bldg:lod1Solid></bldg:BuildingPart>'
+                  '</bldg:consistsOfBuildingPart>')
     return (_header() + app + '<core:cityObjectMember><bldg:Building gml:id="bldg_test">'
             '<gml:name>test building</gml:name><bldg:class>3001</bldg:class><bldg:usage>411</bldg:usage>'
             f'<bldg:lod1Solid><gml:Solid><gml:exterior><gml:CompositeSurface>{solid}</gml:CompositeSurface>'
             f'</gml:exterior></gml:Solid></bldg:lod1Solid>{lod2}</bldg:Building></core:cityObjectMember>'
+            f'<core:cityObjectMember><bldg:Building gml:id="bldg_parts">{parts}</bldg:Building></core:cityObjectMember>'
             '<core:cityObjectMember><bldg:Building gml:id="bldg_canopy"><bldg:class>3003</bldg:class>'
             f'<bldg:lod1Solid><gml:Solid><gml:exterior><gml:CompositeSurface>{canopy}</gml:CompositeSurface>'
             '</gml:exterior></gml:Solid></bldg:lod1Solid></bldg:Building></core:cityObjectMember>'

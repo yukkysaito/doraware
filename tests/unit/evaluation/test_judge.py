@@ -166,11 +166,17 @@ def test_without_plan_timing_the_motion_ends_when_the_trajectory_stops():
     assert 8.0 + 1.0 - 1e-9 <= t < 8.0 + 1.1
 
 
-def test_free_drive_ends_with_the_operator_and_is_judged_on_safety_only():
-    j, m = _judge({"scenario_class": "free_drive", "plan_expected": None})
-    for k in range(200):
+def _free_drive(j, m, n=200):
+    from doraware.interfaces import ControlCommand
+    for k in range(n):
         m.on_state(_state(k / 50, 5 + k / 50, v=1.0))
+        m.on_command(ControlCommand(header=Header(stamp=to_ns(k / 50))))
         assert not j.update(k / 50).done                  # no plan, no goal: the drive goes on
+
+
+def test_free_drive_ends_with_the_operator_and_is_judged_on_safety_and_commands():
+    j, m = _judge({"scenario_class": "free_drive", "plan_expected": None})
+    _free_drive(j, m)
     j.on_simulator_stopped(4.0)
     v = j.update(4.0)
     assert v.done and v.passed and v.outcome == "ended_by_operator", v.reasons
@@ -181,6 +187,12 @@ def test_free_drive_ends_with_the_operator_and_is_judged_on_safety_only():
     assert not j.update(2.0).done                         # a collision does not end a free drive
     v = j.update(CFG["max_sim_time"])
     assert v.done and not v.passed and v.outcome == "time_limit" and "building" in v.reasons[0]
+    j, m = _judge({"scenario_class": "free_drive", "plan_expected": None})   # a broken command path fails
+    _free_drive(j, m)
+    m.on_sim_status(SimulationStatus(header=Header(stamp=to_ns(3.0)), command_timeouts=4))
+    j.on_simulator_stopped(4.0)
+    v = j.update(4.0)
+    assert v.done and not v.passed and any("command timeouts" in r for r in v.reasons), v.reasons
 
 
 def test_a_stopped_simulator_aborts_other_scenarios():

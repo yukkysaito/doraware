@@ -31,12 +31,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
+import shapely
+import shapely.geometry
+from shapely.ops import unary_union
 
 from doraware.worlds.atlas import Atlas
 from doraware.worlds.geo import LocalProjection
 from doraware.worlds.gltf import GlbWriter, Material, Mesh, Primitive, flat_normals
 from doraware.worlds.manifest import WorldLayer, WorldManifest
-from doraware.worlds.mesh import footprint, map_to_godot, triangulate
+from doraware.worlds.mesh import map_to_godot, triangulate
 from doraware.worlds.plugins.plateau.citygml import CityObject, TextureCoords, read_citygml
 from doraware.worlds.plugins.plateau.fetch import RemoteZip
 from doraware.worlds.registry import cache_dir
@@ -249,9 +252,11 @@ class PlateauSource:
                 else:
                     roof = p.kind in ("roof", "ceiling") or (p.kind == "lod1" and _faces_up(verts))
                     parts[(chunk, "roof" if roof else group)].append((verts, idx, None))
-            fp = None if wallless else _building_footprint(obj, self)
-            if fp is not None:
-                fps.append({"id": obj.gml_id, "kind": "building", "points": np.round(fp, 3).tolist()})
+            for k, poly in enumerate([] if wallless else _building_footprints(obj, self)):
+                poly = shapely.geometry.polygon.orient(poly, 1.0)            # outer ring counter-clockwise
+                fps.append({"id": obj.gml_id if k == 0 else f"{obj.gml_id}#{k}", "kind": "building",
+                            "points": np.round(np.asarray(poly.exterior.coords)[:-1], 3).tolist(),
+                            "holes": [np.round(np.asarray(h.coords)[:-1], 3).tolist() for h in poly.interiors]})
         atlas = None
         if textured:
             atlas = Atlas(images, scale=self.p.texture_scale)
@@ -363,19 +368,27 @@ def _faces_up(verts: np.ndarray) -> bool:
     return float(np.ptp(verts[:, 2])) < 1e-3 and float(verts[:, 2].max()) > 0.5
 
 
-def _building_footprint(obj: CityObject, src: PlateauSource) -> Optional[np.ndarray]:
-    """Outline of the building at the ground: the lowest horizontal face of its
-    LOD1 solid, else its LOD2 ground surfaces' largest ring."""
-    cands = []
-    for lod, kind in ((1, "lod1"), (2, "ground")):
+def _building_footprints(obj: CityObject, src: PlateauSource) -> List[shapely.Polygon]:
+    """Outline of the building at the ground, all parts: the union of the bottom
+    faces of its LOD1 solids (horizontal, facing down: clockwise from above), or,
+    without LOD1, of its LOD2 ground surfaces. A building of several parts or with
+    a courtyard gives several polygons / polygons with holes."""
+    def faces(lod: int, kind: str, down_only: bool) -> List[shapely.Polygon]:
+        out = []
         for p in obj.lods.get(lod, []):
             r = p.rings[0]
-            if p.kind == kind and float(np.ptp(r[:, 2])) < 0.05:
-                cands.append((float(r[:, 2].mean()), -len(r), r))
-        if cands:
-            break
-    if not cands:
-        return None
-    ring = min(cands, key=lambda c: (c[0], c[1]))[2]
-    x, y = src.proj.to_map(ring[:, 0], ring[:, 1])
-    return footprint(np.stack([x, y], axis=1))
+            if p.kind != kind or float(np.ptp(r[:, 2])) >= 0.05:
+                continue
+            xy = [np.stack(src.proj.to_map(ring[:, 0], ring[:, 1]), axis=1) for ring in p.rings]
+            e = xy[0]
+            area = 0.5 * float(np.sum(e[:, 0] * np.roll(e[:, 1], -1) - np.roll(e[:, 0], -1) * e[:, 1]))
+            if abs(area) < 1e-3 or (down_only and area > 0):
+                continue
+            out.append(shapely.Polygon(e, xy[1:]).buffer(0))
+        return out
+
+    polys = faces(1, "lod1", True) or faces(2, "ground", False)
+    if not polys:
+        return []
+    u = unary_union(polys)
+    return [g for g in getattr(u, "geoms", [u]) if isinstance(g, shapely.Polygon) and g.area > 1e-2]

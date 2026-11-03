@@ -45,8 +45,8 @@ def test_city_scenario_and_reset_request(world, capsys):
     assert "goal" not in req["scene"] and req["keyboard_operator"] is True    # free drive: no goal shown
     assert [layer["kind"] for layer in w["layers"]] == ["buildings", "roads"]
     assert all(layer["file"].startswith("/") for layer in w["layers"])
-    (wall,) = w["walls"]
-    assert min(p[1] for p in wall) == pytest.approx(-13.0, abs=0.05)         # Godot Z = -map y
+    assert len(w["walls"]) == 2                                              # the canopy has no walls
+    assert min(p[1] for wall in w["walls"] for p in wall) == pytest.approx(-13.0, abs=0.05)   # Godot Z = -map y
     assert w["attribution"] == ["test data, no attribution needed"]
 
 
@@ -57,3 +57,23 @@ def test_operator_from_a_state_reply():
         "hazard_lights": True, "active": True, "device": "keyboard"}})
     assert op.header.stamp == 1_500_000_000 and op.steering == 0.25 and op.gear == Gear.DRIVE
     assert op.turn_indicator == TurnIndicator.LEFT and op.hazard_lights and op.active and op.device == "keyboard"
+
+
+def test_bad_spawn_points_are_refused_at_prepare_and_at_drive(world, tmp_path):
+    import yaml as y
+    from doraware.worlds.registry import definition_path
+    p = definition_path("testworld")
+    d = y.safe_load(p.read_text())
+    good = d["spawn_points"]
+    d["spawn_points"] = [{"name": "sidewalk", "x": 0.0, "y": 5.0, "yaw": 0.0}]
+    p.write_text(y.safe_dump(d))
+    assert prepare("testworld") == 1
+    with pytest.raises(RuntimeError, match="not prepared"):                 # a failed check leaves no world
+        require_world("testworld")
+    d["spawn_points"] = good
+    p.write_text(y.safe_dump(d))
+    assert prepare("testworld") == 0
+    d["spawn_points"] = good + [{"name": "inside", "x": 7.0, "y": 7.0, "yaw": 0.0}]   # edited afterwards
+    p.write_text(y.safe_dump(d))
+    with pytest.raises(ValueError, match="drivable"):
+        CityScenarios().build("testworld/inside", 0, load_config())

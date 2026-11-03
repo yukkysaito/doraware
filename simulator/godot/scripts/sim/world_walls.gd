@@ -7,7 +7,8 @@ extends StaticBody3D
 const WALL_HEIGHT := 3.0     # [m] above the vehicle's collision box (planar dynamics)
 
 
-## `polygons`: Godot-frame footprints `[[X, Z], ...]` (frame.py world_request).
+## `polygons`: Godot-frame wall loops `[[X, Z], ...]` (outer rings and holes of the
+## footprints; frame.py world_request).
 func setup(polygons: Array) -> void:
 	name = "building"
 	collision_layer = 1

@@ -20,6 +20,7 @@ const PAINT := Color(0.93, 0.94, 0.95)
 const CITY_GROUND := Color(0.29, 0.30, 0.27)
 
 var grid: MeshInstance3D
+var failed_layers: Array[String] = []   # world layers that could not be loaded (shown by the HUD)
 var sun: DirectionalLight3D
 var env_res: Environment
 var _root: Node3D
@@ -65,6 +66,7 @@ func _ready() -> void:
 
 
 func build(scene: Dictionary, vp: Dictionary, start: Transform3D) -> void:
+	failed_layers.clear()
 	if _root != null:
 		_root.free()
 	_root = Node3D.new()
@@ -92,11 +94,14 @@ func _build_world(world: Dictionary, b: Vector4) -> void:
 	var ground := D.box(Vector3(b.y - b.x + 600.0, 0.02, b.w - b.z + 600.0), _ground_mat(CITY_GROUND))
 	ground.position = Vector3((b.x + b.y) / 2.0, -0.03, (b.z + b.w) / 2.0)
 	_root.add_child(ground)
+	failed_layers.clear()
 	for layer in world.get("layers", []):
 		var node := _load_gltf(str(layer.get("file", "")))
 		if node != null:
 			node.name = str(layer.get("kind", "layer"))
 			_root.add_child(node)
+		else:
+			failed_layers.append(str(layer.get("file", "")).get_file())
 	sun.directional_shadow_max_distance = 220.0
 	env_res.fog_density = 0.00012       # city scale: haze only in the distance
 

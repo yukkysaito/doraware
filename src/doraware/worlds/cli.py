@@ -28,14 +28,15 @@ def prepare(name: str, force: bool = False) -> int:
     t0 = time.monotonic()
     print(f"preparing world {d['name']!r} ({d['title']}) with source {d['source']!r} -> {out}")
     manifest = make_world_source(d).prepare(out, print)
-    manifest.save(out)
+    manifest.validate(out)
     problems = check_spawn_points(d, out, manifest)
-    if problems:
+    if problems:                        # no manifest: the world does not count as prepared
         for p in problems:
             print(f"error: {p}", file=sys.stderr)
-        print(f"world {d['name']!r} was prepared, but its definition has errors (fix the spawn_points)",
+        print(f"world {d['name']!r}: fix the spawn_points of its definition and prepare it again",
               file=sys.stderr)
         return 1
+    manifest.save(out)
     tris = sum(layer.triangles for layer in manifest.layers)
     print(f"done in {time.monotonic() - t0:.0f} s: {len(manifest.layers)} layers, {tris} triangles, "
           f"bounds {manifest.bounds}")

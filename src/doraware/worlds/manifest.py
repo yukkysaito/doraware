@@ -8,8 +8,8 @@ simulator loads; the manifest is the contract between the two:
 * ``layers``: display meshes (glTF binary), in the **Godot frame** (X = map x,
   Y = up, Z = -map y; docs/architecture.md §5), metres. GUI only.
 * ``collision``: JSON file of obstacle footprints in the **map frame**
-  (``{"polygons": [{"id", "kind", "points": [[x, y], ...]}]}``, counter-
-  clockwise outer rings). The simulator turns them into static walls
+  (``{"polygons": [{"id", "kind", "points": [[x, y], ...], "holes": [...]}]}``,
+  counter-clockwise outer rings, holes such as courtyards). The simulator turns them into static walls
   (contacts count as collisions); other components may read them too.
 * ``surfaces``: JSON file of the ground surfaces in the **map frame**
   (``{"polygons": [{"id", "class", "points", "holes"}]}``; classes

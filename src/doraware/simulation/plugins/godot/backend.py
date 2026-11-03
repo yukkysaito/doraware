@@ -65,5 +65,10 @@ class GodotBackend:
         if not self.headless:
             self.sim.screenshot(path, CAMERAS[camera])
 
+    def closed_by_user(self, timeout: float = 5.0) -> bool:
+        """After a disconnect: Godot exited normally (exit code 0) with its window,
+        i.e. the user closed it. A crash or a kill is not."""
+        return not self.headless and self.sim.wait_exit(timeout) == 0
+
     def close(self) -> None:
         self.sim.close()

@@ -286,8 +286,11 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   controls in every `state` as `operator`: `{steering, accelerator, brake, gear,
   turn_indicator, hazard_lights, active, device}` (`OperatorInput`; the sim
   bridge publishes it on `operator_input`). It never affects the simulation.
-* When the GUI window is closed, Godot exits; the bridge then publishes a
-  `SimulationStatus` with state `STOPPED` and the evaluator ends the run.
+* When the GUI window is closed, Godot exits normally; the bridge asks the
+  backend (`closed_by_user()`: exit code 0) and then publishes a `SimulationStatus`
+  with state `STOPPED`, and the evaluator ends the run. Any other loss of the
+  simulator (a crash, a kill) fails the bridge, and the evaluator ends the run as
+  `aborted` when its `vehicle_state` input closes.
 * `reset.scene.actors` lists the scripted actors (`id`, `cls`, box size,
   `waypoints: [[t, x, z, rot_y], …]`); `state.actors` reports `[[id, x, z, rot_y], …]`
   (float32 node transforms) for tests.

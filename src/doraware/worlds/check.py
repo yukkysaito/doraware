@@ -1,8 +1,10 @@
 """Checks of a prepared world against its definition (no simulator needed).
 
 * every spawn point's vehicle footprint lies on drivable surfaces
-  (``carriageway``, ``parking``) and keeps ``clearance`` from building walls,
-  so a drive never starts on a sidewalk or inside a building.
+  (``carriageway``, ``parking``) and keeps ``SPAWN_CLEARANCE`` from building
+  walls, so a drive never starts on a sidewalk or inside a building. Run by
+  ``doraware world prepare`` (default vehicle) and again by the city scenario
+  source with the run's vehicle, so edited spawn points are checked too.
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from doraware.interfaces import VehicleParameters
 from doraware.worlds.manifest import WorldManifest
 
 DRIVABLE = ("carriageway", "parking")
+SPAWN_CLEARANCE = 0.5     # [m] minimum distance of the vehicle footprint from a building wall
 
 
 def vehicle_footprint(x: float, y: float, yaw: float, vp: VehicleParameters) -> shapely.Polygon:
@@ -33,7 +36,8 @@ def vehicle_footprint(x: float, y: float, yaw: float, vp: VehicleParameters) -> 
 
 
 def check_spawn_points(definition: Dict[str, Any], directory: Path, manifest: WorldManifest,
-                       vehicle: VehicleParameters = VehicleParameters(), clearance: float = 0.5) -> List[str]:
+                       vehicle: VehicleParameters = VehicleParameters(),
+                       clearance: float = SPAWN_CLEARANCE) -> List[str]:
     """Problems with the definition's spawn points (empty list: all good)."""
     problems = []
     spawns = definition.get("spawn_points") or []
@@ -47,7 +51,7 @@ def check_spawn_points(definition: Dict[str, Any], directory: Path, manifest: Wo
         drivable = unary_union(polys) if polys else shapely.Polygon()
     if manifest.collision:
         data = json.loads((Path(directory) / manifest.collision).read_text(encoding="utf-8"))
-        walls = unary_union([shapely.Polygon(p["points"]).buffer(0) for p in data["polygons"]])
+        walls = unary_union([shapely.Polygon(p["points"], p.get("holes") or []).buffer(0) for p in data["polygons"]])
     for sp in spawns:
         fp = vehicle_footprint(float(sp["x"]), float(sp["y"]), float(sp["yaw"]), vehicle)
         name = sp.get("name", "?")

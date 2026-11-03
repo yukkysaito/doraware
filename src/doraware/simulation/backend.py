@@ -75,4 +75,8 @@ class SimulatorBackend(Protocol):
     def screenshot(self, path: str, camera: str) -> None:
         """GUI only: save a rendered frame of the named camera."""
 
+    def closed_by_user(self, timeout: float = 5.0) -> bool:
+        """After ``SimulatorDisconnected``: True only if the simulator ended normally
+        because its user closed it (GUI window), not because it failed."""
+
     def close(self) -> None: ...

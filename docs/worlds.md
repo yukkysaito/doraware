@@ -17,7 +17,7 @@ Built-in worlds, both from the PLATEAU 3D city model of Ota City, Tokyo (FY2023)
 | World | Area | Mesh codes | Spawn points |
 |---|---|---|---|
 | `kamata` | JR Kamata station, 1.3 km x 1.0 km | 53392576, 53392577 (buildings LOD2 with textures) | `east_exit`, `west_exit` |
-| `heiwajima` | Tokyo Ryutsu Center (TRC), Heiwajima, 1.2 km x 1.0 km | 53392599, 53393509, 53392690, 53393600 (buildings LOD1) | `trc_north` |
+| `heiwajima` | Tokyo Ryutsu Center (TRC), Heiwajima, 1.2 km x 1.0 km | 53392599, 53393509, 53392690, 53393600 (the data has LOD1 buildings only here) | `trc_north` |
 
 ## Data and licences (read before using a world)
 
@@ -89,9 +89,12 @@ Built-in worlds, both from the PLATEAU 3D city model of Ota City, Tokyo (FY2023)
    textures packed into 4096 px atlases with padded edges, one GLB per layer and
    tile, split into chunks (`chunk_size`) for culling.
 6. **Write** `manifest.json` (worlds/manifest.py), `collision.json` (building
-   footprints from the LOD1 solids, map frame) and `surfaces.json` (road surfaces by
+   footprints: the union of the bottom faces of all LOD1 solids of a building, all
+   its parts, with courtyards as holes; map frame) and `surfaces.json` (road surfaces by
    class, map frame), then check that every spawn point's vehicle footprint is on a
-   carriageway and at least 0.5 m from a building wall (`worlds/check.py`).
+   drivable surface (carriageway or parking) and at least 0.5 m from a building wall
+   (`worlds/check.py`). A world that fails the check is not marked as prepared, and the
+   check runs again, with the run's vehicle, whenever a drive starts.
 
 **Accuracy.** Buildings and roads come from the same dataset and the same projection,
 so they line up as well as the data does (地図情報レベル2500). Checked on the built-in

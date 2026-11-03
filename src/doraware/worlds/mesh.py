@@ -7,7 +7,6 @@
   Triangles wind counter-clockwise about the polygon's Newell normal (the
   orientation of its exterior ring), i.e. they face the way the polygon does.
 * :func:`map_to_godot` converts map-frame vertices to the Godot / glTF frame.
-* :func:`footprint` gives a counter-clockwise 2D outline.
 """
 from __future__ import annotations
 
@@ -84,14 +83,3 @@ def map_to_godot(v: np.ndarray) -> np.ndarray:
     """Map frame (x east, y north, z up) -> Godot / glTF (X = x, Y = z, Z = -y);
     a proper rotation, so triangle winding is preserved."""
     return np.stack([v[:, 0], v[:, 2], -v[:, 1]], axis=1)
-
-
-def footprint(points_xy: np.ndarray) -> Optional[np.ndarray]:
-    """Counter-clockwise outline of a 2D ring (None if degenerate)."""
-    p = np.asarray(points_xy, dtype=float)[:, :2]
-    if len(p) < 3:
-        return None
-    a = 0.5 * float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - np.roll(p[:, 0], -1) * p[:, 1]))
-    if abs(a) < 1e-6:
-        return None
-    return p if a > 0 else p[::-1]

@@ -146,7 +146,8 @@ def actuator_dict(actuator: Dict, vp: VehicleParameters) -> Dict:
 def world_request(directory, manifest) -> Dict:
     """A prepared world (``worlds.manifest.WorldManifest`` in ``directory``) ->
     the ``world`` of a reset request: absolute GLB paths (already in the Godot
-    frame), building footprints as Godot ``[[X, Z], ...]`` polygons, credits."""
+    frame), building footprint rings (outer rings and holes) as Godot ``[[X, Z], ...]``
+    wall loops, credits."""
     import json
     from pathlib import Path
     directory = Path(directory)
@@ -155,7 +156,7 @@ def world_request(directory, manifest) -> Dict:
         data = json.loads((directory / manifest.collision).read_text(encoding="utf-8"))
         if data.get("frame") != "map":
             raise ValueError(f"world {manifest.name!r}: collision polygons must be in the map frame")
-        walls = [map_to_godot_polyline(p["points"]) for p in data["polygons"]]
+        walls = [map_to_godot_polyline(ring) for p in data["polygons"] for ring in [p["points"], *p.get("holes", [])]]
     return {"name": manifest.name, "title": manifest.title,
             "layers": [{"kind": layer.kind, "file": str((directory / layer.file).resolve())}
                        for layer in manifest.layers],

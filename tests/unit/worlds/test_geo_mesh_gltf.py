@@ -10,7 +10,7 @@ from scipy.integrate import quad
 from doraware.worlds.atlas import Atlas
 from doraware.worlds.geo import GRS80_A, GRS80_F, LocalProjection
 from doraware.worlds.gltf import GlbWriter, Material, Mesh, Primitive, flat_normals, read_glb_json
-from doraware.worlds.mesh import footprint, map_to_godot, triangulate
+from doraware.worlds.mesh import map_to_godot, triangulate
 
 E2 = GRS80_F * (2 - GRS80_F)
 
@@ -50,15 +50,11 @@ def test_triangulation_keeps_vertices_and_faces_the_polygon_normal():
     assert triangulate([np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0]], float)]) is None   # degenerate
 
 
-def test_map_to_godot_is_a_rotation_and_footprints_are_ccw():
+def test_map_to_godot_is_a_rotation():
     v = np.array([[1.0, 2.0, 3.0]])
     assert np.allclose(map_to_godot(v), [[1.0, 3.0, -2.0]])
     basis = map_to_godot(np.eye(3))
     assert abs(np.linalg.det(basis) - 1.0) < 1e-12
-    cw = np.array([[0, 0], [0, 1], [1, 1], [1, 0]], float)
-    fp = footprint(cw)
-    assert np.sum(fp[:, 0] * np.roll(fp[:, 1], -1) - np.roll(fp[:, 0], -1) * fp[:, 1]) > 0
-    assert footprint(np.zeros((3, 2))) is None
 
 
 def test_glb_round_trip(tmp_path):

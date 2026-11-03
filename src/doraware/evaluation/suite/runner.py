@@ -52,14 +52,17 @@ def compose_dataflow(path: Path) -> Dict:
 
     so a variant stays a small delta and components added to the base reach it too.
     Inputs that read a removed node which is not rewired are dropped (e.g. the
-    visualization inputs of the sim bridge in a variant without a planner); every
-    remaining input must still read an existing output (:func:`check_dataflow`)."""
+    visualization inputs of the sim bridge in a variant without a planner) and
+    listed under ``dropped_inputs`` (the rendered dataflow names them in a
+    comment); every remaining input must still read an existing output
+    (:func:`check_dataflow`)."""
     path = Path(path)
     flow = yaml.safe_load(path.read_text().replace("${PYTHON}", sys.executable)) or {}
     if "extends" not in flow:
         return flow
     base = compose_dataflow(path.parent / flow["extends"])
     drop, rewire = set(flow.get("remove") or []), dict(flow.get("rewire") or {})
+    dropped = list(base.get("dropped_inputs") or [])
     nodes = []
     for n in base["nodes"]:
         if n["id"] in drop:
@@ -72,6 +75,7 @@ def compose_dataflow(path: Path) -> Dict:
                 n["inputs"][name] = dict(src, source=s) if isinstance(src, dict) else s
             elif node_id in drop:
                 del n["inputs"][name]
+                dropped.append(f"{n['id']}/{name} <- {s}")
         nodes.append(n)
     nodes += list(flow.get("nodes") or [])
     by_id = {n["id"]: n for n in nodes}
@@ -82,7 +86,7 @@ def compose_dataflow(path: Path) -> Dict:
         inputs = by_id[node_id].setdefault("inputs", {})
         old = inputs.get(name)
         inputs[name] = dict(old, source=source) if isinstance(old, dict) else source
-    return {"nodes": nodes}
+    return {"nodes": nodes, "dropped_inputs": dropped}
 
 
 def check_dataflow(flow: Dict) -> None:
@@ -106,11 +110,14 @@ def render_dataflow(record: bool, template: Path = DEFAULT_DATAFLOW) -> str:
     filled in and, if ``record``, the recorder appended."""
     flow = compose_dataflow(Path(template))
     check_dataflow(flow)
+    dropped = flow.pop("dropped_inputs", [])
     nodes = [n for n in flow["nodes"] if n["id"] != RECORDER_ID]
     if record:
         nodes.append(recorder_node(nodes))
     flow["nodes"] = nodes
-    return yaml.safe_dump(flow, sort_keys=False)
+    head = f"# composed from {Path(template).name}\n" + "".join(
+        f"# dropped input (its source node was removed): {d}\n" for d in dropped)
+    return head + yaml.safe_dump(flow, sort_keys=False)
 
 
 STARTUP_TIMEOUT = 60.0   # [s, wall] Dora must log "starting dataflow" within this time

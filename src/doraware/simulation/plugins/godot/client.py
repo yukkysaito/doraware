@@ -176,6 +176,15 @@ class GodotSimulator:
             self._proc.kill()
             self._proc.wait(timeout=5.0)
 
+    def wait_exit(self, timeout: float) -> Optional[int]:
+        """The Godot process's exit code, waiting up to ``timeout`` [s] (None: still running)."""
+        if self._proc is None:
+            return None
+        try:
+            return self._proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            return None
+
     @property
     def returncode(self) -> Optional[int]:
         return None if self._proc is None else self._proc.poll()

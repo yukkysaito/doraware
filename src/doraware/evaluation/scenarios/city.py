@@ -4,7 +4,8 @@ Scenario ids are world names (``data/worlds/<name>.yaml``), optionally with a
 spawn point: ``kamata`` (the first spawn point) or ``kamata/station_east``.
 The scene loads the world (``SimulationScene.world``; prepare it first with
 ``doraware world prepare <name>``), the vehicle starts at the spawn point in
-PARK, and there is no goal: a human operator drives (``dataflows/manual.yml``,
+PARK (checked to be on a carriageway and clear of buildings for the run's
+vehicle), and there is no goal: a human operator drives (``dataflows/manual.yml``,
 ``doraware drive``) and the run is judged as a free drive (collision-free,
 inside the world's bounds). Autonomous scenarios in a world (lanes, routes,
 goals) are future work (docs/worlds.md).
@@ -19,6 +20,7 @@ import numpy as np
 from doraware.evaluation.scenarios.bundle import FREE_DRIVE, ExpectedBehavior, ScenarioBundle
 from doraware.evaluation.scenarios.road import _vehicle
 from doraware.interfaces import Header, OccupancyGrid, PlanningRequest, Pose2D, SimulationScene
+from doraware.worlds.check import check_spawn_points
 from doraware.worlds.registry import available_worlds, load_definition, require_world
 
 GRID_RESOLUTION = 1.0     # [m] the (empty) static map of the request; the world's walls are physical
@@ -41,15 +43,16 @@ class CityScenarios:
         if spawn_name and spawn_name not in spawns:
             raise ValueError(f"world {name!r} has no spawn point {spawn_name!r}; available: {sorted(spawns)}")
         spawn = spawns[spawn_name] if spawn_name else d["spawn_points"][0]
-        _, manifest = require_world(name)
+        directory, manifest = require_world(name)
+        planner_vehicle, sim_vehicle = _vehicle(cfg)
+        problems = check_spawn_points(dict(d, spawn_points=[spawn]), directory, manifest, sim_vehicle)
+        if problems:
+            raise ValueError(f"world {name!r}: " + "; ".join(problems))
         xmin, xmax, ymin, ymax = manifest.bounds
         start = Pose2D(float(spawn["x"]), float(spawn["y"]), float(spawn["yaw"]))
-        if not (xmin <= start.x <= xmax and ymin <= start.y <= ymax):
-            raise ValueError(f"spawn point {spawn['name']!r} is outside the world's bounds {manifest.bounds}")
         w, h = int(math.ceil((xmax - xmin) / GRID_RESOLUTION)), int(math.ceil((ymax - ymin) / GRID_RESOLUTION))
         grid = OccupancyGrid(header=Header(frame_id="map"), resolution=GRID_RESOLUTION, width=w, height=h,
                              origin_x=float(xmin), origin_y=float(ymin), data=np.zeros(w * h, dtype=np.uint8))
-        planner_vehicle, sim_vehicle = _vehicle(cfg)
         sid = f"{name}/{spawn['name']}"
         scene = SimulationScene(header=Header(frame_id="map"), scenario_id=sid, map_xmin=float(xmin),
                                 map_xmax=float(xmin + w * GRID_RESOLUTION), map_ymin=float(ymin),

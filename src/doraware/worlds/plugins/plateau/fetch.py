@@ -3,14 +3,16 @@
 PLATEAU publishes each city as one large ZIP (hundreds of MB). A world needs a
 few tiles of it, so only the archive's central directory and the needed
 members are downloaded (``Range`` requests; the server must support them).
-Extracted members are cached under ``<cache>/downloads/<archive name>/`` and
+Extracted members are cached under ``<cache>/downloads/<archive name>-<url hash>/`` and
 verified by the ZIP's CRC-32 on extraction, so a later ``prepare`` works
 offline and a corrupt download is never used. The URL may also be a local
 file (a path or ``file://``), e.g. an archive downloaded by hand.
 """
 from __future__ import annotations
 
+import hashlib
 import io
+import os
 import shutil
 import urllib.parse
 import urllib.request
@@ -71,7 +73,8 @@ class RemoteZip:
 
     def __init__(self, url: str, cache_root: Path, log: Callable[[str], None] = print):
         self.url = url
-        self.dir = Path(cache_root) / Path(urllib.parse.urlparse(url).path).stem
+        digest = hashlib.sha1(url.encode()).hexdigest()[:10]      # a republished archive is a new cache
+        self.dir = Path(cache_root) / f"{Path(urllib.parse.urlparse(url).path).stem}-{digest}"
         self.log = log
         self._zip: Optional[zipfile.ZipFile] = None
         self._file: Optional[_HttpRangeFile] = None
@@ -94,12 +97,19 @@ class RemoteZip:
             return listing.read_text(encoding="utf-8").splitlines()
         names = self._open().namelist()
         self.dir.mkdir(parents=True, exist_ok=True)
-        listing.write_text("\n".join(names), encoding="utf-8")
+        tmp = listing.with_name(".listing.part")
+        tmp.write_text("\n".join(names), encoding="utf-8")
+        os.replace(tmp, listing)                                   # never a truncated listing
         return names
 
     def local(self, member: str) -> Path:
-        """Where ``member`` (a file or a directory) is cached."""
-        return self.dir / member.rstrip("/")
+        """Where ``member`` (a file or a directory) is cached; refuses names that
+        would leave the cache directory (absolute, ``..``)."""
+        root = self.dir.resolve()
+        path = (self.dir / member.rstrip("/")).resolve()
+        if path != root and root not in path.parents:
+            raise ValueError(f"{self.url}: archive member {member!r} points outside the cache")
+        return path
 
     def fetch(self, members: Iterable[str]) -> List[Path]:
         """Download ``members`` (files, or directories with everything under them)
@@ -115,7 +125,7 @@ class RemoteZip:
                 if not wanted:
                     raise FileNotFoundError(f"{self.url}: no member {m!r}")
             for name in wanted:
-                path = self.dir / name
+                path = self.local(name)
                 if not path.is_file():
                     z = self._open()
                     tmp = path.with_name(path.name + ".part")

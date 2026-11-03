@@ -28,7 +28,8 @@ def test_reader_gets_lods_textures_and_functions(tmp_path):
     archive = fx.make_archive(tmp_path)
     zipfile.ZipFile(archive).extractall(tmp_path / "x")
     objs, tex = read_citygml(tmp_path / "x" / f"udx/bldg/{fx.MESH}_bldg_6697_op.gml")
-    b, canopy = objs
+    b, parts, canopy = objs
+    assert len(parts.lods[1]) == 12                                          # both parts' solids
     assert b.type == "building" and b.name == "test building" and b.usage == "411" and b.cls == "3001"
     assert canopy.cls == "3003" and canopy.best_lod(2) == 1
     assert b.best_lod(2) == 2 and len(b.lods[1]) == 6 and len(b.lods[2]) == 6
@@ -61,18 +62,37 @@ def test_prepare_flattens_and_places_everything_in_the_map_frame(prepared):
     assert abs(lo[1]) < 1e-3 and abs(hi[1] - fx.HEIGHT) < 1e-3               # Y up: 0 .. height
     assert abs(lo[0] - 5) < 0.05 and abs(hi[0] - 30) < 0.05                  # X = map x (building .. canopy)
     assert abs(lo[2] + 13) < 0.05 and abs(hi[2] - 3) < 0.05                  # Z = -map y
-    canopy = [a for a in acc if a["max"][0] > 20]
-    assert canopy and all(abs(a["min"][1] - 4.0) < 1e-3 for a in canopy)    # only its roof, at 4 m
+    pos = _positions(out / m.layers[0].file)
+    under = pos[(pos[:, 0] > 24.9) & (pos[:, 0] < 30.1) & (pos[:, 2] > -3.1) & (pos[:, 2] < 3.1)]
+    assert len(under) and np.allclose(under[:, 1], 4.0, atol=1e-3)           # canopy: only its roof, at 4 m
     assert any(mat["pbrMetallicRoughness"].get("baseColorTexture") for mat in doc["materials"])
     # footprints (collision) and road surfaces in the map frame
-    fp = json.loads((out / m.collision).read_text())["polygons"]
-    pts = np.array(fp[0]["points"])
-    assert len(fp) == 1 and fp[0]["id"] == "bldg_test"                       # the canopy is not a wall
+    fp = {p["id"]: p for p in json.loads((out / m.collision).read_text())["polygons"]}
+    assert set(fp) == {"bldg_test", "bldg_parts"}                            # the canopy is not a wall
+    whole = np.array(fp["bldg_parts"]["points"])                             # both parts, one outline
+    assert np.allclose(whole.min(axis=0), [20, 8], atol=0.05) and np.allclose(whole.max(axis=0), [28, 12], atol=0.05)
+    pts = np.array(fp["bldg_test"]["points"])
     assert any("without walls" in n for n in m.notes)
     assert np.allclose(pts.min(axis=0), [5, 5], atol=0.05) and np.allclose(pts.max(axis=0), [15, 13],
                                                                                              atol=0.05)
     surf = json.loads((out / m.surfaces).read_text())["polygons"]
     assert sorted(s["class"] for s in surf) == ["carriageway", "sidewalk"]
+
+
+def _positions(glb):
+    """All POSITION vertices of a GLB (Godot frame)."""
+    import struct
+    data = glb.read_bytes()
+    doc = read_glb_json(glb)
+    jlen = struct.unpack_from("<I", data, 12)[0]
+    binary = data[20 + jlen + 8:]
+    out = []
+    for mesh in doc["meshes"]:
+        for prim in mesh["primitives"]:
+            acc = doc["accessors"][prim["attributes"]["POSITION"]]
+            view = doc["bufferViews"][acc["bufferView"]]
+            out.append(np.frombuffer(binary, np.float32, acc["count"] * 3, view["byteOffset"]).reshape(-1, 3))
+    return np.concatenate(out)
 
 
 def test_spawn_points_are_checked(prepared):

@@ -52,6 +52,9 @@ def test_manual_variants_replace_planning_and_control_with_teleop():
     assert src("sim_bridge", "control_command") == "teleop/control_command"
     assert src("sim_bridge", "vehicle_signal_command") == "teleop/vehicle_signal_command"
     assert "trajectory" not in nodes["sim_bridge"]["inputs"]          # inputs of removed nodes are dropped
+    assert "sim_bridge/trajectory <- trajectory_generator/trajectory" in flow["dropped_inputs"]
+    assert "# dropped input (its source node was removed): sim_bridge/trajectory" in render_dataflow(
+        False, REPO_ROOT / "dataflows" / "manual.yml")
     assert src("teleop", "operator_input") == "sim_bridge/operator_input"
     scripted = {n["id"]: n for n in compose_dataflow(REPO_ROOT / "dataflows" / "manual_scripted.yml")["nodes"]}
     assert scripted["teleop"]["inputs"]["operator_input"]["source"] == "scripted_operator/operator_input"

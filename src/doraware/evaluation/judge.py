@@ -12,7 +12,9 @@ Acceptance (docs/testing.md):
   original test names one) and the vehicle must stay still and collision-free;
 * free drive (a human operator drives, no plan) → the run lasts until the
   operator closes the simulator window or ``max_sim_time``; it passes if it
-  was collision-free and inside the map bounds (collisions do not end it).
+  was collision-free and inside the map bounds and the command path worked
+  (no command timeouts, commands within limits, controller rate; collisions
+  do not end it).
 
 A simulator stopped by its user (window closed) ends any run; for a scenario
 that is not a free drive this is a failure ("aborted").
@@ -150,7 +152,8 @@ class ScenarioJudge:
     def _finish(self, outcome: str, reasons: List[str]) -> Verdict:
         reasons = list(reasons)
         reasons += self._safety_reasons()
-        if self.free_drive:                      # no plan, no goal: only safety counts
+        if self.free_drive:                      # no plan, no goal: safety and a working command path
+            reasons += self._integrity_reasons(self.m.summary())
             self.verdict = Verdict(True, outcome, not reasons, reasons)
             return self.verdict
         if self.plan is None:
@@ -220,15 +223,22 @@ class ScenarioJudge:
         if g.get("path_end_yaw_error_deg", 0.0) > c["goal_yaw_tolerance_deg"] + 1e-9:
             r.append(f"terminal yaw tracking error {g['path_end_yaw_error_deg']:.2f} deg")
         s = self.m.summary()
-        r += self._constraint_reasons(s)
-        if s.get("command_timeouts", 0):
-            r.append(f"{s['command_timeouts']} control command timeouts (emergency braking / lockstep broken)")
-        if s.get("gear_changes_while_moving", 0):
-            r.append(f"{s['gear_changes_while_moving']} gear changes while moving")
+        r += self._integrity_reasons(s)
         if e.get("allowed_directions") == "forward" and s.get("driven_reverse_distance", 0.0) > 0.05:
             r.append(f"vehicle reversed {s['driven_reverse_distance']:.2f} m (forward only)")
         if e.get("allowed_directions") == "reverse" and s.get("driven_forward_distance", 0.0) > 0.05:
             r.append(f"vehicle drove forward {s['driven_forward_distance']:.2f} m (reverse only)")
+        return r
+
+    def _integrity_reasons(self, s: Dict) -> List[str]:
+        """The command path worked: commands within the vehicle limits, none missing
+        (lockstep), no gear change while moving, the commanding node fast enough.
+        Checked for every run that moved under commands (planned and free drives)."""
+        c, r = self.cfg, self._constraint_reasons(s)
+        if s.get("command_timeouts", 0):
+            r.append(f"{s['command_timeouts']} control command timeouts (emergency braking / lockstep broken)")
+        if s.get("gear_changes_while_moving", 0):
+            r.append(f"{s['gear_changes_while_moving']} gear changes while moving")
         budget_ms = 1e3 / c["min_controller_hz"]
         if s.get("controller_compute_time_p95_ms", 0.0) > budget_ms:
             r.append(f"controller p95 compute {s['controller_compute_time_p95_ms']:.1f} ms > {budget_ms:.0f} ms "
