@@ -185,9 +185,10 @@ Rules:
   engaged gear the vehicle is never propelled (brake / coasting only), at a
   standstill the command ramps to zero, stays zero for the acceleration
   actuator's dead time plus what its output needs beyond the shift time to settle
-  (`acceleration_dead_time + max(7 * acceleration_time_constant + max(max_deceleration,
-  max_acceleration) / jerk_limit - gear_shift_time, 0)`, actuator values of
-  `vehicle.actuator`, a null jerk limit counts as none; so no delayed or lagging request
+  (`acceleration_dead_time + max(7 * acceleration_time_constant + largest request /
+  jerk_limit - gear_shift_time, 0)`, actuator values of `vehicle.actuator`, the largest
+  request being the vehicle's maximum acceleration / deceleration or the driver's
+  no-operator / coasting deceleration; a null jerk limit counts as none, 0 is an error; so no delayed or lagging request
   of the old gear acts in the new one) and then the gear is requested; moving the
   selector back cancels a requested shift), so input devices never need vehicle
   parameters. Consequence of the jerk limit, by contract: when the selector is moved
