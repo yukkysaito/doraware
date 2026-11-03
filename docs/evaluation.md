@@ -34,10 +34,12 @@ command timeouts) and the 8 road scenarios pass. A fresh clone of `b5e467f` set 
 test and drives both in the GUI. The city worlds themselves are not part of the suites (their data
 is downloaded by the user, see [worlds.md](worlds.md)); manual drives were checked in the GUI with
 injected key presses. After that the teleop driver changed (shifts wait out the actuator's dead time,
-lag and jerk limit; checked in the simulator with slow actuators); on `b317f85` the full ladder passed
-again (207 / 207 parking, 8 road, regression, 301 planner, unit / integration, 30 end-to-end), and on
-the final code `4950452` ruff, 301 unit + integration (including the 3 prepared worlds) and 30
-end-to-end tests pass (the parking and road suites do not use the teleop driver).
+lag and jerk limit; checked in the simulator with slow actuators). On `5ce1f61` (same code as
+`4950452`) the full ladder passed again: 207 / 207 parking, 8 road, regression, 301 planner,
+301 unit + integration (including the 3 prepared worlds), 30 end-to-end. The final code is `5124e3b`
+(free-drive criterion text, teleop node rejects a non-positive actuator jerk limit at start-up): on it
+ruff, 266 unit, 35 integration (including the 3 prepared worlds), 30 end-to-end tests and the
+regression pass; the parking and road suites do not use the teleop node.
 
 Previous check (2026-11-03, code before the worlds: plugin layout, perception and lane interfaces, map loaders
 (Lanelet2, OpenDRIVE), road scenarios; 8 parallel workers): pytest 204 unit, 30 integration and 27
