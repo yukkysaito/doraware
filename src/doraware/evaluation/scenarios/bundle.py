@@ -17,7 +17,7 @@ INFEASIBLE = "infeasible"        # the planner must fail; the vehicle must stay 
 INVALID_INPUT = "invalid_input"  # malformed input must be detected; vehicle stays stopped
 PARAMETER = "parameter"          # sweep / open-ended: no planner expectation (closed loop must be safe)
 RANDOMIZED = "randomized"        # seeded random scene with a product spec
-FREE_DRIVE = "free_drive"        # a human operator drives (no plan, no goal): must stay collision-free
+FREE_DRIVE = "free_drive"        # a human operator drives (no plan, no goal): collision-free, valid commands
 
 
 @dataclass

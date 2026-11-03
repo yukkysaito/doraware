@@ -150,7 +150,8 @@ The keyboard is a device that reports `OperatorInput` (the positions of the
 controls); the teleop node turns it into the same `ControlCommand` and
 `VehicleSignalCommand` the controller and the signal decider send, so the vehicle,
 the recording and the evaluation are those of any run. The run ends when the window
-is closed and passes if the drive was collision-free and stayed inside the world.
+is closed and passes if the drive was collision-free, stayed inside the world and the command
+path worked (no command timeouts, commands within the vehicle limits, controller rate).
 For a reproducible drive without a keyboard, use a scripted operator
 (`dataflows/manual_scripted.yml`, `teleop.script`; see `tests/e2e`).
 
