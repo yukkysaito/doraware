@@ -12,12 +12,18 @@ doraware drive kamata               # drive it (GUI, keyboard)
 doraware world info kamata          # layers, notes, attribution
 ```
 
-Built-in worlds, both from the PLATEAU 3D city model of Ota City, Tokyo (FY2023):
+Built-in worlds, from the PLATEAU 3D city models of Ota City and Shinjuku City, Tokyo (FY2023):
 
 | World | Area | Mesh codes | Spawn points |
 |---|---|---|---|
 | `kamata` | JR Kamata station, 1.3 km x 1.0 km | 53392576, 53392577 (buildings LOD2 with textures) | `east_exit`, `west_exit` |
 | `heiwajima` | Tokyo Ryutsu Center (TRC), Heiwajima, 1.2 km x 1.0 km | 53392599, 53393509, 53392690, 53393600 (the data has LOD1 buildings only here) | `trc_north` |
+| `nishishinjuku` | Nishi-Shinjuku, around the Tokyo Metropolitan Government Building, 1.4 km x 0.8 km (PLATEAU Shinjuku City FY2023) | 53394525, 53394526 (densely textured LOD2 buildings, LOD3 roads) | `tocho_west` |
+
+How realistic a world looks depends first on its data: `heiwajima` has only LOD1 buildings
+(boxes, shown with generated windows), `kamata` has photo-textured LOD2 for about a third of its
+buildings, and `nishishinjuku` has photo-textured LOD2 almost everywhere plus LOD3 road surfaces
+(carriageway, sidewalks, islands; no lane markings in the data).
 
 ## Data and licences (read before using a world)
 
@@ -113,8 +119,13 @@ per world lie partly on a carriageway in the source data itself.
   ground is the flat plane.
 * **Display** (`scripts/gui/world_view.gd`, GUI only): the GLB layers are loaded at
   runtime (Godot's glTF importer), facade textures get mipmaps and anisotropic
-  filtering, shadows reach 220 m and the haze is set for city scale. Headless runs
-  never load the meshes.
+  filtering. Walls without a photo get generated storeys and windows
+  (`scripts/gui/facade.gdshader`), road surfaces a fine grain, and sidewalks and
+  islands are raised with kerbs (15 / 18 cm, display only: the physics stays planar).
+  City worlds use filmic (AgX) tone mapping, screen-space ambient occlusion and
+  indirect light, a brighter sun, 260 m shadows and distance haze; parking and road
+  scenes keep linear tone mapping so the overlay colours match the legend. Headless
+  runs never load the meshes.
 
 ## Driving a world
 

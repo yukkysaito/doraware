@@ -43,7 +43,7 @@ verified in closed loop on a simulated vehicle, reproducibly.
 | Planning | State Lattice planner plugin (parking), path → time-based trajectory generation, trajectory planner node for trajectory-output planners with an online lane-following reference plugin (lanes, route; follows lead vehicles, stops for objects, passes stopped obstacles through a free neighbour lane), turn indicator / hazard light decision | Diffusion Planner and other learned planners, discretionary lane changes |
 | Control | LTV-MPC plugin (OSQP): acceleration and front-wheel steering, gear manager, delay compensation, safe fallback | |
 | Localization / Perception | perception message contract (`PerceivedObjects`); the simulator publishes ground truth in it, and the GUI draws any perception output | localization, perception, sensor simulation |
-| Simulation | Godot 4.7 backend: planar vehicle with tire model, actuator delays and limits, gears, turn indicators and hazard lights, collisions, scripted traffic participants, ground truth objects, deterministic lockstep, 3D GUI; city worlds from PLATEAU 3D city models (flattened; Kamata, Tokyo Ryutsu Center) | terrain, reactive traffic, sensors |
+| Simulation | Godot 4.7 backend: planar vehicle with tire model, actuator delays and limits, gears, turn indicators and hazard lights, collisions, scripted traffic participants, ground truth objects, deterministic lockstep, 3D GUI; city worlds from PLATEAU 3D city models (flattened; Kamata, Tokyo Ryutsu Center, Nishi-Shinjuku) | terrain, reactive traffic, sensors |
 | Manual driving | keyboard driving in the GUI through a device-independent `OperatorInput` and a teleop node (same commands as the controller), scripted operators for reproducible drives | joystick / steering wheel devices |
 | Evaluation | closed-loop scenario suites, regression baseline, MCAP recording, replay | |
 
@@ -76,11 +76,12 @@ doraware replay states results/runs/<run>/<scenario>               # offline met
 doraware world prepare kamata        # once: downloads ~29 MB of the PLATEAU Ota City model, converts it (~30 s)
 doraware drive kamata                # drive around JR Kamata station with the keyboard
 doraware drive heiwajima             # the roads around Tokyo Ryutsu Center (TRC)
+doraware world prepare nishishinjuku && doraware drive nishishinjuku   # the Nishi-Shinjuku high-rise district
 ```
 
 ↑ / ↓ accelerator and brake, ← / → steering, `P` `R` `N` `D` gear, `Z` / `C` indicators, `X` hazard lights,
 space for a full brake. Close the window to end the drive. The city model is open data from
-[Project PLATEAU](https://www.mlit.go.jp/plateau/) (MLIT Japan) under the
+[Project PLATEAU](https://www.mlit.go.jp/plateau/) (MLIT Japan; Ota City and Shinjuku City, FY2023) under the
 [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/); it is downloaded and converted on your
 machine and is **not** part of this repository. The GUI shows its attribution; keep it with anything you publish.
 How worlds are made, their limits (flat: no terrain, no bridges) and the licence terms: [docs/worlds.md](docs/worlds.md).

@@ -1,0 +1,25 @@
+# Nishi-Shinjuku (Shinjuku City, Tokyo) from PLATEAU 3D city models (CityGML, FY2023): the
+# high-rise district around the Tokyo Metropolitan Government Building, with LOD2 buildings
+# (densely textured) and LOD3 roads.
+#   doraware world prepare nishishinjuku
+#   doraware drive nishishinjuku
+title: 西新宿 (Nishi-Shinjuku, Shinjuku City)
+source: plateau
+plateau:
+  dataset:
+    title: 3D都市モデル（Project PLATEAU）新宿区（2023年度）
+    url: https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023
+    publisher: 国土交通省 (MLIT Japan)
+    terms: PLATEAU Site Policy (公共データ利用規約 第1.0版, compatible with CC BY 4.0), https://www.mlit.go.jp/plateau/site-policy/
+  citygml_url: https://assets.cms.plateau.reearth.io/assets/b5/dd5300-732c-4585-b4c6-d90415832a11/13104_shinjuku-ku_pref_2023_citygml_2_op.zip
+  mesh_codes: [53394525, 53394526]      # the Tokyo Metropolitan Government area and the west of Shinjuku station
+  origin: {lat: 35.68955, lon: 139.69171}   # Tokyo Metropolitan Government Building (approx., map frame origin)
+  extent: {xmin: -600.0, xmax: 900.0, ymin: -500.0, ymax: 500.0}
+  buildings: {lod: 2, textures: true, texture_scale: 1.0}
+  roads: {lod: 3}
+  chunk_size: 200.0
+  attribution:
+    - 出典：「3D都市モデル（Project PLATEAU）新宿区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023）を加工して作成
+    - "Source: PLATEAU 3D city model of Shinjuku City (FY2023), MLIT Japan; modified by doraware (flattened, triangulated, textures re-packed)"
+spawn_points:
+  - {name: tocho_west, x: -48.0, y: -105.0, yaw: 4.887}    # beside the Tokyo Metropolitan Government Building, heading south

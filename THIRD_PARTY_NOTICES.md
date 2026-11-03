@@ -37,6 +37,6 @@ libplateau). See [docs/worlds.md](docs/worlds.md).
 
 | Data | Terms | In the repository |
 |---|---|---|
-| PLATEAU 3D city models (国土交通省 / MLIT Japan; copyright of the local governments), e.g. 3D都市モデル（Project PLATEAU）大田区（2023年度） | [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/): 公共データ利用規約 第1.0版, compatible with CC BY 4.0; source and modification must be stated | **No.** Only references (URL, mesh codes, origin) in `data/worlds/`; the data is downloaded and converted by the user (`doraware world prepare`) |
+| PLATEAU 3D city models (国土交通省 / MLIT Japan; copyright of the local governments), used: 3D都市モデル（Project PLATEAU）大田区（2023年度）, 新宿区（2023年度） | [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/): 公共データ利用規約 第1.0版, compatible with CC BY 4.0; source and modification must be stated | **No.** Only references (URL, mesh codes, origin) in `data/worlds/`; the data is downloaded and converted by the user (`doraware world prepare`) |
 | `data/maps/*.osm`, `*.xodr` | written for doraware (Apache-2.0) | yes |
 | Test CityGML (`tests/unit/worlds/plateau_fixture.py`) | written for doraware (Apache-2.0), contains no PLATEAU data | yes (generated at test time) |
