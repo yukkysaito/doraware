@@ -1,0 +1,26 @@
+# Kamata station (Ota City, Tokyo) from PLATEAU 3D city models (CityGML, FY2023).
+#   doraware world prepare kamata      # download (~25 MB of the 527 MB archive) and convert
+#   doraware drive kamata              # drive it with the keyboard (GUI)
+# Only references to the open data are kept here; the data and the converted world
+# are written to the cache (doraware world path kamata), never into the repository.
+title: 蒲田駅周辺 (Kamata station, Ota City)
+source: plateau
+plateau:
+  dataset:
+    title: 3D都市モデル（Project PLATEAU）大田区（2023年度）
+    url: https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023
+    publisher: 国土交通省 (MLIT Japan)
+    terms: PLATEAU Site Policy (公共データ利用規約 第1.0版, compatible with CC BY 4.0), https://www.mlit.go.jp/plateau/site-policy/
+  citygml_url: https://assets.cms.plateau.reearth.io/assets/ba/c3b8f9-80fc-4625-933c-50b751171cd7/13111_ota-ku_pref_2023_citygml_2_op.zip
+  mesh_codes: [53392576, 53392577]      # 3rd-order mesh codes (~1 km tiles); JR Kamata is in 53392577
+  origin: {lat: 35.562623, lon: 139.716097}   # JR Kamata station building (map frame origin)
+  extent: {xmin: -650.0, xmax: 650.0, ymin: -500.0, ymax: 500.0}   # [m] map frame, around the origin
+  buildings: {lod: 2, textures: true, texture_scale: 1.0}
+  roads: {lod: 2}
+  chunk_size: 200.0
+  attribution:
+    - 出典：「3D都市モデル（Project PLATEAU）大田区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023）を加工して作成
+    - "Source: PLATEAU 3D city model of Ota City (FY2023), MLIT Japan; modified by doraware (flattened, triangulated, textures re-packed)"
+spawn_points:                         # map frame [m, rad]; checked against the road surfaces by the tests
+  - {name: east_exit, x: 100.0, y: 12.0, yaw: 0.087}     # east of JR Kamata, heading east
+  - {name: west_exit, x: -98.0, y: 0.0, yaw: 1.134}      # west exit bus terminal, heading north-east

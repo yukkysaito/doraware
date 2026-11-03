@@ -4,6 +4,7 @@
     doraware run --suite all --random 100 --workers 8
     doraware regression [--update-baseline]
     doraware replay states|commands <run_dir>
+    doraware world list | prepare <name> | info <name> | path <name>
 
 Each subcommand forwards its remaining arguments to the module's own ``main``
 (``--help`` works per subcommand).
@@ -17,6 +18,7 @@ COMMANDS = {
     "run": ("doraware.evaluation.suite.runner", "run scenarios in closed loop (single, list or suites)"),
     "regression": ("doraware.evaluation.suite.regression", "closed-loop regression vs. tests/regression/baseline.json"),
     "replay": ("doraware.recording.replay", "replay a recorded run (state playback / command re-simulation)"),
+    "world": ("doraware.worlds.cli", "prepare / inspect worlds (city models such as PLATEAU)"),
 }
 
 

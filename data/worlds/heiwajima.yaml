@@ -1,0 +1,23 @@
+# Tokyo Ryutsu Center (TRC), Heiwajima (Ota City, Tokyo) from PLATEAU 3D city models (CityGML, FY2023).
+#   doraware world prepare heiwajima
+#   doraware drive heiwajima
+title: 東京流通センター周辺 (Tokyo Ryutsu Center, Heiwajima)
+source: plateau
+plateau:
+  dataset:
+    title: 3D都市モデル（Project PLATEAU）大田区（2023年度）
+    url: https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023
+    publisher: 国土交通省 (MLIT Japan)
+    terms: PLATEAU Site Policy (公共データ利用規約 第1.0版, compatible with CC BY 4.0), https://www.mlit.go.jp/plateau/site-policy/
+  citygml_url: https://assets.cms.plateau.reearth.io/assets/ba/c3b8f9-80fc-4625-933c-50b751171cd7/13111_ota-ku_pref_2023_citygml_2_op.zip
+  mesh_codes: [53392599, 53393509, 53392690, 53393600]   # TRC is near the NE corner of 53392599
+  origin: {lat: 35.581060, lon: 139.748051}   # 東京流通センター内郵便局 (map frame origin)
+  extent: {xmin: -600.0, xmax: 600.0, ymin: -500.0, ymax: 500.0}
+  buildings: {lod: 2, textures: true, texture_scale: 1.0}
+  roads: {lod: 2}
+  chunk_size: 200.0
+  attribution:
+    - 出典：「3D都市モデル（Project PLATEAU）大田区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023）を加工して作成
+    - "Source: PLATEAU 3D city model of Ota City (FY2023), MLIT Japan; modified by doraware (flattened, triangulated, textures re-packed)"
+spawn_points:
+  - {name: trc_north, x: 27.0, y: 138.0, yaw: 3.752}    # road north of TRC, heading south-west

@@ -1,0 +1,98 @@
+"""World manifest: what a prepared world consists of (``<world dir>/manifest.json``).
+
+A *world* is the static 3D environment of a scene beyond the scenario's own
+obstacles (a city model). It is prepared offline by a world source plugin
+(``doraware world prepare <name>``) into a directory of files that the
+simulator loads; the manifest is the contract between the two:
+
+* ``layers``: display meshes (glTF binary), in the **Godot frame** (X = map x,
+  Y = up, Z = -map y; docs/architecture.md §5), metres. GUI only.
+* ``collision``: JSON file of obstacle footprints in the **map frame**
+  (``{"polygons": [{"id", "kind", "points": [[x, y], ...]}]}``, counter-
+  clockwise outer rings). The simulator turns them into static walls
+  (contacts count as collisions); other components may read them too.
+* ``surfaces``: JSON file of the ground surfaces in the **map frame**
+  (``{"polygons": [{"id", "class", "points", "holes"}]}``; classes
+  ``carriageway``, ``sidewalk``, ``median``, ``parking``, ``track``): where a
+  vehicle may start, and the raw material for lane maps later.
+* ``origin_*``: the geodetic origin of the map frame (local Transverse
+  Mercator, ``worlds/geo.py``) and the height datum subtracted from heights.
+* ``flattened``: true if the world was brought onto the ground plane (the
+  simulator's vehicle dynamics are planar): every object stands on z = 0.
+* ``attribution``: credit lines that must be shown with the world (README,
+  GUI). ``sources``: where the data came from and under which terms.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any, Dict, List, Tuple
+
+FORMAT = 1
+MANIFEST = "manifest.json"
+LAYER_KINDS = ("buildings", "roads", "bridges", "terrain", "other")
+
+
+@dataclass
+class WorldLayer:
+    name: str                       # e.g. "buildings_53392577"
+    kind: str                       # one of LAYER_KINDS
+    file: str                       # GLB, relative to the world directory
+    triangles: int = 0
+
+
+@dataclass
+class WorldManifest:
+    name: str
+    title: str
+    origin_lat: float
+    origin_lon: float
+    origin_height: float = 0.0      # [m] subtracted from source heights
+    bounds: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)   # map xmin, xmax, ymin, ymax [m]
+    layers: List[WorldLayer] = field(default_factory=list)
+    collision: str = ""             # JSON of footprints (map frame), relative; "" = none
+    surfaces: str = ""              # JSON of road / ground surfaces (map frame), relative; "" = none
+    flattened: bool = True
+    attribution: List[str] = field(default_factory=list)
+    sources: List[Dict[str, Any]] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+    format: int = FORMAT
+
+    def validate(self, directory: Path) -> None:
+        if self.format != FORMAT:
+            raise ValueError(f"world {self.name!r}: manifest format {self.format}, expected {FORMAT}")
+        if not self.attribution:
+            raise ValueError(f"world {self.name!r}: attribution is required")
+        xmin, xmax, ymin, ymax = self.bounds
+        if not (xmin < xmax and ymin < ymax):
+            raise ValueError(f"world {self.name!r}: empty bounds {self.bounds}")
+        for layer in self.layers:
+            if layer.kind not in LAYER_KINDS:
+                raise ValueError(f"world {self.name!r}: layer {layer.name!r} has unknown kind {layer.kind!r}")
+            if not (directory / layer.file).is_file():
+                raise ValueError(f"world {self.name!r}: missing layer file {layer.file}")
+        for f in (self.collision, self.surfaces):
+            if f and not (directory / f).is_file():
+                raise ValueError(f"world {self.name!r}: missing file {f}")
+
+    def save(self, directory: Path) -> Path:
+        directory = Path(directory)
+        self.validate(directory)
+        path = directory / MANIFEST
+        path.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        return path
+
+
+def load_manifest(directory: Path) -> WorldManifest:
+    """Read and validate ``<directory>/manifest.json``."""
+    directory = Path(directory)
+    path = directory / MANIFEST
+    if not path.is_file():
+        raise FileNotFoundError(f"{path} not found: prepare the world first (doraware world prepare <name>)")
+    d = json.loads(path.read_text(encoding="utf-8"))
+    d["layers"] = [WorldLayer(**x) for x in d.get("layers", [])]
+    d["bounds"] = tuple(d.get("bounds", (0.0, 0.0, 0.0, 0.0)))
+    m = WorldManifest(**d)
+    m.validate(directory)
+    return m

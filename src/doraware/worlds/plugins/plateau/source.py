@@ -1,0 +1,362 @@
+"""``plateau`` world source: PLATEAU 3D city models (CityGML) -> a flat, textured world.
+
+Pipeline (``prepare``):
+
+1. Download the needed tiles of the city's CityGML archive (``citygml_url``):
+   for each 3rd-order mesh code (標準地域メッシュ 3次, ~1 km) the ``bldg``
+   and ``tran`` files and the textures (``fetch.py``, HTTP range requests,
+   cached).
+2. Read buildings and roads (``citygml.py``), project them onto the map frame
+   around ``origin`` (``worlds/geo.py``) and keep the objects whose centre is
+   inside ``extent``.
+3. **Flatten** (the simulator's vehicle dynamics are planar): each building is
+   lowered by its own lowest point so it stands on z = 0 (its height above its
+   base is kept); road surfaces are put on z = 0 (PLATEAU road surfaces are
+   already 2D). Bridges and terrain are not converted: on a flat world an
+   elevated deck would hang over the roads it should carry.
+4. Triangulate (``worlds/mesh.py``), pack the facade / roof textures into
+   atlases (``worlds/atlas.py``), and write one GLB per layer and tile in
+   chunks (``chunk_size``; separate nodes for culling), plus the building
+   footprints (from LOD1 solids) as collision polygons.
+
+Parameters: see ``data/worlds/kamata.yaml``.
+"""
+from __future__ import annotations
+
+import json
+import time
+from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+
+from doraware.worlds.atlas import Atlas
+from doraware.worlds.geo import LocalProjection
+from doraware.worlds.gltf import GlbWriter, Material, Mesh, Primitive, flat_normals
+from doraware.worlds.manifest import WorldLayer, WorldManifest
+from doraware.worlds.mesh import footprint, map_to_godot, triangulate
+from doraware.worlds.plugins.plateau.citygml import CityObject, TextureCoords, read_citygml
+from doraware.worlds.plugins.plateau.fetch import RemoteZip
+from doraware.worlds.registry import cache_dir
+
+# --- materials -------------------------------------------------------------------------------
+# Buildings without texture: by usage (codelists/Building_usage.xml), walls and roofs.
+_USAGE_GROUP = {"411": "house", "412": "house", "413": "house", "414": "house", "415": "house",
+                "401": "office", "402": "commerce", "403": "commerce", "404": "commerce",
+                "421": "public", "422": "public", "431": "industry", "441": "industry", "452": "industry"}
+_WALL = {"house": (0.86, 0.84, 0.80), "office": (0.76, 0.79, 0.83), "commerce": (0.82, 0.80, 0.78),
+         "public": (0.84, 0.81, 0.74), "industry": (0.72, 0.74, 0.73), "other": (0.80, 0.80, 0.79)}
+_ROOF = (0.47, 0.48, 0.50)
+# Road surfaces by function (codelists/TrafficArea_function.xml, AuxiliaryTrafficArea_function.xml):
+# (material, height above the ground [m], for draw order without z-fighting)
+_ROAD = {"carriageway": ((0.15, 0.155, 0.17), 0.004), "sidewalk": ((0.42, 0.41, 0.39), 0.012),
+         "median": ((0.25, 0.31, 0.21), 0.016), "parking": ((0.21, 0.215, 0.23), 0.006),
+         "track": ((0.33, 0.30, 0.27), 0.008)}
+
+
+def road_surface(kind: str, function: str) -> str:
+    """Display class of a transportation surface (``kind``: traffic / auxiliary / lod1)."""
+    f = function.strip()
+    if kind == "lod1":
+        return "carriageway"
+    if f.startswith("2"):                                    # 歩道部, 自転車歩行者道, 歩道, 自転車道
+        return "sidewalk"
+    if f in ("1080", "3000", "3010", "3020", "5000", "5010", "5020"):   # 中央帯, 島, 植栽
+        return "median"
+    if f in ("6000", "7000"):                                # 駐車場
+        return "parking"
+    if f == "1050" or f.startswith("8"):                     # 軌道敷, 軌道
+        return "track"
+    return "carriageway"
+
+
+@dataclass
+class _Params:
+    citygml_url: str
+    mesh_codes: List[str]
+    origin: Tuple[float, float]
+    extent: Optional[Tuple[float, float, float, float]]
+    building_lod: int
+    textures: bool
+    texture_scale: float
+    road_lod: int
+    chunk_size: float
+    attribution: List[str]
+    dataset: Dict[str, Any]
+
+    @staticmethod
+    def parse(p: Dict[str, Any]) -> "_Params":
+        known = {"citygml_url", "mesh_codes", "origin", "extent", "buildings", "roads", "chunk_size",
+                 "attribution", "dataset"}
+        unknown = set(p) - known
+        if unknown:
+            raise ValueError(f"plateau world: unknown parameters {sorted(unknown)}")
+        for key in ("citygml_url", "mesh_codes", "origin", "attribution", "dataset"):
+            if not p.get(key):
+                raise ValueError(f"plateau world: {key!r} is required")
+        codes = [str(c) for c in p["mesh_codes"]]
+        bad = [c for c in codes if not (len(c) == 8 and c.isdigit())]
+        if bad:
+            raise ValueError(f"plateau world: mesh codes must be 8-digit 3rd-order mesh codes: {bad}")
+        b, r = dict(p.get("buildings") or {}), dict(p.get("roads") or {})
+        ext = p.get("extent")
+        return _Params(str(p["citygml_url"]), codes, (float(p["origin"]["lat"]), float(p["origin"]["lon"])),
+                       None if ext is None else (float(ext["xmin"]), float(ext["xmax"]), float(ext["ymin"]),
+                                                 float(ext["ymax"])),
+                       int(b.get("lod", 2)), bool(b.get("textures", True)), float(b.get("texture_scale", 1.0)),
+                       int(r.get("lod", 2)), float(p.get("chunk_size", 200.0)), list(p["attribution"]),
+                       dict(p["dataset"]))
+
+
+class PlateauSource:
+    def __init__(self, params: Dict[str, Any], definition: Dict[str, Any]):
+        self.p = _Params.parse(params)
+        self.definition = definition
+        self.proj = LocalProjection(*self.p.origin)
+
+    # ------------------------------------------------------------------ prepare
+    def prepare(self, out_dir: Path, log: Callable[[str], None] = print) -> WorldManifest:
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        archive = RemoteZip(self.p.citygml_url, cache_dir() / "downloads" / "plateau", log)
+        names = set(archive.names())
+        layers: List[WorldLayer] = []
+        footprints: List[Dict[str, Any]] = []
+        surfaces: List[Dict[str, Any]] = []
+        lo = np.array([np.inf, np.inf])
+        hi = -lo
+        stats = defaultdict(int)
+        for code in self.p.mesh_codes:
+            bldg = f"udx/bldg/{code}_bldg_6697_op.gml"
+            tran = f"udx/tran/{code}_tran_6697_op.gml"
+            if bldg in names:
+                t0 = time.monotonic()
+                members = [bldg]
+                app = f"udx/bldg/{code}_bldg_6697_appearance"
+                if self.p.textures and any(n.startswith(app + "/") for n in names):
+                    members.append(app)
+                archive.fetch(members)
+                objs, tex = read_citygml(archive.local(bldg))
+                layer, fps, (a, b) = self._buildings(code, objs, tex, archive.local(bldg).parent, out_dir, stats)
+                if layer is not None:
+                    layers.append(layer)
+                    footprints += fps
+                    lo, hi = np.minimum(lo, a), np.maximum(hi, b)
+                log(f"  {code} buildings: {len(fps)} footprints, {layer.triangles if layer else 0} triangles "
+                    f"({time.monotonic() - t0:.1f} s)")
+            else:
+                log(f"  {code}: no buildings in the archive")
+            if tran in names:
+                t0 = time.monotonic()
+                archive.fetch([tran])
+                objs, _ = read_citygml(archive.local(tran))
+                layer, (a, b) = self._roads(code, objs, out_dir, stats, surfaces)
+                if layer is not None:
+                    layers.append(layer)
+                    lo, hi = np.minimum(lo, a), np.maximum(hi, b)
+                log(f"  {code} roads: {layer.triangles if layer else 0} triangles ({time.monotonic() - t0:.1f} s)")
+            else:
+                log(f"  {code}: no roads in the archive")
+        if not layers:
+            raise RuntimeError(f"plateau world: nothing to convert for mesh codes {self.p.mesh_codes}")
+        if archive.requests:
+            log(f"  downloaded with {archive.requests} range requests")
+        (out_dir / "collision.json").write_text(json.dumps({"frame": "map", "polygons": footprints},
+                                                           separators=(",", ":")), encoding="utf-8")
+        (out_dir / "surfaces.json").write_text(json.dumps({"frame": "map", "polygons": surfaces},
+                                                          separators=(",", ":")), encoding="utf-8")
+        notes = [
+            "Flattened onto the ground plane: every building stands on z = 0 at its own height above its base; "
+            "road surfaces are at z = 0. Terrain relief and bridges are not included.",
+            f"Buildings LOD <= {self.p.building_lod}" + (" with textures" if self.p.textures else "")
+            + f", roads LOD <= {self.p.road_lod}; mesh codes {', '.join(self.p.mesh_codes)}.",
+        ]
+        if stats["uv_clamped"]:
+            notes.append(f"{stats['uv_clamped']} textured rings had coordinates outside [0, 1] (clamped).")
+        if stats["skipped_polygons"]:
+            notes.append(f"{stats['skipped_polygons']} degenerate polygons were skipped.")
+        return WorldManifest(
+            name=self.definition["name"], title=self.definition["title"], origin_lat=self.p.origin[0],
+            origin_lon=self.p.origin[1], bounds=(float(np.floor(lo[0])), float(np.ceil(hi[0])),
+                                                 float(np.floor(lo[1])), float(np.ceil(hi[1]))),
+            layers=layers, collision="collision.json", surfaces="surfaces.json", flattened=True, attribution=self.p.attribution,
+            sources=[{**self.p.dataset, "citygml_url": self.p.citygml_url, "mesh_codes": self.p.mesh_codes}],
+            notes=notes)
+
+    # ------------------------------------------------------------------ helpers
+    def _project(self, ring: np.ndarray, base: float, flat: bool) -> np.ndarray:
+        x, y = self.proj.to_map(ring[:, 0], ring[:, 1])
+        z = np.zeros(len(ring)) if flat else ring[:, 2] - base
+        return np.stack([x, y, z], axis=1)
+
+    def _inside(self, xy: np.ndarray) -> bool:
+        if self.p.extent is None:
+            return True
+        cx, cy = xy.mean(axis=0)
+        xmin, xmax, ymin, ymax = self.p.extent
+        return xmin <= cx <= xmax and ymin <= cy <= ymax
+
+    def _chunk(self, xy: np.ndarray) -> Tuple[int, int]:
+        c = xy.mean(axis=0) / self.p.chunk_size
+        return int(np.floor(c[0])), int(np.floor(c[1]))
+
+    # ------------------------------------------------------------------ buildings
+    def _buildings(self, code: str, objs: List[CityObject], tex: Dict[str, TextureCoords], gml_dir: Path,
+                   out_dir: Path, stats) -> Tuple[Optional[WorldLayer], List[Dict[str, Any]], Tuple]:
+        # parts[(chunk, material key)] -> list of (vertices, triangles, uv or None)
+        parts: Dict[Tuple[Tuple[int, int], Any], List] = defaultdict(list)
+        images: Dict[str, Path] = {}
+        textured: List[Tuple[Tuple[int, int], str, np.ndarray, np.ndarray, np.ndarray]] = []
+        fps: List[Dict[str, Any]] = []
+        lo, hi = np.array([np.inf, np.inf]), np.array([-np.inf, -np.inf])
+        for obj in objs:
+            lod = obj.best_lod(self.p.building_lod)
+            if lod is None:
+                continue
+            polys = obj.lods[lod]
+            base = min(float(r[:, 2].min()) for p in polys for r in p.rings)
+            proj = [[self._project(r, base, False) for r in p.rings] for p in polys]
+            xy = np.concatenate([r[:, :2] for rings in proj for r in rings])
+            if not self._inside(xy):
+                continue
+            lo, hi = np.minimum(lo, xy.min(axis=0)), np.maximum(hi, xy.max(axis=0))
+            chunk = self._chunk(xy)
+            group = _USAGE_GROUP.get(obj.usage, "other")
+            for p, rings in zip(polys, proj):
+                tri = triangulate(rings)
+                if tri is None:
+                    stats["skipped_polygons"] += 1
+                    continue
+                verts, idx = tri
+                t = tex.get(p.ring_ids[0]) if self.p.textures and len(p.rings) == 1 else None
+                if t is not None and len(t.uv) == len(p.rings[0]):
+                    images.setdefault(t.image, gml_dir / t.image)
+                    textured.append((chunk, t.image, verts, idx, t.uv))
+                else:
+                    roof = p.kind in ("roof", "ceiling") or (p.kind == "lod1" and _faces_up(verts))
+                    parts[(chunk, "roof" if roof else group)].append((verts, idx, None))
+            fp = _building_footprint(obj, self)
+            if fp is not None:
+                fps.append({"id": obj.gml_id, "kind": "building", "points": np.round(fp, 3).tolist()})
+        atlas = None
+        if textured:
+            atlas = Atlas(images, scale=self.p.texture_scale)
+            for chunk, image, verts, idx, uv in textured:
+                page, guv = atlas.remap(image, uv)
+                parts[(chunk, ("atlas", page))].append((verts, idx, guv))
+            stats["uv_clamped"] += atlas.clamped
+        if not parts:
+            return None, fps, (lo, hi)
+        w = GlbWriter()
+        mats: Dict[Any, int] = {}
+
+        def material(key) -> int:
+            if key not in mats:
+                if isinstance(key, tuple):
+                    mats[key] = w.add_material(Material(f"facade_atlas_{key[1]}", (1.0, 1.0, 1.0, 1.0), 0.85,
+                                                        image=atlas.encode(key[1]), double_sided=True))
+                elif key == "roof":
+                    mats[key] = w.add_material(Material("roof", (*_ROOF, 1.0), 0.8, double_sided=True))
+                else:
+                    mats[key] = w.add_material(Material(f"wall_{key}", (*_WALL[key], 1.0), 0.9, double_sided=True))
+            return mats[key]
+
+        triangles = 0
+        for chunk in sorted({c for c, _ in parts}):
+            mesh = Mesh(f"buildings_{code}_{chunk[0]}_{chunk[1]}")
+            for key in sorted((k for c, k in parts if c == chunk), key=str):
+                pos, nrm, uvs = [], [], []
+                for verts, idx, uv in parts[(chunk, key)]:
+                    g = map_to_godot(verts)
+                    p, n = flat_normals(g, idx.reshape(-1))
+                    pos.append(p)
+                    nrm.append(n)
+                    if uv is not None:
+                        uvs.append(uv[idx.reshape(-1)])
+                pos_a = np.concatenate(pos)
+                triangles += len(pos_a) // 3
+                mesh.primitives.append(Primitive(pos_a, np.arange(len(pos_a)), material(key), np.concatenate(nrm),
+                                                 np.concatenate(uvs) if uvs else None))
+            w.add_mesh(mesh)
+        name = f"buildings_{code}.glb"
+        w.write(out_dir / name, extras={"source": "PLATEAU", "mesh_code": code})
+        return WorldLayer(f"buildings_{code}", "buildings", name, triangles), fps, (lo, hi)
+
+    # ------------------------------------------------------------------ roads
+    def _roads(self, code: str, objs: List[CityObject], out_dir: Path, stats,
+               surfaces: List[Dict[str, Any]]) -> Tuple[Optional[WorldLayer], Tuple]:
+        parts: Dict[Tuple[Tuple[int, int], str], List] = defaultdict(list)
+        lo, hi = np.array([np.inf, np.inf]), np.array([-np.inf, -np.inf])
+        for obj in objs:
+            if obj.type != "road":
+                continue
+            lod = obj.best_lod(self.p.road_lod)
+            if lod is None:
+                continue
+            for p in obj.lods[lod]:
+                cls = road_surface(p.kind, p.function)
+                rings = [self._project(r, 0.0, True) for r in p.rings]
+                xy = rings[0][:, :2]
+                if not self._inside(xy):
+                    continue
+                for r in rings:
+                    r[:, 2] = _ROAD[cls][1]
+                tri = triangulate(rings)
+                if tri is None:
+                    stats["skipped_polygons"] += 1
+                    continue
+                verts, idx = tri
+                if _normal_z(verts, idx) < 0:            # face up (seen from above)
+                    idx = idx[:, ::-1]
+                lo, hi = np.minimum(lo, xy.min(axis=0)), np.maximum(hi, xy.max(axis=0))
+                parts[(self._chunk(xy), cls)].append((verts, idx))
+                surfaces.append({"id": obj.gml_id, "class": cls,
+                                 "points": np.round(rings[0][:, :2], 3).tolist(),
+                                 "holes": [np.round(r[:, :2], 3).tolist() for r in rings[1:]]})
+        if not parts:
+            return None, (lo, hi)
+        w = GlbWriter()
+        mats = {cls: w.add_material(Material(f"road_{cls}", (*_ROAD[cls][0], 1.0), 0.95)) for cls in _ROAD}
+        triangles = 0
+        for chunk in sorted({c for c, _ in parts}):
+            mesh = Mesh(f"roads_{code}_{chunk[0]}_{chunk[1]}")
+            for cls in sorted(k for c, k in parts if c == chunk):
+                verts = np.concatenate([map_to_godot(v) for v, _ in parts[(chunk, cls)]])
+                offs = np.cumsum([0] + [len(v) for v, _ in parts[(chunk, cls)]])[:-1]
+                idx = np.concatenate([i + o for (_, i), o in zip(parts[(chunk, cls)], offs)])
+                triangles += len(idx)
+                nrm = np.tile([0.0, 1.0, 0.0], (len(verts), 1))
+                mesh.primitives.append(Primitive(verts, idx.reshape(-1), mats[cls], nrm))
+            w.add_mesh(mesh)
+        name = f"roads_{code}.glb"
+        w.write(out_dir / name, extras={"source": "PLATEAU", "mesh_code": code})
+        return WorldLayer(f"roads_{code}", "roads", name, triangles), (lo, hi)
+
+
+def _normal_z(verts: np.ndarray, idx: np.ndarray) -> float:
+    a, b, c = verts[idx[:, 0]], verts[idx[:, 1]], verts[idx[:, 2]]
+    return float(np.sum((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])))
+
+
+def _faces_up(verts: np.ndarray) -> bool:
+    return float(np.ptp(verts[:, 2])) < 1e-3 and float(verts[:, 2].max()) > 0.5
+
+
+def _building_footprint(obj: CityObject, src: PlateauSource) -> Optional[np.ndarray]:
+    """Outline of the building at the ground: the lowest horizontal face of its
+    LOD1 solid, else its LOD2 ground surfaces' largest ring."""
+    cands = []
+    for lod, kind in ((1, "lod1"), (2, "ground")):
+        for p in obj.lods.get(lod, []):
+            r = p.rings[0]
+            if p.kind == kind and float(np.ptp(r[:, 2])) < 0.05:
+                cands.append((float(r[:, 2].mean()), -len(r), r))
+        if cands:
+            break
+    if not cands:
+        return None
+    ring = min(cands, key=lambda c: (c[0], c[1]))[2]
+    x, y = src.proj.to_map(ring[:, 0], ring[:, 1])
+    return footprint(np.stack([x, y], axis=1))
