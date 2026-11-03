@@ -10,12 +10,17 @@ switches) to the commands every other driver of the vehicle uses:
   the car coasts with ``coast_deceleration`` (engine braking). The sign
   follows ``ControlCommand``: positive along base_link x, so in REVERSE
   driving is negative and braking positive;
-* gear: the selector position is requested (``Gear.NONE`` keeps the gear),
-  but only once the commanded acceleration is zero: the meaning of its sign
-  flips with the gear (ControlCommand), so a brake still applied across a
-  shift into REVERSE would become propulsion. With a shift pending at a
-  standstill the brake command ramps to zero (the vehicle holds while it
-  shifts and does not move without propulsion), then the shift is requested;
+* gear: the sign of a command means drive or brake depending on the gear
+  (ControlCommand), so a shift is done with no acceleration commanded:
+  - a shift is *pending* while the selector differs from the engaged gear;
+  - pending at a standstill: the pedals are ignored, the command ramps to
+    exactly zero, then the selected gear is requested (and again on every
+    tick until it is engaged; the vehicle holds while it shifts);
+  - pending while moving: the pedals act in the engaged gear (the vehicle
+    refuses a shift while moving, like a real one);
+  - the selector moved back to the engaged gear after a gear was requested:
+    the request is cancelled (the engaged gear is requested, which the
+    vehicle treats as a cancel) with zero acceleration;
 * signals: the lever and switch positions;
 * an inactive operator, or an input older than ``input_timeout``, brakes the
   vehicle to a standstill with ``inactive_deceleration`` and keeps the gear;
@@ -60,31 +65,37 @@ class TeleopDriver:
         self.p = params
         self.v = vehicle
         self._last: Optional[Tuple[int, float, float]] = None     # (t_ns, accel, steer) of the last command
+        self._requested: Optional[Gear] = None                     # gear requested and not engaged yet
 
     def command(self, op: Optional[OperatorInput], state: VehicleState, t_ns: int,
                 validity: float) -> Tuple[ControlCommand, Optional[VehicleSignalCommand]]:
         """Commands for sim time ``t_ns`` from the newest operator input (None =
         none yet). The signal command is None when there is no operator input."""
         speed = float(state.twist.linear.x)
+        gear = Gear(state.gear)
         # The vehicle brakes for an acceleration against the gear direction (any
         # sign in PARK / NEUTRAL) and drives for one along it (ControlCommand).
-        against = -(_DIRECTION.get(Gear(state.gear), 0.0) or 1.0)
+        against = -(_DIRECTION.get(gear, 0.0) or 1.0)
         moving = abs(speed) > self.p.stop_speed
         fresh = op is not None and op.active and to_sec(t_ns) - to_sec(op.header.stamp) <= self.p.input_timeout
+        req, hold = Gear.NONE, False
         if not fresh:
             accel = against * self.p.inactive_deceleration if moving else 0.0
-            steer, req = float(state.steering_angle), Gear.NONE
+            steer = float(state.steering_angle)
         else:
             steer = _clip(op.steering, -1.0, 1.0) * float(self.v.max_steer_angle)
-            req = Gear(op.gear)
-            d = _DIRECTION.get(Gear(state.gear), 0.0)
+            selected = gear if Gear(op.gear) == Gear.NONE else Gear(op.gear)
+            if selected != gear and not moving:
+                hold, req = True, selected                         # shift: zero acceleration first
+            elif selected == gear and self._requested not in (None, gear):
+                hold, req = True, gear                             # selector moved back: cancel the shift
+            d = _DIRECTION.get(gear, 0.0)
             brake = _clip(op.brake, 0.0, 1.0)
             pedal = _clip(op.accelerator, 0.0, 1.0)
-            shift_pending = req not in (Gear.NONE, Gear(state.gear))
-            if brake > 0.0:
-                # at a standstill with a shift pending the brake is released for the shift
-                # (the vehicle holds while shifting); otherwise it brakes / holds
-                accel = 0.0 if shift_pending and not moving else against * brake * float(self.v.max_deceleration)
+            if hold:
+                accel = 0.0
+            elif brake > 0.0:
+                accel = against * brake * float(self.v.max_deceleration)
             elif pedal > 0.0 and d != 0.0:
                 accel = d * pedal * float(self.v.max_acceleration)
             else:
@@ -97,8 +108,10 @@ class TeleopDriver:
         accel = _toward(last_accel, accel, float(self.v.max_jerk) * dt)
         steer = _toward(last_steer, steer, float(self.v.max_steer_rate) * dt)
         self._last = (t_ns, accel, steer)
-        if accel != 0.0:
-            req = Gear.NONE              # shift only with no acceleration commanded (see above)
+        if req != Gear.NONE and (accel != 0.0 and req != gear):
+            req = Gear.NONE                  # still ramping to zero: request the shift on a later tick
+        if req != Gear.NONE:
+            self._requested = None if req == gear else req
         cmd = ControlCommand(target_acceleration=accel, target_steering_angle=steer, gear_request=req,
                              valid_until=int(t_ns + validity * 1e9))
         sig = None

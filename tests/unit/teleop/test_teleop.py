@@ -114,3 +114,74 @@ def test_a_brake_held_across_a_shift_into_reverse_never_propels():
         if gear == Gear.REVERSE:
             assert c.target_acceleration * -1.0 <= 0.0     # never along the reverse direction
     assert shift_at is not None
+
+
+class _Car:
+    """The vehicle's gear logic (vehicle.gd): a request at a standstill starts a 0.3 s shift
+    (the car holds), a request of the engaged gear cancels a pending shift; propulsion along
+    the gear moves the car, everything else does not (standstill, planar)."""
+
+    def __init__(self, gear):
+        self.gear, self.target, self.timer, self.speed = gear, None, 0.0, 0.0
+        self.propelled_against = 0
+
+    def step(self, cmd, dt=0.02):
+        req = Gear(cmd.gear_request)
+        if req != Gear.NONE and req != self.target:
+            if req == self.gear:
+                self.target = None
+            elif abs(self.speed) < 0.05:
+                self.target, self.timer = req, 0.0
+        d = {Gear.DRIVE: 1.0, Gear.REVERSE: -1.0}.get(self.gear, 0.0)
+        if self.target is None and d and cmd.target_acceleration * d > 0:
+            self.speed += cmd.target_acceleration * dt
+        if self.target is not None:
+            self.timer += dt
+            if self.timer >= 0.3 - 1e-9:
+                self.gear, self.target = self.target, None
+        return d
+
+
+def _drive(script, gear=Gear.DRIVE, seconds=6.0):
+    """Run the driver against _Car; ``script(k)`` gives the OperatorInput of tick k."""
+    car, d, log = _Car(gear), TeleopDriver(TeleopParams(), VP), []
+    for k in range(int(seconds * 50)):
+        t = T + k * to_ns(0.02)
+        o = script(k)
+        o.header.stamp = t
+        c, _ = d.command(o, state(speed=car.speed, gear=car.gear), t, 0.1)
+        log.append((k, car.gear, car.target, c.target_acceleration, c.gear_request, car.speed))
+        car.step(c)
+    return car, log
+
+
+def test_accelerator_pressed_while_a_shift_is_pending_waits_for_the_shift():
+    # stopped in D with the brake fully applied (1 s), select R, 0.4 s later release the brake and
+    # press the accelerator (before the brake command has ramped back to zero)
+    car, log = _drive(lambda k: op(brake=1.0 if k < 70 else 0.0, accelerator=0.5 if k >= 70 else 0.0,
+                                   gear=Gear.REVERSE if k >= 50 else Gear.DRIVE))
+    assert car.gear == Gear.REVERSE and car.speed < -0.5            # shifted, then drove backwards
+    assert all(s <= 1e-9 for *_, s in log)                          # never forwards in D
+
+
+def test_selector_moved_back_during_a_shift_cancels_it():
+    # brake held at a standstill in D; select R, and D again 0.14 s after R was requested
+    asked = {}
+
+    def script(k):
+        if "R" in asked and k >= asked["R"] + 7:
+            return op(brake=1.0, gear=Gear.DRIVE)
+        return op(brake=1.0, gear=Gear.REVERSE)
+
+    car, d = _Car(Gear.DRIVE), TeleopDriver(TeleopParams(), VP)
+    for k in range(300):
+        t = T + k * to_ns(0.02)
+        o = script(k)
+        o.header.stamp = t
+        c, _ = d.command(o, state(speed=car.speed, gear=car.gear), t, 0.1)
+        if c.gear_request == Gear.REVERSE and "R" not in asked:
+            asked["R"] = k
+        dirn = {Gear.DRIVE: 1.0, Gear.REVERSE: -1.0}.get(car.gear, 0.0)
+        assert not (car.target is None and c.target_acceleration * dirn > 1e-9), (k, car.gear, c)   # no propulsion
+        car.step(c)
+    assert "R" in asked and car.gear == Gear.DRIVE and car.target is None and car.speed == 0.0
