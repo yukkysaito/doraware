@@ -23,16 +23,17 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-04, current code: worlds (PLATEAU city models: kamata, heiwajima,
-nishishinjuku), manual driving (teleop, `OperatorInput`), evaluator / bridge robustness, after three
-review rounds; 8 parallel workers): on the final code (`4baba87`) ruff, 277 unit and 32 integration
-tests, the prepared-world consistency test (3 worlds) and 30 end-to-end tests pass (including a
-scripted manual drive in a hand-written world); regression passed; **207 / 207** parking
-scenarios and the 8 road scenarios pass (run on `cf2afa5`; the later commits change only the teleop
-driver, which these suites do not use). A fresh clone of `4baba87` set up with `scripts/setup.sh`
-prepares kamata and heiwajima from an empty cache and drives both in the GUI. The city worlds
-themselves are not part of the suites (their data is downloaded by the user, see
-[worlds.md](worlds.md)); manual drives were checked in the GUI with injected key presses.
+Latest check (2026-11-04, final code `b5e467f`: worlds (PLATEAU city models: kamata, heiwajima,
+nishishinjuku), manual driving (teleop, `OperatorInput`), evaluator / bridge robustness, after four
+review rounds; 8 parallel workers; all on the same commit with a clean tree): ruff; 293 unit +
+integration tests (including the prepared-world consistency test on 3 real worlds); 30 end-to-end
+tests (including a scripted manual drive in a hand-written world); regression passed; 301 planner
+tests; **207 / 207** parking scenarios (186 goal reached, median 7 mm / 0.19°, no collisions, no
+command timeouts) and the 8 road scenarios pass. A fresh clone of `b5e467f` set up with
+`scripts/setup.sh` prepares kamata and heiwajima from an empty cache, passes the prepared-world
+test and drives both in the GUI. The city worlds themselves are not part of the suites (their data
+is downloaded by the user, see [worlds.md](worlds.md)); manual drives were checked in the GUI with
+injected key presses.
 
 Previous check (2026-11-03, code before the worlds: plugin layout, perception and lane interfaces, map loaders
 (Lanelet2, OpenDRIVE), road scenarios; 8 parallel workers): pytest 204 unit, 30 integration and 27
