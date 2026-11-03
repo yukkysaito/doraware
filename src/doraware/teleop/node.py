@@ -35,7 +35,10 @@ def main() -> None:
     signal_ticks = RateClock(timing, "planner_hz")
     params = TeleopParams.from_config(rt.cfg["teleop"]["driver"])
     validity = float(timing["command_validity"])
-    dead_time = float(rt.cfg["vehicle"]["actuator"].get("acceleration_dead_time") or 0.0)
+    act = rt.cfg["vehicle"]["actuator"]
+    shift_timing = dict(actuator_dead_time=float(act.get("acceleration_dead_time") or 0.0),
+                        actuator_time_constant=float(act.get("acceleration_time_constant") or 0.0),
+                        gear_shift_time=float(act.get("gear_shift_time") or 0.0))
     driver: Optional[TeleopDriver] = None
     latest: Optional[OperatorInput] = None
     active = None
@@ -55,7 +58,7 @@ def main() -> None:
             operator.take(ev)
             continue
         if ev["id"] == "scene":
-            driver = TeleopDriver(params, rt.decode(ev).vehicle, dead_time)
+            driver = TeleopDriver(params, rt.decode(ev).vehicle, **shift_timing)
             continue
         state: VehicleState = rt.decode(ev)
         t_ns = state.header.stamp
@@ -66,7 +69,7 @@ def main() -> None:
             if got is None:
                 rt.diagnose(t_ns, DiagnosticLevel.ERROR, "no scene / vehicle parameters")
                 continue
-            driver = TeleopDriver(params, rt.decode(got).vehicle, dead_time)
+            driver = TeleopDriver(params, rt.decode(got).vehicle, **shift_timing)
         operator.wait(t_ns, t_ns)       # starved: the input goes stale and the driver brakes to a stop
         cmd, sig = driver.command(latest, state, t_ns, validity)
         cmd.header = rt.header(t_ns, "control_command", frame_id="base_link")

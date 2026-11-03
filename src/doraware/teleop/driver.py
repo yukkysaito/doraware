@@ -18,9 +18,10 @@ switches) to the commands every other driver of the vehicle uses:
   - pending while moving: the brake (or coasting) slows the vehicle in the
     engaged gear (the vehicle refuses a shift while moving, like a real one);
   - pending at a standstill: the command ramps to exactly zero and stays
-    zero for the acceleration actuator's dead time (so no delayed command of
-    the old gear reaches the vehicle after the shift), then the selected gear
-    is requested (and again on every tick until it is engaged; the vehicle
+    zero for the acceleration actuator's dead time plus the time its lag needs
+    beyond the shift to decay (7 time constants), so no delayed or lagging
+    request of the old gear acts in the new one; then the selected gear is
+    requested (and again on every tick until it is engaged; the vehicle
     holds while it shifts);
   - the selector moved back to the engaged gear after a gear was requested:
     the request is cancelled (the engaged gear is requested, which the
@@ -42,6 +43,7 @@ from doraware.interfaces import (ControlCommand, Gear, OperatorInput, TurnIndica
                                  VehicleSignalCommand, VehicleState, to_sec)
 
 _DIRECTION = {Gear.DRIVE: 1.0, Gear.REVERSE: -1.0}
+SETTLE_TIME_CONSTANTS = 7.0     # actuator lag decay before a new gear may engage (e^-7 < 0.1 %)
 
 
 @dataclass
@@ -65,11 +67,16 @@ def _clip(v: float, lo: float, hi: float) -> float:
 
 
 class TeleopDriver:
-    def __init__(self, params: TeleopParams, vehicle: VehicleParameters, actuator_dead_time: float = 0.0):
+    def __init__(self, params: TeleopParams, vehicle: VehicleParameters, actuator_dead_time: float = 0.0,
+                 actuator_time_constant: float = 0.0, gear_shift_time: float = 0.0):
         self.p = params
         self.v = vehicle
         self._last: Optional[Tuple[int, float, float]] = None     # (t_ns, accel, steer) of the last command
-        self._dead_time = max(float(actuator_dead_time), 0.0)       # [s] acceleration actuator dead time
+        # [s] how long the command must have been zero before a shift is requested: the acceleration
+        # actuator's dead time, plus what its first-order lag needs beyond the shift time to decay to
+        # e^-7 (< 0.1 %) of the last request (the vehicle holds during the shift, the lag keeps decaying)
+        self._settle = max(float(actuator_dead_time), 0.0) + max(
+            SETTLE_TIME_CONSTANTS * max(float(actuator_time_constant), 0.0) - max(float(gear_shift_time), 0.0), 0.0)
         self._zero_since: Optional[int] = None                     # [ns] acceleration commanded 0 since
         self._requested: Optional[Gear] = None                     # gear requested and not engaged yet
 
@@ -120,7 +127,7 @@ class TeleopDriver:
             self._zero_since = None
         elif self._zero_since is None:
             self._zero_since = t_ns
-        settled = accel == 0.0 and (t_ns - self._zero_since) * 1e-9 >= self._dead_time - 1e-9
+        settled = accel == 0.0 and (t_ns - self._zero_since) * 1e-9 >= self._settle - 1e-9
         if req != Gear.NONE and req != gear and not settled:
             req = Gear.NONE                  # still ramping to zero (or in the actuator's dead time): later
         if req != Gear.NONE:

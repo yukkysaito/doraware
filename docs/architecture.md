@@ -184,9 +184,10 @@ Rules:
   the sign's meaning flips with the gear: while the selector differs from the
   engaged gear the vehicle is never propelled (brake / coasting only), at a
   standstill the command ramps to zero, stays zero for the acceleration
-  actuator's dead time (`vehicle.actuator.acceleration_dead_time`, so no delayed
-  request of the old gear is applied in the new one) and then the gear is
-  requested; moving the
+  actuator's dead time plus what its lag needs beyond the shift time to decay
+  (`acceleration_dead_time + max(7 * acceleration_time_constant - gear_shift_time, 0)`
+  of `vehicle.actuator`; so no delayed or lagging request of the old gear acts in the
+  new one) and then the gear is requested; moving the
   selector back cancels a requested shift), so input devices never need vehicle
   parameters. Consequence of the jerk limit, by contract: when the selector is moved
   away from the engaged gear while accelerating, the propulsion command does not

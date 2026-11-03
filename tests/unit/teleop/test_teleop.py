@@ -232,14 +232,18 @@ def test_operator_lost_during_a_shift_and_no_selector():
     assert car.gear == Gear.DRIVE and car.speed > 0.5
 
 
-@pytest.mark.parametrize("dead_time", [0.0, 0.2, 0.6])
-def test_a_shift_waits_out_the_actuator_dead_time(dead_time):
-    """The vehicle delays acceleration requests by its dead time and interprets their sign with
-    the gear engaged when they arrive: the gear is requested only after the command has been zero
-    for the whole dead time, so no braking command of the old gear arrives in the new one."""
-    d = TeleopDriver(TeleopParams(), VP, actuator_dead_time=dead_time)
+@pytest.mark.parametrize("dead_time, tau, shift, settle", [(0.0, 0.0, 0.3, 0.0), (0.2, 0.05, 0.3, 0.25),
+                                                           (0.6, 0.05, 0.3, 0.65), (0.0, 0.5, 0.3, 3.2),
+                                                           (0.6, 0.3, 0.3, 2.4)])
+def test_a_shift_waits_out_the_actuator_dead_time_and_lag(dead_time, tau, shift, settle):
+    """The vehicle delays acceleration requests by its dead time, smooths them with a first-order
+    lag and interprets their sign with the gear engaged: the gear is requested only after the
+    command has been zero for the dead time plus the lag's decay beyond the shift time
+    (7 tau - shift), so no braking of the old gear acts in the new one."""
+    d = TeleopDriver(TeleopParams(), VP, actuator_dead_time=dead_time, actuator_time_constant=tau,
+                     gear_shift_time=shift)
     sent, gear, req_at, zero_from = [], Gear.DRIVE, None, None
-    for k in range(200):
+    for k in range(400):
         t = T + k * to_ns(0.02)
         o = op(brake=1.0, gear=Gear.DRIVE if k < 50 else Gear.REVERSE)
         o.header.stamp = t
@@ -251,5 +255,5 @@ def test_a_shift_waits_out_the_actuator_dead_time(dead_time):
             zero_from = None
         if c.gear_request == Gear.REVERSE and req_at is None:
             req_at = k
-            assert (k - zero_from) * 0.02 >= dead_time - 1e-9
+            assert (k - zero_from) * 0.02 >= settle - 1e-9 and (k - zero_from) * 0.02 < settle + 0.02 + 1e-9
     assert req_at is not None
