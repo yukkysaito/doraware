@@ -117,42 +117,63 @@ def test_a_brake_held_across_a_shift_into_reverse_never_propels():
 
 
 class _Car:
-    """The vehicle's gear logic (vehicle.gd): a request at a standstill starts a 0.3 s shift
-    (the car holds), a request of the engaged gear cancels a pending shift; propulsion along
-    the gear moves the car, everything else does not (standstill, planar)."""
+    """The vehicle's gear and longitudinal logic (vehicle.gd): a request at or below 0.05 m/s
+    starts a 0.3 s shift (the car holds; moving faster aborts it), a request of the engaged
+    gear cancels a pending shift; an acceleration along the gear propels, any other brakes
+    (opposes the motion, never reverses it); planar, no resistance."""
 
     def __init__(self, gear):
         self.gear, self.target, self.timer, self.speed = gear, None, 0.0, 0.0
-        self.propelled_against = 0
 
     def step(self, cmd, dt=0.02):
         req = Gear(cmd.gear_request)
+        if self.target is not None and abs(self.speed) > 0.05:
+            self.target = None                                    # moving: shift aborted
         if req != Gear.NONE and req != self.target:
             if req == self.gear:
                 self.target = None
-            elif abs(self.speed) < 0.05:
+            elif abs(self.speed) <= 0.05:
                 self.target, self.timer = req, 0.0
         d = {Gear.DRIVE: 1.0, Gear.REVERSE: -1.0}.get(self.gear, 0.0)
-        if self.target is None and d and cmd.target_acceleration * d > 0:
-            self.speed += cmd.target_acceleration * dt
+        a = cmd.target_acceleration
+        if self.target is not None or self.gear == Gear.PARK:
+            self.speed = 0.0                                      # hold
+        elif d and a * d > 0:
+            self.speed += a * dt
+        else:
+            dv = abs(a) * dt
+            self.speed = 0.0 if abs(self.speed) <= dv else self.speed - dv * (1 if self.speed > 0 else -1)
         if self.target is not None:
             self.timer += dt
             if self.timer >= 0.3 - 1e-9:
                 self.gear, self.target = self.target, None
-        return d
+        return a * d > 0 and self.target is None                  # propelled this step
 
 
-def _drive(script, gear=Gear.DRIVE, seconds=6.0):
-    """Run the driver against _Car; ``script(k)`` gives the OperatorInput of tick k."""
+def _drive(script, gear=Gear.DRIVE, seconds=6.0, active=lambda k: True):
+    """Run the driver against _Car; ``script(k)`` gives the OperatorInput of tick k. Returns the
+    car and per tick (k, engaged gear, selected gear, acceleration, gear request, speed, propelled)."""
     car, d, log = _Car(gear), TeleopDriver(TeleopParams(), VP), []
     for k in range(int(seconds * 50)):
         t = T + k * to_ns(0.02)
         o = script(k)
         o.header.stamp = t
+        o.active = active(k)
         c, _ = d.command(o, state(speed=car.speed, gear=car.gear), t, 0.1)
-        log.append((k, car.gear, car.target, c.target_acceleration, c.gear_request, car.speed))
-        car.step(c)
+        engaged = car.gear
+        propelled = car.step(c)
+        log.append((k, engaged, Gear(o.gear), c.target_acceleration, c.gear_request, car.speed, propelled))
     return car, log
+
+
+def _never_propels_against_the_selector(log):
+    """With a gear selected that is not engaged, propulsion may only ramp out (the command is
+    jerk limited, so it cannot drop to zero at once): it decreases every tick, never grows."""
+    prev = None
+    for k, engaged, selected, a, _req, v, propelled in log:
+        if selected not in (Gear.NONE, engaged) and propelled:
+            assert prev is not None and abs(a) < abs(prev) - 1e-12, (k, engaged, selected, a, prev, v)
+        prev = a
 
 
 def test_accelerator_pressed_while_a_shift_is_pending_waits_for_the_shift():
@@ -161,7 +182,20 @@ def test_accelerator_pressed_while_a_shift_is_pending_waits_for_the_shift():
     car, log = _drive(lambda k: op(brake=1.0 if k < 70 else 0.0, accelerator=0.5 if k >= 70 else 0.0,
                                    gear=Gear.REVERSE if k >= 50 else Gear.DRIVE))
     assert car.gear == Gear.REVERSE and car.speed < -0.5            # shifted, then drove backwards
-    assert all(s <= 1e-9 for *_, s in log)                          # never forwards in D
+    assert all(v <= 1e-9 for *_, v, _p in log)                      # never forwards in D
+    _never_propels_against_the_selector(log)
+
+
+@pytest.mark.parametrize("delay", [0.05, 0.15, 0.4, 1.0])
+@pytest.mark.parametrize("target", [Gear.REVERSE, Gear.NEUTRAL, Gear.PARK])
+def test_accelerator_held_then_another_gear_selected_stops_and_shifts(delay, target):
+    """Accelerating in D, then select R / N / P with the accelerator still held: no more
+    propulsion in D; the car coasts to a stop and the selected gear engages."""
+    k0 = int(round((0.1 + delay) / 0.02))
+    car, log = _drive(lambda k: op(accelerator=1.0 if k >= 5 else 0.0, gear=target if k >= k0 else Gear.DRIVE),
+                      seconds=40.0)
+    _never_propels_against_the_selector(log)
+    assert car.gear == target
 
 
 def test_selector_moved_back_during_a_shift_cancels_it():
@@ -185,3 +219,14 @@ def test_selector_moved_back_during_a_shift_cancels_it():
         assert not (car.target is None and c.target_acceleration * dirn > 1e-9), (k, car.gear, c)   # no propulsion
         car.step(c)
     assert "R" in asked and car.gear == Gear.DRIVE and car.target is None and car.speed == 0.0
+
+
+def test_operator_lost_during_a_shift_and_no_selector():
+    """The operator goes inactive in the middle of a shift (the vehicle finishes it), comes back
+    with the selector at the old gear (shifts back); Gear.NONE keeps the engaged gear."""
+    car, log = _drive(lambda k: op(brake=1.0, gear=Gear.REVERSE if k < 100 else Gear.DRIVE),
+                      active=lambda k: not (40 <= k < 80))
+    _never_propels_against_the_selector(log)
+    assert car.gear == Gear.DRIVE
+    car, log = _drive(lambda k: op(accelerator=0.5, gear=Gear.NONE), seconds=2.0)
+    assert car.gear == Gear.DRIVE and car.speed > 0.5

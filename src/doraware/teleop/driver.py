@@ -13,11 +13,13 @@ switches) to the commands every other driver of the vehicle uses:
 * gear: the sign of a command means drive or brake depending on the gear
   (ControlCommand), so a shift is done with no acceleration commanded:
   - a shift is *pending* while the selector differs from the engaged gear;
-  - pending at a standstill: the pedals are ignored, the command ramps to
-    exactly zero, then the selected gear is requested (and again on every
-    tick until it is engaged; the vehicle holds while it shifts);
-  - pending while moving: the pedals act in the engaged gear (the vehicle
-    refuses a shift while moving, like a real one);
+    then the vehicle is never propelled (the engaged gear is not the one the
+    operator wants): the accelerator counts as released;
+  - pending while moving: the brake (or coasting) slows the vehicle in the
+    engaged gear (the vehicle refuses a shift while moving, like a real one);
+  - pending at a standstill: the command ramps to exactly zero, then the
+    selected gear is requested (and again on every tick until it is engaged;
+    the vehicle holds while it shifts);
   - the selector moved back to the engaged gear after a gear was requested:
     the request is cancelled (the engaged gear is requested, which the
     vehicle treats as a cancel) with zero acceleration;
@@ -92,6 +94,8 @@ class TeleopDriver:
             d = _DIRECTION.get(gear, 0.0)
             brake = _clip(op.brake, 0.0, 1.0)
             pedal = _clip(op.accelerator, 0.0, 1.0)
+            if selected != gear:
+                pedal = 0.0                                        # never propel in a gear not selected
             if hold:
                 accel = 0.0
             elif brake > 0.0:

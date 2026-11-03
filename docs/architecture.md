@@ -181,8 +181,9 @@ Rules:
   engaged gear, brake against it and winning over the accelerator, coasting
   with neither; commands rate limited by `max_jerk` and `max_steer_rate` like
   any command source; a shift is done with no acceleration commanded, because
-  the sign's meaning flips with the gear: at a standstill a pending shift ignores
-  the pedals, ramps the command to zero and then requests the gear; moving the
+  the sign's meaning flips with the gear: while the selector differs from the
+  engaged gear the vehicle is never propelled (brake / coasting only), at a
+  standstill the command ramps to zero and then the gear is requested; moving the
   selector back cancels a requested shift), so input devices never need vehicle
   parameters. Like
   commands, it is a complete state per message. A stale (`teleop.driver.input_timeout`)
