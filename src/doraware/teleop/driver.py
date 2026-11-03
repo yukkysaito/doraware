@@ -14,7 +14,11 @@ switches) to the commands every other driver of the vehicle uses:
 * gear: the selector position is requested (``Gear.NONE`` keeps the gear);
 * signals: the lever and switch positions;
 * an inactive operator, or an input older than ``input_timeout``, brakes the
-  vehicle to a standstill with ``inactive_deceleration`` and keeps the gear.
+  vehicle to a standstill with ``inactive_deceleration`` and keeps the gear;
+* like any command source, the result respects the vehicle's limits: the
+  acceleration changes at most by ``max_jerk`` and the steering angle by
+  ``max_steer_rate`` per second (a pedal slammed down or a full brake ramps
+  in), so the evaluator's command-limit checks hold for manual drives too.
 """
 from __future__ import annotations
 
@@ -51,6 +55,7 @@ class TeleopDriver:
     def __init__(self, params: TeleopParams, vehicle: VehicleParameters):
         self.p = params
         self.v = vehicle
+        self._last: Optional[Tuple[int, float, float]] = None     # (t_ns, accel, steer) of the last command
 
     def command(self, op: Optional[OperatorInput], state: VehicleState, t_ns: int,
                 validity: float) -> Tuple[ControlCommand, Optional[VehicleSignalCommand]]:
@@ -77,6 +82,14 @@ class TeleopDriver:
                 accel = d * pedal * float(self.v.max_acceleration)
             else:
                 accel = against * self.p.coast_deceleration if moving else 0.0
+        if self._last is None:
+            last_accel, last_steer, dt = 0.0, float(state.steering_angle), 0.0
+        else:
+            t0, last_accel, last_steer = self._last
+            dt = max((t_ns - t0) * 1e-9, 0.0)
+        accel = _toward(last_accel, accel, float(self.v.max_jerk) * dt)
+        steer = _toward(last_steer, steer, float(self.v.max_steer_rate) * dt)
+        self._last = (t_ns, accel, steer)
         cmd = ControlCommand(target_acceleration=accel, target_steering_angle=steer, gear_request=req,
                              valid_until=int(t_ns + validity * 1e9))
         sig = None
@@ -84,3 +97,7 @@ class TeleopDriver:
             sig = VehicleSignalCommand(turn_indicator=TurnIndicator(op.turn_indicator),
                                        hazard_lights=bool(op.hazard_lights))
         return cmd, sig
+
+
+def _toward(current: float, target: float, max_step: float) -> float:
+    return current + min(max(target - current, -max_step), max_step)

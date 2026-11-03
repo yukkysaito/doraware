@@ -179,7 +179,8 @@ Rules:
 * `OperatorInput` describes the controls, not the vehicle's response: the
   teleop node maps them with the vehicle's limits (accelerator along the
   engaged gear, brake against it and winning over the accelerator, coasting
-  with neither), so input devices never need vehicle parameters. Like
+  with neither; commands rate limited by `max_jerk` and `max_steer_rate` like
+  any command source), so input devices never need vehicle parameters. Like
   commands, it is a complete state per message. A stale (`teleop.driver.input_timeout`)
   or inactive input brakes the vehicle to a standstill.
 

@@ -18,37 +18,59 @@ def op(**kw):
     return OperatorInput(header=Header(stamp=T), active=True, device="test", **kw)
 
 
-def cmd(o, s):
-    return TeleopDriver(TeleopParams(), VP).command(o, s, T, 0.1)
+def cmd(o, s, seconds=3.0, restamp=True):
+    """The command after holding the controls for ``seconds`` (commands are rate limited)."""
+    d = TeleopDriver(TeleopParams(), VP)
+    for k in range(int(seconds * 50) + 1):
+        t = T - to_ns(seconds) + k * to_ns(0.02)
+        if o is not None and restamp:
+            o.header.stamp = t
+        c, _ = d.command(o, s, t, 0.1)
+    return c
+
+
+def test_commands_respect_the_jerk_and_steering_rate_limits():
+    d = TeleopDriver(TeleopParams(), VP)
+    s = state(speed=5.0, steer=0.0)
+    full = op(brake=1.0, steering=1.0)
+    c0, _ = d.command(full, s, T, 0.1)
+    assert c0.target_acceleration == 0.0 and c0.target_steering_angle == 0.0      # first command: no jump
+    c1, _ = d.command(full, s, T + to_ns(0.02), 0.1)
+    assert c1.target_acceleration == pytest.approx(-VP.max_jerk * 0.02)
+    assert c1.target_steering_angle == pytest.approx(VP.max_steer_rate * 0.02)
 
 
 def test_pedals_follow_the_gear_direction_and_the_brake_wins():
-    c, sig = cmd(op(accelerator=0.5, steering=-0.5, turn_indicator=TurnIndicator.LEFT), state())
+    o = op(accelerator=0.5, steering=-0.5, turn_indicator=TurnIndicator.LEFT)
+    c = cmd(o, state())
     assert c.target_acceleration == pytest.approx(0.5 * VP.max_acceleration)
     assert c.target_steering_angle == pytest.approx(-0.5 * VP.max_steer_angle)
-    assert c.valid_until == T + to_ns(0.1) and sig.turn_indicator == TurnIndicator.LEFT
-    c, _ = cmd(op(accelerator=1.0), state(gear=Gear.REVERSE))
+    assert c.valid_until == T + to_ns(0.1)
+    _, sig = TeleopDriver(TeleopParams(), VP).command(o, state(), T, 0.1)
+    assert sig.turn_indicator == TurnIndicator.LEFT
+    c = cmd(op(accelerator=1.0), state(gear=Gear.REVERSE))
     assert c.target_acceleration == pytest.approx(-VP.max_acceleration)       # driving backwards: negative
-    c, _ = cmd(op(accelerator=1.0, brake=0.5), state(speed=3.0))
+    c = cmd(op(accelerator=1.0, brake=0.5), state(speed=3.0))
     assert c.target_acceleration == pytest.approx(-0.5 * VP.max_deceleration)  # brake wins
-    c, _ = cmd(op(brake=1.0), state(speed=-1.0, gear=Gear.REVERSE))
+    c = cmd(op(brake=1.0), state(speed=-1.0, gear=Gear.REVERSE))
     assert c.target_acceleration == pytest.approx(VP.max_deceleration)        # against the reverse gear
-    c, _ = cmd(op(accelerator=1.0), state(gear=Gear.NEUTRAL))
+    c = cmd(op(accelerator=1.0), state(gear=Gear.NEUTRAL))
     assert c.target_acceleration == 0.0                                       # no drive in neutral
-    c, _ = cmd(op(), state(speed=2.0))
+    c = cmd(op(), state(speed=2.0))
     assert c.target_acceleration == pytest.approx(-TeleopParams().coast_deceleration)
-    c, _ = cmd(op(steering=3.0, gear=Gear.REVERSE), state())
+    c = cmd(op(steering=3.0, gear=Gear.REVERSE), state())
     assert c.target_steering_angle == pytest.approx(VP.max_steer_angle) and c.gear_request == Gear.REVERSE
 
 
 def test_no_operator_brakes_to_a_stop_and_keeps_the_wheel():
     for o in (None, OperatorInput(header=Header(stamp=T), accelerator=1.0),          # inactive
-              OperatorInput(header=Header(stamp=T - to_ns(1.0)), active=True, accelerator=1.0)):
-        c, sig = cmd(o, state(speed=4.0, steer=0.2))
+              OperatorInput(header=Header(stamp=T - to_ns(4.0)), active=True, accelerator=1.0)):   # stale
+        c = cmd(o, state(speed=4.0, steer=0.2), restamp=o is not None and o.header.stamp == T)
         assert c.target_acceleration == pytest.approx(-TeleopParams().inactive_deceleration)
-        assert c.target_steering_angle == 0.2 and c.gear_request == Gear.NONE
+        assert c.target_steering_angle == pytest.approx(0.2) and c.gear_request == Gear.NONE
+        _, sig = TeleopDriver(TeleopParams(), VP).command(o, state(), T, 0.1)
         assert (sig is None) == (o is None)
-    c, _ = cmd(None, state(speed=0.0))
+    c = cmd(None, state(speed=0.0))
     assert c.target_acceleration == 0.0
 
 
