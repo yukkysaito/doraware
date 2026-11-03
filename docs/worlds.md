@@ -115,7 +115,9 @@ perspective overview camera, footprints projected on the ground match within 1 /
 upward offset is the building bodies rising above their footprints). In the chase view the kerbs
 of the data's sidewalks lie a median 1 px from edges in the rendered image (496 kerb points of
 `kamata`; the best shift found is no better, the worst 10 px; region contrast is useless there because
-of the shadows across the road). Display and physics share the same frame; `tests/integration/test_prepared_worlds.py` checks the data side
+of the shadows across the road). The metric was validated by displacing the data on purpose: 1 m
+across the road gives 11 px, a 1 deg / 3 deg rotation 17 / 38 px (shifts along this east-west road
+change little, 0.5 m / 2 m east give 2 / 3 px). Display and physics share the same frame; `tests/integration/test_prepared_worlds.py` checks the data side
 (mesh vertices within 5 cm of every wall corner).
 
 ## In the simulator
