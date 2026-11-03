@@ -5,6 +5,7 @@
     doraware regression [--update-baseline]
     doraware replay states|commands <run_dir>
     doraware world list | prepare <name> | info <name> | path <name>
+    doraware drive <world>
 
 Each subcommand forwards its remaining arguments to the module's own ``main``
 (``--help`` works per subcommand).
@@ -19,6 +20,7 @@ COMMANDS = {
     "regression": ("doraware.evaluation.suite.regression", "closed-loop regression vs. tests/regression/baseline.json"),
     "replay": ("doraware.recording.replay", "replay a recorded run (state playback / command re-simulation)"),
     "world": ("doraware.worlds.cli", "prepare / inspect worlds (city models such as PLATEAU)"),
+    "drive": ("doraware.teleop.cli", "drive a prepared world with the keyboard (GUI)"),
 }
 
 

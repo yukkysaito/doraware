@@ -1,0 +1,62 @@
+"""City scenario source: free driving in a prepared world (a city model).
+
+Scenario ids are world names (``data/worlds/<name>.yaml``), optionally with a
+spawn point: ``kamata`` (the first spawn point) or ``kamata/station_east``.
+The scene loads the world (``SimulationScene.world``; prepare it first with
+``doraware world prepare <name>``), the vehicle starts at the spawn point in
+PARK, and there is no goal: a human operator drives (``dataflows/manual.yml``,
+``doraware drive``) and the run is judged as a free drive (collision-free,
+inside the world's bounds). Autonomous scenarios in a world (lanes, routes,
+goals) are future work (docs/worlds.md).
+"""
+from __future__ import annotations
+
+import math
+from typing import List
+
+import numpy as np
+
+from doraware.evaluation.scenarios.bundle import FREE_DRIVE, ExpectedBehavior, ScenarioBundle
+from doraware.evaluation.scenarios.road import _vehicle
+from doraware.interfaces import Header, OccupancyGrid, PlanningRequest, Pose2D, SimulationScene
+from doraware.worlds.registry import available_worlds, load_definition, require_world
+
+GRID_RESOLUTION = 1.0     # [m] the (empty) static map of the request; the world's walls are physical
+
+
+class CityScenarios:
+    """Scenario source ``city``. Suites: ``fixed`` / ``all`` (every defined world)."""
+
+    def suite(self, name: str, n_random: int = 0) -> List[str]:
+        if name not in ("fixed", "all") or n_random:
+            raise ValueError("city scenarios: suites 'fixed' and 'all', no random scenes")
+        return available_worlds()
+
+    def build(self, scenario_id: str, seed: int, cfg: dict) -> ScenarioBundle:
+        name, _, spawn_name = scenario_id.partition("/")
+        d = load_definition(name)
+        spawns = {s["name"]: s for s in d["spawn_points"]}
+        if not spawns:
+            raise ValueError(f"world {name!r} defines no spawn_points")
+        if spawn_name and spawn_name not in spawns:
+            raise ValueError(f"world {name!r} has no spawn point {spawn_name!r}; available: {sorted(spawns)}")
+        spawn = spawns[spawn_name] if spawn_name else d["spawn_points"][0]
+        _, manifest = require_world(name)
+        xmin, xmax, ymin, ymax = manifest.bounds
+        start = Pose2D(float(spawn["x"]), float(spawn["y"]), float(spawn["yaw"]))
+        if not (xmin <= start.x <= xmax and ymin <= start.y <= ymax):
+            raise ValueError(f"spawn point {spawn['name']!r} is outside the world's bounds {manifest.bounds}")
+        w, h = int(math.ceil((xmax - xmin) / GRID_RESOLUTION)), int(math.ceil((ymax - ymin) / GRID_RESOLUTION))
+        grid = OccupancyGrid(header=Header(frame_id="map"), resolution=GRID_RESOLUTION, width=w, height=h,
+                             origin_x=float(xmin), origin_y=float(ymin), data=np.zeros(w * h, dtype=np.uint8))
+        planner_vehicle, sim_vehicle = _vehicle(cfg)
+        sid = f"{name}/{spawn['name']}"
+        scene = SimulationScene(header=Header(frame_id="map"), scenario_id=sid, map_xmin=float(xmin),
+                                map_xmax=float(xmin + w * GRID_RESOLUTION), map_ymin=float(ymin),
+                                map_ymax=float(ymin + h * GRID_RESOLUTION), initial_pose=start, goal_pose=start,
+                                vehicle=sim_vehicle, world=name)
+        request = PlanningRequest(header=Header(frame_id="map"), request_id=f"{sid}/0", start=start, goal=start,
+                                  map=grid, vehicle=planner_vehicle)
+        expected = ExpectedBehavior(FREE_DRIVE, None, notes="free drive by a human operator")
+        return ScenarioBundle(sid, d["title"], "city", f"free drive in {d['title']}", scene, request, expected,
+                              tags=("city", "manual"), extra={"world": name, "attribution": manifest.attribution})

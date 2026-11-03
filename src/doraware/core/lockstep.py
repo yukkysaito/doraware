@@ -6,8 +6,8 @@ message arrival order. ``InputBarrier.wait(t)`` blocks until a message
 stamped at or after ``t`` has been received on the input.
 
 * The first message may take long (it waits for planning, which is not sim
-  time): ``timing.planning_wall_timeout``. Later waits use
-  ``timing.lockstep_wall_timeout``.
+  time): ``timing.planning_wall_timeout`` (or ``first_timeout`` for inputs that
+  do not wait for planning). Later waits use ``timing.lockstep_wall_timeout``.
 * A wait longer than ``timing.lockstep_stall_warning`` is reported as a
   warning (a host or middleware stall; results are not affected).
 * On a timeout the barrier reports a Diagnostics error once and stops waiting
@@ -26,13 +26,13 @@ from doraware.interfaces import DiagnosticLevel
 
 class InputBarrier:
     def __init__(self, rt: NodeRuntime, input_id: str, on_message: Callable[[Any], None],
-                 timing: Optional[dict] = None):
+                 timing: Optional[dict] = None, first_timeout: Optional[float] = None):
         timing = timing if timing is not None else rt.cfg["timing"]
         self.rt = rt
         self.input_id = input_id
         self.on_message = on_message
         self.enabled = bool(timing["lockstep"])
-        self.first_timeout = float(timing["planning_wall_timeout"])
+        self.first_timeout = float(timing["planning_wall_timeout"] if first_timeout is None else first_timeout)
         self.timeout = float(timing["lockstep_wall_timeout"])
         self.stall_warning = float(timing.get("lockstep_stall_warning", self.timeout))
         self.latest_stamp = -1

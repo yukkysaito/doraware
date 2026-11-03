@@ -1,0 +1,16 @@
+# Manual driving with a scripted operator (teleop.script): the operator's controls
+# come from a timed script instead of the keyboard, so a manual drive runs headless
+# and is reproducible (tests, demos). Everything else is manual.yml. With configs/drive.yaml
+# set simulation.keyboard_operator=false (there is no keyboard; headless needs it off) and,
+# to run faster than real time, timing.realtime_factor=0.
+extends: manual.yml
+connect:
+  teleop/operator_input: scripted_operator/operator_input
+
+nodes:
+  - id: scripted_operator
+    path: ${PYTHON}
+    args: -m doraware.teleop.scripted.node
+    inputs:
+      vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
+    outputs: [operator_input]

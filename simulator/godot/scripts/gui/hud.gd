@@ -4,7 +4,10 @@
 ##   bottom centre: instrument cluster (indicators, speed, gear, acceleration,
 ##                  steering angle, hazard lights)
 ##   bottom left:   legend and key help ([H] toggles)
-##   top centre:    warning banner (emergency brake, collision)
+##   top centre:    data credits of the world (always shown when a world is loaded)
+##                  and below them the warning banner (emergency brake, collision)
+## In manual driving the top-right panel shows the operator's controls instead
+## of the controller.
 extends CanvasLayer
 
 const BG := Color(0.06, 0.07, 0.09, 0.82)
@@ -24,7 +27,7 @@ const LEGEND := [
 	["controller prediction", Color(1.0, 0.35, 0.85)],
 	["driven path", Color(1.0, 0.85, 0.35)],
 ]
-const MODE_COLORS := {"track": OK, "track_reuse": WARN, "hold": ACCENT, "hold_release": ACCENT,
+const MODE_COLORS := {"manual": ACCENT, "track": OK, "track_reuse": WARN, "hold": ACCENT, "hold_release": ACCENT,
 	"gear_change": WARN, "fallback": ERR}
 
 
@@ -158,14 +161,41 @@ var _banner := PanelContainer.new()
 var _banner_label := Label.new()
 var _help: Control
 var _blink_t := 0.0
+var _manual := false
+var _control_panel: Control
+var _operator_panel: Control
+var _op_rows := {}
+var _op_device := Chip.new()
+var _drive_keys: Label
+var _credits := Label.new()
+var _credits_panel: PanelContainer
+var _legend_rows: Array = []      # [row, manual?]: rows hidden in manual driving
+const GEAR_NAMES := {0: "-", 1: "P", 2: "R", 3: "N", 4: "D"}
+const TURN_NAMES := {0: "off", 1: "left", 2: "right"}
 
 
 func _ready() -> void:
 	_build_scenario_panel()
 	_build_control_panel()
 	_build_cluster()
+	_build_operator_panel()
 	_build_help()
 	_build_banner()
+	_build_credits()
+
+
+## Manual driving: operator panel and driving keys instead of the controller panel.
+func set_manual(on: bool) -> void:
+	_manual = on
+	_control_panel.visible = not on
+	_operator_panel.visible = on
+	_drive_keys.visible = on
+
+
+## Data credits of the loaded world (empty: hidden).
+func set_credits(lines: Array) -> void:
+	_credits.text = "\n".join(PackedStringArray(lines))
+	_credits_panel.visible = not lines.is_empty()
 
 
 func set_limits(max_drive: float, max_brake: float) -> void:
@@ -178,7 +208,7 @@ func toggle_help() -> void:
 
 
 ## Called every rendered frame.
-func update_from(vehicle: Node, s: Dictionary, info: Dictionary, delta: float) -> void:
+func update_from(vehicle: Node, s: Dictionary, info: Dictionary, delta: float, op: Dictionary = {}) -> void:
 	_blink_t = fmod(_blink_t + delta, 0.8)
 	_scenario.text = str(info.get("scenario", "-"))
 	_time.text = "t  %7.2f s" % float(s.time)
@@ -188,6 +218,12 @@ func update_from(vehicle: Node, s: Dictionary, info: Dictionary, delta: float) -
 	else:
 		_planning.show_value("WAITING", MUTED)
 	var mode := str(info.get("mode", "-"))
+	if _manual:
+		_update_operator(op)
+	if mode == "manual":
+		_planning.show_value("MANUAL DRIVE", ACCENT)
+	for r in _legend_rows:
+		r[0].visible = r[1] or mode != "manual"
 	_mode.show_value(mode.to_upper(), MODE_COLORS.get(mode, MUTED))
 	_set_row("solver", "%s  %.2f ms" % [str(info.get("solver", "-")), float(info.get("solve_ms", 0.0))])
 	_set_row("lateral error", "%+.3f m" % float(info.get("lateral_error", 0.0)))
@@ -304,6 +340,71 @@ func _build_control_panel() -> void:
 		_rows[key] = val
 	v.add_child(g)
 	_anchor(p, Control.PRESET_TOP_RIGHT, Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
+	_control_panel = p
+
+
+func _build_operator_panel() -> void:
+	var p := _panel()
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	p.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_child(_style_label(Label.new(), 12, MUTED))
+	head.get_child(0).text = "OPERATOR  "
+	head.add_child(_op_device)
+	v.add_child(head)
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 18)
+	for key in ["accelerator", "brake", "steering", "selector", "indicator"]:
+		g.add_child(_style_label(Label.new(), 14, MUTED))
+		g.get_child(g.get_child_count() - 1).text = key
+		var val := _style_label(Label.new(), 14, TEXT)
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		val.custom_minimum_size = Vector2(120, 0)
+		g.add_child(val)
+		_op_rows[key] = val
+	v.add_child(g)
+	_anchor(p, Control.PRESET_TOP_RIGHT, Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END)
+	_operator_panel = p
+	p.visible = false
+
+
+static func _bar(x: float) -> String:
+	var n := int(round(clampf(x, 0.0, 1.0) * 10.0))
+	return "▮".repeat(n) + "▯".repeat(10 - n) + "  %3d%%" % int(round(x * 100.0))
+
+
+func _update_operator(op: Dictionary) -> void:
+	var active := bool(op.get("active", false))
+	_op_device.show_value(str(op.get("device", "keyboard")).to_upper() if active else "NOT IN CONTROL",
+		OK if active else WARN)
+	_op_rows["accelerator"].text = _bar(float(op.get("accelerator", 0.0)))
+	_op_rows["brake"].text = _bar(float(op.get("brake", 0.0)))
+	var st := float(op.get("steering", 0.0))
+	_op_rows["steering"].text = "%+4d%%  %s" % [int(round(st * 100.0)), "◀" if st > 0.02 else ("▶" if st < -0.02 else "·")]
+	_op_rows["selector"].text = str(GEAR_NAMES.get(int(op.get("gear", 0)), "?"))
+	var turn := str(TURN_NAMES.get(int(op.get("turn_indicator", 0)), "?"))
+	_op_rows["indicator"].text = turn + ("  + hazard" if bool(op.get("hazard_lights", false)) else "")
+
+
+func _build_credits() -> void:
+	var p := PanelContainer.new()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.06, 0.07, 0.09, 0.62)
+	st.set_corner_radius_all(6)
+	st.content_margin_left = 10
+	st.content_margin_right = 10
+	st.content_margin_top = 4
+	st.content_margin_bottom = 4
+	p.add_theme_stylebox_override("panel", st)
+	_credits.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_credits.custom_minimum_size = Vector2(560, 0)
+	_credits.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p.add_child(_style_label(_credits, 10, Color(0.85, 0.88, 0.92, 0.9)))
+	_credits_panel = p
+	p.visible = false
+	_anchor(p, Control.PRESET_CENTER_TOP, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END)
 
 
 func _set_row(key: String, text: String) -> void:
@@ -372,9 +473,15 @@ func _build_help() -> void:
 		l.text = item[0]
 		row.add_child(l)
 		v.add_child(row)
+		_legend_rows.append([row, item[0] == "driven path"])
 	var keys := _style_label(Label.new(), 12, MUTED)
 	keys.text = "\n[1] top   [2] chase   [3] free   [4] overview\n[G] grid   [H] help   wheel: zoom   RMB: look (free)"
 	v.add_child(keys)
+	_drive_keys = _style_label(Label.new(), 12, TEXT)
+	_drive_keys.text = ("drive:  ↑ accelerator   ↓ brake   space full brake   ← → steer\n"
+		+ "        P R N D gear   Z / C indicator   X hazard")
+	_drive_keys.visible = false
+	v.add_child(_drive_keys)
 	_help = p
 	_anchor(p, Control.PRESET_BOTTOM_LEFT, Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BEGIN)
 
@@ -391,3 +498,4 @@ func _build_banner() -> void:
 	_banner.add_child(_style_label(_banner_label, 20, Color(1, 1, 1)))
 	_banner.visible = false
 	_anchor(_banner, Control.PRESET_CENTER_TOP, Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END)
+	_banner.offset_top += 64          # below the data credits

@@ -284,6 +284,26 @@ def test_collision_with_box_is_reported(sim):
     assert x + VP.wheel_base + VP.front_overhang == pytest.approx(7.5, abs=0.1)
 
 
+def test_world_walls_are_static_obstacles_and_reset_cleanly(sim):
+    # a world with one 4 m x 6 m building footprint whose wall is 8 m ahead (map frame -> Godot)
+    fp = [[8.0, -3.0], [12.0, -3.0], [12.0, 3.0], [8.0, 3.0]]
+    world = {"name": "test", "title": "test", "layers": [], "attribution": ["test"],
+             "walls": [gf.map_to_godot_polyline(fp)]}
+    req = gf.reset_request(scene(), actuator(), HZ, 0, Gear.DRIVE, world=world)
+    s0 = sim.request(req)
+    assert s0["contacts"] == 0
+    s = s0
+    for _ in range(500):
+        s = sim.step(2, 1.0 if vstate(s).twist.linear.x < 1.5 else 0.0, 0.0, int(Gear.DRIVE))
+    assert s["contacts"] >= 1 and s["contact_names"] == ["building"]
+    x = pose(s)[0]
+    assert x + VP.wheel_base + VP.front_overhang == pytest.approx(8.0, abs=0.1)   # stopped at the wall
+    s = sim.reset(scene(), actuator(), HZ, 0, initial_gear=Gear.DRIVE)          # no world: no walls
+    for _ in range(500):
+        s = sim.step(2, 1.0 if vstate(s).twist.linear.x < 1.5 else 0.0, 0.0, int(Gear.DRIVE))
+    assert s["contacts"] == 0 and pose(s)[0] > 12.0
+
+
 # ------------------------------------------------------------------ determinism
 def _scripted_run(sim, seed=3):
     sim.reset(scene(1.0, 2.0, 0.3, obstacles=[(9.0, 6.0, 0.4, 2.0, 2.0)]),

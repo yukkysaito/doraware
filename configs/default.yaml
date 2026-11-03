@@ -1,6 +1,6 @@
 # Default configuration of the closed-loop system.
 #
-# Layout: one section per component package (planning, control, simulation,
+# Layout: one section per component package (planning, control, teleop, simulation,
 # evaluation, recording) plus the system-wide `timing` and `vehicle` sections.
 # A plugin's own parameters live under its name (planning.path_planner.<type>,
 # control.controller.<type>, simulation.<backend>), so adding a plugin never
@@ -164,6 +164,7 @@ simulation:
   backend: godot                 # a name in simulation/registry.py or a `doraware.simulators` entry point
   screenshot_times: []           # [s, sim] GUI only: save PNGs into the run directory at these times
   screenshot_cameras: [top, chase]   # cameras per screenshot time (names of the backend; godot: top, chase, free, overview)
+  keyboard_operator: false       # GUI only: report the keyboard's driving controls (OperatorInput; configs/drive.yaml)
   godot:
     binary: tools/godot
     project_dir: simulator/godot
@@ -171,6 +172,14 @@ simulation:
     host: 127.0.0.1
     port: 0                      # 0 = pick a free port
     connect_timeout: 30.0
+
+teleop:                        # manual driving (dataflows/manual.yml, doraware drive)
+  driver:                        # OperatorInput -> ControlCommand (teleop/driver.py)
+    coast_deceleration: 0.3      # [m/s^2] no pedal pressed (engine braking)
+    inactive_deceleration: 2.0   # [m/s^2] no operator in control: brake to a standstill
+    input_timeout: 0.5           # [s, sim] older operator input counts as no operator
+    stop_speed: 0.05             # [m/s] below this the vehicle counts as standing
+  script: []                     # scripted operator (dataflows/manual_scripted.yml): [{t, accelerator, ...}]
 
 evaluation:
   scenario_source: parking         # a name in evaluation/scenarios/registry.py or a `doraware.scenario_sources` entry point

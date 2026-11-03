@@ -42,3 +42,25 @@ def test_wiring_errors_are_reported(tmp_path):
     flow = compose_dataflow(Path(variant))
     assert [n["id"] for n in flow["nodes"]] == ["b", "c"] and flow["nodes"][0]["inputs"]["y"] == "c/x"
     check_dataflow(flow)
+
+
+def test_manual_variants_replace_planning_and_control_with_teleop():
+    flow = compose_dataflow(REPO_ROOT / "dataflows" / "manual.yml")
+    nodes = {n["id"]: n for n in flow["nodes"]}
+    assert set(nodes) == {"scenario_manager", "sim_bridge", "evaluator", "teleop"}
+    src = lambda n, i: nodes[n]["inputs"][i]["source"]  # noqa: E731
+    assert src("sim_bridge", "control_command") == "teleop/control_command"
+    assert src("sim_bridge", "vehicle_signal_command") == "teleop/vehicle_signal_command"
+    assert "trajectory" not in nodes["sim_bridge"]["inputs"]          # inputs of removed nodes are dropped
+    assert src("teleop", "operator_input") == "sim_bridge/operator_input"
+    scripted = {n["id"]: n for n in compose_dataflow(REPO_ROOT / "dataflows" / "manual_scripted.yml")["nodes"]}
+    assert scripted["teleop"]["inputs"]["operator_input"]["source"] == "scripted_operator/operator_input"
+
+
+def test_connect_targets_must_exist(tmp_path):
+    base = tmp_path / "base.yml"
+    base.write_text(yaml.safe_dump({"nodes": [{"id": "a", "outputs": ["x"]}]}))
+    variant = tmp_path / "v.yml"
+    variant.write_text(yaml.safe_dump({"extends": "base.yml", "connect": {"b/y": "a/x"}}))
+    with pytest.raises(ValueError, match="connect target"):
+        compose_dataflow(variant)

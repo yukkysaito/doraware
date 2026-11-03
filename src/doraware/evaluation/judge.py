@@ -9,7 +9,13 @@ Acceptance (docs/testing.md):
   controller ≥ 20 Hz, and the original planner expectation (gear changes,
   directions) must hold;
 * plan rejected → the rejection must be expected (status matches when the
-  original test names one) and the vehicle must stay still and collision-free.
+  original test names one) and the vehicle must stay still and collision-free;
+* free drive (a human operator drives, no plan) → the run lasts until the
+  operator closes the simulator window or ``max_sim_time``; it passes if it
+  was collision-free and inside the map bounds (collisions do not end it).
+
+A simulator stopped by its user (window closed) ends any run; for a scenario
+that is not a free drive this is a failure ("aborted").
 """
 from __future__ import annotations
 
@@ -57,6 +63,9 @@ class ScenarioJudge:
         self.settle_start: Optional[float] = None
         self.verdict = Verdict()
         self.trajectory_failure: Optional[str] = None
+        self.free_drive = expected.get("scenario_class") == "free_drive"
+        self.stopped_at: Optional[float] = None     # sim time the simulator was stopped by its user
+        self.lost_at: Optional[float] = None        # sim time the simulator ended unexpectedly
 
     # ------------------------------------------------------------- inputs
     def on_plan(self, res: PlanningResult, t_sim: float) -> None:
@@ -72,12 +81,31 @@ class ScenarioJudge:
     def on_plan_timing(self, plan_start: float, duration: float) -> None:
         self.plan_end_time = plan_start + duration
 
+    def on_simulator_stopped(self, t_sim: float) -> None:
+        """The simulator's user closed it (SimulationStatus STOPPED)."""
+        self.stopped_at = t_sim
+
+    def on_simulator_lost(self, t_sim: float) -> None:
+        """The simulator ended without a STOPPED status (its node failed): no more
+        states will come, so the run ends now and fails."""
+        self.lost_at = t_sim
+
     # ------------------------------------------------------------- update
     def update(self, t: float) -> Verdict:
         """Call after each vehicle state; returns the verdict once terminal."""
         if self.verdict.done:
             return self.verdict
         m, c = self.m, self.cfg
+        if self.lost_at is not None and self.stopped_at is None:
+            return self._finish("aborted", ["the simulator ended unexpectedly (see dora.log)"])
+        if self.free_drive:
+            if self.stopped_at is not None:
+                return self._finish("ended_by_operator", [])
+            if t >= c["max_sim_time"]:
+                return self._finish("time_limit", [])
+            return self.verdict
+        if self.stopped_at is not None:
+            return self._finish("aborted", ["the simulator was stopped by its user"])
         if t >= c["max_sim_time"]:
             return self._finish("timeout", ["absolute sim time cap reached"])
         if m.collided and m.first_collision_time is not None and t >= m.first_collision_time + 0.5:
@@ -122,6 +150,9 @@ class ScenarioJudge:
     def _finish(self, outcome: str, reasons: List[str]) -> Verdict:
         reasons = list(reasons)
         reasons += self._safety_reasons()
+        if self.free_drive:                      # no plan, no goal: only safety counts
+            self.verdict = Verdict(True, outcome, not reasons, reasons)
+            return self.verdict
         if self.plan is None:
             reasons.append("no planning result")
         else:

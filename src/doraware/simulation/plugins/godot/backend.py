@@ -18,7 +18,8 @@ def to_frame(state: Dict[str, Any]) -> SimFrame:
     return SimFrame(time=float(state["time"]), vehicle_state=gf.state_to_vehicle_state(state),
                     signal_status=gf.state_to_signal_status(state), contacts=int(state.get("contacts", 0)),
                     contact_names=list(state.get("contact_names", [])),
-                    step_wall_time=float(state.get("step_wall_time", 0.0)))
+                    step_wall_time=float(state.get("step_wall_time", 0.0)),
+                    operator=gf.state_to_operator(state))
 
 
 CAMERAS = {"top": 0, "chase": 1, "free": 2, "overview": 3}    # gui/camera_rig.gd modes
@@ -34,11 +35,19 @@ class GodotBackend:
             sim_cfg["headless"] = False
         self.physics_hz = float(physics_hz)
         self.actuator = dict(cfg["vehicle"].get("actuator") or {})
+        self.keyboard_operator = bool(cfg["simulation"].get("keyboard_operator", False))
+        if self.keyboard_operator and bool(sim_cfg.get("headless", True)):
+            raise ValueError("simulation.keyboard_operator needs the GUI (doraware run --gui / doraware drive)")
         self.sim = GodotSimulator(sim_cfg, log_path=log_path, physics_hz=self.physics_hz)
         self.headless = self.sim.headless
 
     def reset(self, scene: SimulationScene, seed: int) -> SimFrame:
-        return to_frame(self.sim.reset(scene, self.actuator, self.physics_hz, seed))
+        world = None
+        if scene.world:
+            from doraware.worlds.registry import require_world
+            world = gf.world_request(*require_world(scene.world))
+        return to_frame(self.sim.reset(scene, self.actuator, self.physics_hz, seed, world=world,
+                                       keyboard_operator=self.keyboard_operator))
 
     def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None) -> SimFrame:
         return to_frame(self.sim.step(n, command.target_acceleration, command.target_steering_angle,

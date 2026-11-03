@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from doraware.interfaces.common import F64Array, Header
-from doraware.interfaces.vehicle import Gear
+from doraware.interfaces.vehicle import Gear, TurnIndicator
 
 
 # ================================================================= control
@@ -23,6 +23,36 @@ class ControlCommand:
     gear_request: Gear = Gear.NONE
     valid_until: int = 0
     emergency_stop: bool = False
+
+
+@dataclass
+class OperatorInput:
+    """A human driver's controls at ``header.stamp`` (sim clock), as read by an
+    input device: the simulator GUI's keyboard, a joystick node, a script.
+
+    The positions of a car's controls, not vehicle commands; the ``teleop``
+    node turns them into ``ControlCommand`` / ``VehicleSignalCommand`` with
+    the vehicle's limits, so a device never needs to know the vehicle.
+
+    * ``steering``: steering wheel position in [-1, 1], +left; +-1 = full lock.
+    * ``accelerator``, ``brake``: pedal positions in [0, 1].
+    * ``gear``: the position of the gear selector (``Gear``; NONE = no
+      selector, keep the current gear). The vehicle refuses a shift while
+      moving, like a real one.
+    * ``turn_indicator``: the indicator lever; ``hazard_lights``: the switch.
+    * ``active``: false when no operator is in control (device lost, window
+      unfocused); the teleop node then brakes to a standstill.
+    * ``device``: free text naming the source (e.g. ``keyboard``).
+    """
+    header: Header = field(default_factory=Header)
+    steering: float = 0.0
+    accelerator: float = 0.0
+    brake: float = 0.0
+    gear: Gear = Gear.NONE
+    turn_indicator: TurnIndicator = TurnIndicator.OFF
+    hazard_lights: bool = False
+    active: bool = False
+    device: str = ""
 
 
 @dataclass

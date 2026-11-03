@@ -10,6 +10,7 @@ const WorldView = preload("res://scripts/gui/world_view.gd")
 const VehicleView = preload("res://scripts/gui/vehicle_view.gd")
 const CameraRig = preload("res://scripts/gui/camera_rig.gd")
 const Hud = preload("res://scripts/gui/hud.gd")
+const Operator = preload("res://scripts/gui/operator.gd")
 
 const PATH_FWD := Color(0.35, 0.65, 1.0, 0.85)
 const PATH_REV := Color(1.0, 0.62, 0.22, 0.85)
@@ -28,6 +29,7 @@ var world := WorldView.new()
 var car: Node3D = null      # car model, rebuilt under each new physics body
 var rig := CameraRig.new()
 var hud := Hud.new()
+var operator := Operator.new()   # keyboard driving (enabled by the reset request)
 var info: Dictionary = {}
 
 var _path_mesh := ArrayMesh.new()
@@ -54,6 +56,7 @@ func _ready() -> void:
 		world.add_child(mi)
 	add_child(rig)
 	add_child(hud)
+	add_child(operator)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -67,8 +70,16 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## Reset: rebuild the world, the car model and the actor models for the new scene.
-func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Array = []) -> void:
+func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Array = [],
+		keyboard_operator: bool = false) -> void:
 	world.build(scene, vp, vehicle.global_transform)
+	operator.enabled = keyboard_operator
+	operator.reset()
+	hud.set_manual(keyboard_operator)
+	var w: Dictionary = scene.get("world", {})
+	hud.set_credits(w.get("attribution", []))
+	if not w.is_empty():
+		get_window().title = "doraware · %s" % str(w.get("title", w.get("name", "")))
 	# the car model lives under the physics body, which main.gd frees on every reset:
 	# build a new one for the new body
 	car = VehicleView.new()
@@ -118,7 +129,8 @@ func update_vehicle(vehicle: Node, s: Dictionary) -> void:
 	var dt := get_process_delta_time()
 	if is_instance_valid(car) and car.get_parent() == vehicle:
 		car.update_from(vehicle, s, dt)
-	hud.update_from(vehicle, s, info, dt)
+	operator.letters_enabled = rig.mode != CameraRig.Mode.FREE
+	hud.update_from(vehicle, s, info, dt, operator.snapshot() if operator.enabled else {})
 
 
 ## Save the next rendered frame(s) from `camera` (-1 = current) to `path`.

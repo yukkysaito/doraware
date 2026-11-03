@@ -42,6 +42,12 @@ class SimulationScene:
     linearly interpolated in position and yaw. Before its first waypoint an
     actor stands at it, after its last one it stands still. Actors follow
     their script and do not react; contacts with them count as collisions.
+
+    ``world`` names a prepared world (a city model; ``doraware world prepare
+    <name>``, docs/worlds.md) that the simulator loads around the scene: its
+    meshes are displayed in the GUI and its building footprints are static
+    walls (contacts count as collisions). The world shares the map frame of
+    the scene. Empty: no world (flat ground only).
     """
     header: Header = field(default_factory=Header)
     scenario_id: str = ""
@@ -68,3 +74,4 @@ class SimulationScene:
     waypoint_x: F64Array = field(default_factory=lambda: np.zeros(0))
     waypoint_y: F64Array = field(default_factory=lambda: np.zeros(0))
     waypoint_yaw: F64Array = field(default_factory=lambda: np.zeros(0))
+    world: str = ""

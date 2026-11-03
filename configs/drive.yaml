@@ -1,0 +1,17 @@
+# Manual driving in a world (overlay on default.yaml):
+#   doraware world prepare kamata                    # once: download + convert the city model
+#   doraware drive kamata                            # = doraware run --config configs/drive.yaml --scenario kamata --gui
+# The GUI keyboard is the operator (keys: [H] in the window); the run ends when the
+# window is closed and is judged as a free drive (collision-free, inside the world).
+dataflow: dataflows/manual.yml
+
+timing:
+  realtime_factor: 1.0           # a human drives: pace the simulation at wall-clock speed
+
+simulation:
+  keyboard_operator: true
+  screenshot_cameras: [chase, overview]
+
+evaluation:
+  scenario_source: city
+  max_sim_time: 3600.0           # [s] a free drive ends when the window is closed (or after an hour)

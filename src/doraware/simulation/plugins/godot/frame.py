@@ -9,6 +9,9 @@ This module is the *only* place where the two frames meet.
   base_link (x fwd, y left, z up) maps to Godot local ``(x, z, -y)``.
 * Steering angle and yaw rate are scalars about the vertical axis with the
   same sign in both frames (+ = CCW / left).
+* World meshes (worlds/manifest.py) are written in these Godot / glTF axes by
+  the world sources (``worlds.mesh.map_to_godot``, the same mapping); the
+  world's collision footprints are converted here.
 
 Pure functions, no Godot or Dora imports.
 """
@@ -21,7 +24,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from doraware.core.geometry import wrap_angle
-from doraware.interfaces import (Gear, Header, LaneMap, PerceivedObjects, Pose, SimulationScene, TurnIndicator, Twist,
+from doraware.interfaces import (Gear, Header, LaneMap, OperatorInput, PerceivedObjects, Pose, SimulationScene,
+                                 TurnIndicator, Twist,
                                  Vector3,
                                  VehicleParameters, VehicleSignalCommand, VehicleSignalStatus, VehicleState,
                                  to_ns)
@@ -139,9 +143,35 @@ def actuator_dict(actuator: Dict, vp: VehicleParameters) -> Dict:
     return out
 
 
+def world_request(directory, manifest) -> Dict:
+    """A prepared world (``worlds.manifest.WorldManifest`` in ``directory``) ->
+    the ``world`` of a reset request: absolute GLB paths (already in the Godot
+    frame), building footprints as Godot ``[[X, Z], ...]`` polygons, credits."""
+    import json
+    from pathlib import Path
+    directory = Path(directory)
+    walls = []
+    if manifest.collision:
+        data = json.loads((directory / manifest.collision).read_text(encoding="utf-8"))
+        if data.get("frame") != "map":
+            raise ValueError(f"world {manifest.name!r}: collision polygons must be in the map frame")
+        walls = [map_to_godot_polyline(p["points"]) for p in data["polygons"]]
+    return {"name": manifest.name, "title": manifest.title,
+            "layers": [{"kind": layer.kind, "file": str((directory / layer.file).resolve())}
+                       for layer in manifest.layers],
+            "walls": walls, "attribution": list(manifest.attribution)}
+
+
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
-                  initial_gear: Optional[int] = None) -> Dict:
-    """Build the ``reset`` request (architecture §7) from a map-frame scene."""
+                  initial_gear: Optional[int] = None, world: Optional[Dict] = None,
+                  keyboard_operator: bool = False) -> Dict:
+    """Build the ``reset`` request (architecture §7) from a map-frame scene;
+    ``world``: :func:`world_request` of the scene's world, if it has one. A goal
+    equal to the start pose (free driving) is not sent: there is no goal to show."""
+    goal = None
+    if (scene.goal_pose.x, scene.goal_pose.y, scene.goal_pose.yaw) != (
+            scene.initial_pose.x, scene.initial_pose.y, scene.initial_pose.yaw):
+        goal = map_to_godot_pose(scene.goal_pose.x, scene.goal_pose.y, scene.goal_pose.yaw)
     init = map_to_godot_pose(scene.initial_pose.x, scene.initial_pose.y, scene.initial_pose.yaw)
     if initial_gear is not None:
         init["gear"] = int(initial_gear)
@@ -155,13 +185,30 @@ def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, see
             "bounds": map_bounds_to_godot(scene.map_xmin, scene.map_xmax, scene.map_ymin, scene.map_ymax),
             "obstacles": obstacle_boxes(scene),
             "actors": actor_specs(scene),
-            "goal": map_to_godot_pose(scene.goal_pose.x, scene.goal_pose.y, scene.goal_pose.yaw),
+            **({"goal": goal} if goal is not None else {}),
+            **({"world": world} if world else {}),
         },
         "initial": init,
+        "keyboard_operator": bool(keyboard_operator),
     }
 
 
 # ------------------------------------------------------------------ state
+def state_to_operator(state: Dict, header: Optional[Header] = None) -> Optional[OperatorInput]:
+    """The ``operator`` of a ``state`` reply (GUI keyboard) -> :class:`OperatorInput`
+    stamped ``state.time``; None if the reply has none. Steering is +left in both frames."""
+    op = state.get("operator")
+    if op is None:
+        return None
+    if header is None:
+        header = Header(stamp=to_ns(float(state["time"])), frame_id="base_link")
+    return OperatorInput(header=header, steering=float(op["steering"]), accelerator=float(op["accelerator"]),
+                         brake=float(op["brake"]), gear=Gear(int(op["gear"])),
+                         turn_indicator=TurnIndicator(int(op["turn_indicator"])),
+                         hazard_lights=bool(op["hazard_lights"]), active=bool(op["active"]),
+                         device=str(op.get("device", "")))
+
+
 def state_pose_map(state: Dict) -> Tuple[float, float, float]:
     """(x, y, yaw) of base_link in map from a ``state`` reply."""
     return godot_to_map_pose(state["x"], state["z"], state["rot_y"])

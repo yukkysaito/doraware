@@ -248,3 +248,42 @@ def test_planner_crash_restart_recovers():
     _assert_goal(r, m)
     log = (Path(r["run_dir"]) / "dora.log").read_text()
     assert "restarting node after failure" in log and "re-sending the outstanding planning request" in log
+
+
+def test_manual_drive_in_a_world(tmp_path, monkeypatch):
+    """Manual driving end to end, headless: a scripted operator (OperatorInput) drives through the
+    teleop node in a prepared world (hand-written CityGML): the vehicle starts in PARK, shifts to
+    DRIVE, accelerates along the road, turns, indicates, and ends against a building wall, which the
+    free-drive verdict reports. A second run with the same script is identical (lockstep)."""
+    import sys
+    import yaml
+    sys.path.insert(0, str(REPO_ROOT / "tests" / "unit" / "worlds"))
+    import plateau_fixture as fx
+    from doraware.worlds.cli import prepare
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("DORAWARE_WORLDS_PATH", str(tmp_path / "defs"))
+    d = fx.definition(fx.make_archive(tmp_path))
+    (tmp_path / "defs").mkdir()
+    (tmp_path / "defs" / "testworld.yaml").write_text(yaml.safe_dump({k: v for k, v in d.items() if k != "name"}))
+    assert prepare("testworld") == 0
+    script = ("teleop.script=[{t: 0.0, gear: DRIVE}, {t: 0.5, accelerator: 0.6}, "
+              "{t: 3.0, accelerator: 0.3, steering: 0.6, turn_indicator: LEFT}, {t: 12.0, accelerator: 0.0}]")
+    runs = []
+    for k in range(2):
+        r = run_scenario("testworld", OUT / f"manual_world_{k}",
+                         [script, "evaluation.max_sim_time=14.0", "simulation.keyboard_operator=false",
+                          "timing.realtime_factor=0.0"], False, 42,
+                         True, config=REPO_ROOT / "configs" / "drive.yaml",
+                         dataflow=REPO_ROOT / "dataflows" / "manual_scripted.yml")
+        runs.append(r)
+    r, m = runs[0], runs[0]["metrics"]
+    assert r["scenario_class"] == "free_drive" and r["outcome"] == "time_limit", r
+    assert not r["passed"] and any("building" in x for x in r["reasons"]), r["reasons"]
+    assert m["gear_changes"] >= 1 and m["max_speed"] > 1.0
+    s = _states(r["run_dir"])
+    assert s[:, 1].max() > 3.0 and s[:, 2].max() > 1.0             # drove forward and turned left
+    assert r["dora_exit"] in (0, "0")
+    s2 = _states(runs[1]["run_dir"])
+    end = int(round(r["end_sim_time"] * 1e9))                       # states after the verdict depend on shutdown
+    assert runs[1]["end_sim_time"] == r["end_sim_time"]
+    assert np.array_equal(s[s[:, 0] <= end], s2[s2[:, 0] <= end])    # deterministic from its inputs

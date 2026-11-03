@@ -11,10 +11,22 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Protocol, Sequence, Tuple
 
-from doraware.interfaces import (ControlCommand, LaneMap, PerceivedObjects, SimulationScene, VehicleSignalCommand,
-                                 VehicleSignalStatus, VehicleState)
+from doraware.interfaces import (ControlCommand, LaneMap, OperatorInput, PerceivedObjects, SimulationScene,
+                                 VehicleSignalCommand, VehicleSignalStatus, VehicleState)
 
 Polyline = Sequence[Tuple[float, float]]
+
+
+class SimulatorError(RuntimeError):
+    """Base class of simulator failures."""
+
+
+class SimulatorDisconnected(SimulatorError, ConnectionError):
+    """The simulator closed the connection or exited (e.g. its window was closed)."""
+
+
+class SimulatorTimeout(SimulatorError, TimeoutError):
+    """No connection / reply within the wall-clock timeout."""
 
 
 @dataclass
@@ -27,6 +39,7 @@ class SimFrame:
     contacts: int = 0                        # cumulative contacts with obstacles
     contact_names: List[str] = field(default_factory=list)
     step_wall_time: float = 0.0              # [s, wall] of the last request
+    operator: Optional[OperatorInput] = None # controls of a GUI input device (keyboard_operator), else None
 
 
 @dataclass
@@ -44,6 +57,9 @@ class VizFrame:
 
 
 class SimulatorBackend(Protocol):
+    """``reset`` loads the scene's world (``SimulationScene.world``) if it has one.
+    A GUI backend with ``simulation.keyboard_operator`` reports the operator's
+    controls in every frame (``SimFrame.operator``)."""
     headless: bool
     cameras: Sequence[str]                   # GUI camera names for screenshots (may be empty)
 

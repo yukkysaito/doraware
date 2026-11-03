@@ -17,7 +17,7 @@ from doraware.core.node import NodeRuntime
 from doraware.interfaces import (ControlCommand, ControlDebug, DiagnosticLevel, Gear, PlanningResult,
                                  ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory,
                                  PerceivedObjects, PlanningRequest, VehicleSignalCommand)
-from doraware.simulation.backend import SimFrame, SimulatorBackend, VizFrame
+from doraware.simulation.backend import SimFrame, SimulatorBackend, SimulatorDisconnected, VizFrame
 from doraware.simulation.coordinator import StepCoordinator
 from doraware.simulation.ground_truth import scene_objects
 from doraware.simulation.registry import make_simulator
@@ -152,6 +152,9 @@ class Bridge:
         self.rt.send("vehicle_state", dataclasses.replace(f.vehicle_state, header=self.rt.header(t, "vehicle_state")))
         self.rt.send("vehicle_signal_status", dataclasses.replace(
             f.signal_status, header=self.rt.header(t, "vehicle_signal_status", frame_id="base_link")))
+        if f.operator is not None:                    # controls of the GUI keyboard (manual driving)
+            self.rt.send("operator_input", dataclasses.replace(
+                f.operator, header=self.rt.header(t, "operator_input", frame_id="base_link")))
         if self.coord.planner.is_tick(self.step):     # ground truth in the perception contract
             self.rt.send("ground_truth_objects", scene_objects(
                 self.scene, self.rt.header(t, "ground_truth_objects")))
@@ -244,6 +247,20 @@ class Bridge:
                 path = os.path.join(self.rt.run_dir or ".", f"screenshot_{ts:05.1f}s_{name}.png")
                 self.sim.screenshot(path, name)
 
+    def stopped_by_user(self) -> None:
+        """The GUI window was closed: report STOPPED (the evaluator ends the run)
+        and stop stepping. Headless, a lost simulator stays an error."""
+        t = self.coord.time_ns(self.step)
+        self.rt.log.info("simulator window closed at t=%.2f s: stopping", self.step * self.coord.dt)
+        self.rt.send("sim_status", SimulationStatus(
+            header=self.rt.header(t, "sim_status"), state=SimulationState.STOPPED, step_count=self.step,
+            physics_dt=self.coord.dt, collision_count=self.frame.contacts,
+            collision_objects=",".join(self.frame.contact_names), command_timeouts=self.timeouts,
+            max_lockstep_wait=self.max_wait))
+        self.rt.diagnose(t, DiagnosticLevel.OK, "simulator window closed by the user")
+        # keep serving inputs until the evaluator has answered (Dora shared-memory payloads)
+        self.pump(lambda: False, 30.0)
+
     # ---------------------------------------------------------- main loop
     def run(self) -> None:
         self.pump(lambda: self.scene is not None, 600.0)
@@ -268,7 +285,13 @@ class Bridge:
                 if self.done:
                     break
                 n = self.coord.chunk(self.step)
-                self.frame = self.sim.step(n, cmd, signals)
+                try:
+                    self.frame = self.sim.step(n, cmd, signals)
+                except SimulatorDisconnected:
+                    if self.sim.headless:
+                        raise
+                    self.stopped_by_user()
+                    break
                 self.step += n
                 if self.coord.publishes_state(self.step):
                     self.publish()

@@ -20,18 +20,7 @@ from doraware.core.config import REPO_ROOT
 from doraware.interfaces import SimulationScene, VehicleSignalCommand
 
 import doraware.simulation.plugins.godot.frame as gf
-
-
-class SimulatorError(RuntimeError):
-    """Base class of simulator failures."""
-
-
-class SimulatorDisconnected(SimulatorError, ConnectionError):
-    """Godot closed the connection or exited."""
-
-
-class SimulatorTimeout(SimulatorError, TimeoutError):
-    """No connection / reply within the wall-clock timeout."""
+from doraware.simulation.backend import SimulatorDisconnected, SimulatorError, SimulatorTimeout  # noqa: F401
 
 
 def _resolve(path: str) -> Path:
@@ -138,10 +127,14 @@ class GodotSimulator:
 
     # ------------------------------------------------------------ API
     def reset(self, scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
-              initial_gear: Optional[int] = None) -> Dict:
-        """Rebuild the scene; returns the raw ``state`` reply (step 0)."""
+              initial_gear: Optional[int] = None, world: Optional[Dict] = None,
+              keyboard_operator: bool = False) -> Dict:
+        """Rebuild the scene; returns the raw ``state`` reply (step 0). ``world``:
+        :func:`frame.world_request` of the scene's world; ``keyboard_operator``:
+        the GUI reports the keyboard's controls with every state."""
         self.physics_dt = 1.0 / float(physics_hz)
-        return self.request(gf.reset_request(scene, actuator, physics_hz, seed, initial_gear))
+        return self.request(gf.reset_request(scene, actuator, physics_hz, seed, initial_gear, world,
+                                             keyboard_operator))
 
     def step(self, n: int, accel: float, steer: float, gear: int, emergency: bool = False,
              signals: Optional[VehicleSignalCommand] = None) -> Dict:

@@ -47,9 +47,13 @@ def compose_dataflow(path: Path) -> Dict:
         extends: closed_loop.yml                 # relative to this file
         remove: [planner, trajectory_generator]  # node ids dropped from the base
         rewire: {planner: trajectory_planner}    # sources "planner/<out>" -> "trajectory_planner/<out>"
+        connect: {teleop/operator_input: scripted_operator/operator_input}   # set one input of a node
         nodes: [...]                             # nodes added
 
-    so a variant stays a small delta and components added to the base reach it too."""
+    so a variant stays a small delta and components added to the base reach it too.
+    Inputs that read a removed node which is not rewired are dropped (e.g. the
+    visualization inputs of the sim bridge in a variant without a planner); every
+    remaining input must still read an existing output (:func:`check_dataflow`)."""
     path = Path(path)
     flow = yaml.safe_load(path.read_text().replace("${PYTHON}", sys.executable)) or {}
     if "extends" not in flow:
@@ -66,8 +70,19 @@ def compose_dataflow(path: Path) -> Dict:
             if node_id in rewire:
                 s = f"{rewire[node_id]}/{out}"
                 n["inputs"][name] = dict(src, source=s) if isinstance(src, dict) else s
+            elif node_id in drop:
+                del n["inputs"][name]
         nodes.append(n)
-    return {"nodes": nodes + list(flow.get("nodes") or [])}
+    nodes += list(flow.get("nodes") or [])
+    by_id = {n["id"]: n for n in nodes}
+    for target, source in (flow.get("connect") or {}).items():
+        node_id, _, name = target.partition("/")
+        if node_id not in by_id or not name:
+            raise ValueError(f"dataflow {path.name}: connect target {target!r} is not <node>/<input> of a node")
+        inputs = by_id[node_id].setdefault("inputs", {})
+        old = inputs.get(name)
+        inputs[name] = dict(old, source=source) if isinstance(old, dict) else source
+    return {"nodes": nodes}
 
 
 def check_dataflow(flow: Dict) -> None:

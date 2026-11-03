@@ -13,6 +13,7 @@ extends Node3D
 const Protocol = preload("res://scripts/protocol.gd")
 const Vehicle = preload("res://scripts/sim/vehicle.gd")
 const Actor = preload("res://scripts/sim/actor.gd")
+const WorldWalls = preload("res://scripts/sim/world_walls.gd")
 const Gui = preload("res://scripts/gui/gui.gd")
 
 const GUI_WAIT_USEC := 4000
@@ -34,6 +35,8 @@ var contact_names: Array[String] = []
 var quitting := false
 var _chunk_t0 := 0
 var last_state: Dictionary = {}
+var world_walls: Node = null           # static walls of the scene's world (building footprints)
+var keyboard_operator := false         # report the GUI keyboard's controls with each state
 
 
 func _ready() -> void:
@@ -146,6 +149,8 @@ func _send_state() -> void:
 		poses.append([a.actor_id, a.position.x, a.position.z, a.rotation.y])
 	s["actors"] = poses
 	s["step_wall_time"] = (Time.get_ticks_usec() - _chunk_t0) * 1e-6
+	if keyboard_operator and gui != null:
+		s["operator"] = gui.operator.snapshot()
 	proto.send(s)
 	last_state = s
 	if gui != null and vehicle != null:
@@ -173,7 +178,16 @@ func _reset(msg: Dictionary) -> void:
 	for a in actors:
 		a.free()
 	actors.clear()
+	if world_walls != null:
+		world_walls.free()
+		world_walls = null
 	var scene: Dictionary = msg.get("scene", {})
+	var world: Dictionary = scene.get("world", {})
+	if not world.is_empty():
+		world_walls = WorldWalls.new()
+		world_walls.setup(world.get("walls", []))
+		add_child(world_walls)
+	keyboard_operator = bool(msg.get("keyboard_operator", false)) and gui != null
 	var i := 0
 	for ob in scene.get("obstacles", []):
 		obstacles.append(_make_obstacle(ob, i))
@@ -192,7 +206,7 @@ func _reset(msg: Dictionary) -> void:
 	add_child(vehicle)
 	vehicle.body_entered.connect(_on_body_entered)
 	if gui != null:
-		gui.build_scene(scene, msg.get("vehicle", {}), vehicle, actors)
+		gui.build_scene(scene, msg.get("vehicle", {}), vehicle, actors, keyboard_operator)
 
 
 func _make_obstacle(ob: Dictionary, idx: int) -> StaticBody3D:
@@ -216,7 +230,7 @@ func _make_obstacle(ob: Dictionary, idx: int) -> StaticBody3D:
 
 
 func _on_body_entered(body: Node) -> void:
-	if body.is_in_group("obstacle") or body.is_in_group("actor"):
+	if body.is_in_group("obstacle") or body.is_in_group("actor") or body.is_in_group("world"):
 		contacts += 1
 		if not contact_names.has(String(body.name)):
 			contact_names.append(String(body.name))

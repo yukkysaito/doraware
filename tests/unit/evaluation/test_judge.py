@@ -164,3 +164,39 @@ def test_without_plan_timing_the_motion_ends_when_the_trajectory_stops():
             break
     assert v.done and v.passed and v.outcome == "goal_reached", v.reasons
     assert 8.0 + 1.0 - 1e-9 <= t < 8.0 + 1.1
+
+
+def test_free_drive_ends_with_the_operator_and_is_judged_on_safety_only():
+    j, m = _judge({"scenario_class": "free_drive", "plan_expected": None})
+    for k in range(200):
+        m.on_state(_state(k / 50, 5 + k / 50, v=1.0))
+        assert not j.update(k / 50).done                  # no plan, no goal: the drive goes on
+    j.on_simulator_stopped(4.0)
+    v = j.update(4.0)
+    assert v.done and v.passed and v.outcome == "ended_by_operator", v.reasons
+    j, m = _judge({"scenario_class": "free_drive", "plan_expected": None})
+    m.on_sim_status(SimulationStatus(header=Header(stamp=to_ns(1.0)), collision_count=1,
+                                     collision_objects="building"))
+    m.on_state(_state(2.0, 6.0))
+    assert not j.update(2.0).done                         # a collision does not end a free drive
+    v = j.update(CFG["max_sim_time"])
+    assert v.done and not v.passed and v.outcome == "time_limit" and "building" in v.reasons[0]
+
+
+def test_a_stopped_simulator_aborts_other_scenarios():
+    j, m = _judge({"scenario_class": "feasible", "plan_expected": True})
+    p = _plan()
+    m.on_plan(p)
+    j.on_plan(p, 0.0)
+    j.on_simulator_stopped(1.0)
+    v = j.update(1.0)
+    assert v.done and not v.passed and v.outcome == "aborted"
+    assert "stopped by its user" in v.reasons[0]
+
+
+def test_a_lost_simulator_ends_any_run_as_a_failure():
+    for cls in ("feasible", "free_drive"):
+        j, m = _judge({"scenario_class": cls, "plan_expected": None})
+        j.on_simulator_lost(2.0)
+        v = j.update(2.0)
+        assert v.done and not v.passed and v.outcome == "aborted" and "unexpectedly" in v.reasons[0]

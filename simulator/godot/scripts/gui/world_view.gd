@@ -1,5 +1,7 @@
 ## Static scene of the GUI: sky and light, ground, 1 m / 5 m grid, map bounds,
 ## obstacles, the goal bay and the start marker. Rebuilt on every reset.
+## A scene with a world (a city model, worlds/manifest.py) shows its meshes
+## (glTF, loaded at runtime) on an urban ground instead of the grid.
 ## Display only: the physics bodies are created by main.gd.
 extends Node3D
 
@@ -15,7 +17,11 @@ const OBSTACLE_EDGE := Color(0.25, 0.24, 0.23)
 const GOAL := Color(0.30, 0.95, 0.55)
 const PAINT := Color(0.93, 0.94, 0.95)
 
+const CITY_GROUND := Color(0.29, 0.30, 0.27)
+
 var grid: MeshInstance3D
+var sun: DirectionalLight3D
+var env_res: Environment
 var _root: Node3D
 
 
@@ -46,8 +52,9 @@ func _ready() -> void:
 	e.fog_light_color = Color(0.62, 0.66, 0.72)
 	e.fog_density = 0.0007
 	env.environment = e
+	env_res = e
 	add_child(env)
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(35), 0)
 	sun.light_energy = 1.0
 	sun.light_color = Color(1.0, 0.97, 0.92)
@@ -69,7 +76,66 @@ func build(scene: Dictionary, vp: Dictionary, start: Transform3D) -> void:
 	var z1 := float(bounds[3])
 	var cx := (x0 + x1) / 2.0
 	var cz := (z0 + z1) / 2.0
+	var world: Dictionary = scene.get("world", {})
+	if not world.is_empty():
+		_build_world(world, Vector4(x0, x1, z0, z1))
+	else:
+		_build_lot(x0, x1, z0, z1, cx, cz)
+		sun.directional_shadow_max_distance = 80.0
+		env_res.fog_density = 0.0007
+	_build_obstacles_and_markers(scene, vp, start)
 
+
+## City model: urban ground below the world's meshes, longer shadows, no grid.
+func _build_world(world: Dictionary, b: Vector4) -> void:
+	grid = null
+	var ground := D.box(Vector3(b.y - b.x + 600.0, 0.02, b.w - b.z + 600.0), _ground_mat(CITY_GROUND))
+	ground.position = Vector3((b.x + b.y) / 2.0, -0.03, (b.z + b.w) / 2.0)
+	_root.add_child(ground)
+	for layer in world.get("layers", []):
+		var node := _load_gltf(str(layer.get("file", "")))
+		if node != null:
+			node.name = str(layer.get("kind", "layer"))
+			_root.add_child(node)
+	sun.directional_shadow_max_distance = 220.0
+	env_res.fog_density = 0.00012       # city scale: haze only in the distance
+
+
+## A glTF file (absolute path) as a scene; null with an error on failure.
+static func _load_gltf(path: String) -> Node3D:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var err := doc.append_from_file(path, state)
+	if err != OK:
+		push_error("world: cannot load %s (error %d)" % [path, err])
+		return null
+	var node: Node3D = doc.generate_scene(state)
+	var done := {}
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		for i in mesh.get_surface_count():
+			var m := mesh.surface_get_material(i) as BaseMaterial3D
+			if m != null and not done.has(m):
+				done[m] = true
+				_sharpen(m)
+	return node
+
+
+## Facades are seen at grazing angles: mipmaps + anisotropic filtering.
+static func _sharpen(m: BaseMaterial3D) -> void:
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	var tex := m.albedo_texture
+	if tex == null:
+		return
+	var img := tex.get_image()
+	if img != null and not img.has_mipmaps():
+		img.generate_mipmaps()
+		m.albedo_texture = ImageTexture.create_from_image(img)
+
+
+## Parking lot look: asphalt inside the map bounds, a 1 m / 5 m grid, painted bounds.
+func _build_lot(x0: float, x1: float, z0: float, z1: float, cx: float, cz: float) -> void:
 	# ground: darker surroundings, asphalt inside the map bounds
 	var outer := D.box(Vector3(x1 - x0 + 200.0, 0.02, z1 - z0 + 200.0), _ground_mat(SURROUND))
 	outer.position = Vector3(cx, -0.03, cz)
@@ -93,6 +159,8 @@ func build(scene: Dictionary, vp: Dictionary, start: Transform3D) -> void:
 			Vector2(x0 - off, z1 + off), Vector2(x0 - off, z0 - off)], 0.1, 0.006, BOUNDS)
 	_commit(bb)
 
+
+func _build_obstacles_and_markers(scene: Dictionary, vp: Dictionary, start: Transform3D) -> void:
 	# obstacles: concrete blocks with a dark top outline for readability from above
 	var ob_mat := StandardMaterial3D.new()
 	ob_mat.albedo_color = OBSTACLE

@@ -1,0 +1,19 @@
+# Manual driving: a human operator drives the vehicle (doraware drive <world>).
+# The teleop node turns the operator's controls (OperatorInput) into the same
+# ControlCommand / VehicleSignalCommand the controller and the signal decider send,
+# so the simulator, the recording and the evaluator are those of closed_loop.yml.
+# Operator: the simulator GUI's keyboard (simulation.keyboard_operator, configs/drive.yaml).
+# For a scripted operator (tests, demos) see manual_scripted.yml.
+extends: closed_loop.yml
+remove: [planner, trajectory_generator, signal_decider, controller]
+rewire: {controller: teleop, signal_decider: teleop}   # commands come from the teleop node
+
+nodes:
+  - id: teleop
+    path: ${PYTHON}
+    args: -m doraware.teleop.node
+    inputs:
+      scene: {source: scenario_manager/scene, queue_size: 10}
+      vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
+      operator_input: {source: sim_bridge/operator_input, queue_size: 100000}
+    outputs: [control_command, control_debug, vehicle_signal_command, diagnostics]

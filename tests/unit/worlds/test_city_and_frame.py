@@ -1,0 +1,59 @@
+"""A prepared (hand-written) world end to end in Python: the CLI, the city
+scenario source and the simulator's reset request."""
+import yaml
+
+import plateau_fixture as fx  # noqa: E402 (tests/unit/worlds is on sys.path)
+import pytest
+
+import doraware.simulation.plugins.godot.frame as gf
+from doraware.core.config import load_config
+from doraware.evaluation.scenarios.bundle import FREE_DRIVE
+from doraware.evaluation.scenarios.city import CityScenarios
+from doraware.interfaces import Gear, TurnIndicator
+from doraware.worlds.cli import prepare
+from doraware.worlds.registry import available_worlds, require_world
+
+
+@pytest.fixture()
+def world(tmp_path, monkeypatch):
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("DORAWARE_WORLDS_PATH", str(tmp_path / "defs"))
+    d = fx.definition(fx.make_archive(tmp_path))
+    (tmp_path / "defs").mkdir()
+    (tmp_path / "defs" / "testworld.yaml").write_text(yaml.safe_dump({k: v for k, v in d.items() if k != "name"}))
+    return d
+
+
+def test_unprepared_worlds_are_reported(world):
+    assert "testworld" in available_worlds() and "kamata" in available_worlds()
+    with pytest.raises(RuntimeError, match="doraware world prepare testworld"):
+        require_world("testworld")
+
+
+def test_city_scenario_and_reset_request(world, capsys):
+    assert prepare("testworld") == 0
+    assert "attribution" in capsys.readouterr().out
+    b = CityScenarios().build("testworld", 0, load_config())
+    assert b.scenario_id == "testworld/road" and b.expected.scenario_class == FREE_DRIVE
+    assert b.scene.world == "testworld" and b.scene.goal_pose == b.scene.initial_pose
+    assert b.scene.map_xmin <= -20 and b.scene.map_xmax >= 40
+    with pytest.raises(ValueError, match="no spawn point"):
+        CityScenarios().build("testworld/nowhere", 0, load_config())
+    req = gf.reset_request(b.scene, {}, 100.0, 0, world=gf.world_request(*require_world("testworld")),
+                           keyboard_operator=True)
+    w = req["scene"]["world"]
+    assert "goal" not in req["scene"] and req["keyboard_operator"] is True    # free drive: no goal shown
+    assert [layer["kind"] for layer in w["layers"]] == ["buildings", "roads"]
+    assert all(layer["file"].startswith("/") for layer in w["layers"])
+    (wall,) = w["walls"]
+    assert min(p[1] for p in wall) == pytest.approx(-13.0, abs=0.05)         # Godot Z = -map y
+    assert w["attribution"] == ["test data, no attribution needed"]
+
+
+def test_operator_from_a_state_reply():
+    assert gf.state_to_operator({"time": 1.0}) is None
+    op = gf.state_to_operator({"time": 1.5, "operator": {
+        "steering": 0.25, "accelerator": 0.5, "brake": 0.0, "gear": 4, "turn_indicator": 1,
+        "hazard_lights": True, "active": True, "device": "keyboard"}})
+    assert op.header.stamp == 1_500_000_000 and op.steering == 0.25 and op.gear == Gear.DRIVE
+    assert op.turn_indicator == TurnIndicator.LEFT and op.hazard_lights and op.active and op.device == "keyboard"

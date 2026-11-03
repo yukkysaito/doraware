@@ -9,8 +9,9 @@ import time
 from doraware.evaluation.judge import ScenarioJudge
 from doraware.evaluation.metrics import ClosedLoopMetrics
 from doraware.interfaces import (ControlCommand, ControlDebug, Diagnostics, PlanningRequest, PlanningResult,
-                                   ScenarioDone, ScenarioInfo, SimulationScene, SimulationStatus, Trajectory,
-                                   VehicleSignalStatus, VehicleState, to_sec)
+                                   ScenarioDone, ScenarioInfo, SimulationScene, SimulationState, SimulationStatus,
+                                   Trajectory,
+                                   VehicleSignalStatus, VehicleState, to_ns, to_sec)
 from doraware.core.node import NodeRuntime
 
 INPUTS = {"scenario_info": ScenarioInfo, "planning_request": PlanningRequest, "scene": SimulationScene,
@@ -53,6 +54,8 @@ def main() -> None:
             metrics.on_debug(msg)
         elif iid == "sim_status":
             metrics.on_sim_status(msg)
+            if msg.state == SimulationState.STOPPED:
+                judge.on_simulator_stopped(to_sec(msg.header.stamp))
         elif iid == "vehicle_signal_status":
             metrics.on_signal_status(msg)
         elif iid == "trajectory_status":
@@ -65,7 +68,37 @@ def main() -> None:
             diagnostics.append({"t": to_sec(msg.header.stamp), "node": msg.node, "level": int(msg.level),
                                 "message": msg.message})
 
+    def conclude(v, stamp_ns: int) -> None:
+        nonlocal result_written
+        summary = metrics.summary()
+        plan = judge.plan
+        result = {
+            "scenario_id": info["scenario_id"], "name": info["name"], "category": info["category"],
+            "scenario_class": info["expected"]["scenario_class"], "expected": info["expected"],
+            "passed": v.passed, "outcome": v.outcome, "reasons": v.reasons,
+            "planning_status": plan.status.name if plan else None,
+            "planning_message": plan.message if plan else None,
+            "planning_time": plan.planning_time if plan else None,
+            "planning_details": json.loads(plan.details) if plan and plan.details else {},
+            "plan_end_time": judge.plan_end_time, "end_sim_time": last_t,
+            "wall_time": time.time() - wall0, "metrics": summary, "diagnostics": diagnostics[-50:],
+        }
+        rt.write_json("result.json", result)
+        result_written = True
+        rt.log.info("scenario %s: %s (%s) %s", info["scenario_id"], "PASS" if v.passed else "FAIL", v.outcome,
+                    "; ".join(v.reasons))
+        rt.send("scenario_done", ScenarioDone(header=rt.header(stamp_ns, "scenario_done"),
+                                              scenario_id=info["scenario_id"], outcome=v.outcome,
+                                              passed=v.passed, summary=json.dumps(summary, default=str)))
+
     for ev in rt.events():
+        if ev["type"] == "INPUT_CLOSED":
+            # the sim bridge ended (e.g. it failed to start the simulator): no state will come,
+            # so end the run now instead of waiting forever
+            if ev.get("id") == "vehicle_state" and judge is not None and not result_written:
+                judge.on_simulator_lost(last_t)
+                conclude(judge.update(last_t), to_ns(last_t))
+            continue
         if ev["type"] != "INPUT":
             continue
         iid = ev["id"]
@@ -88,30 +121,11 @@ def main() -> None:
         if iid in ("scenario_info", "planning_request", "scene"):
             continue
         handle(iid, msg)
-        if iid != "vehicle_state":
+        if iid != "vehicle_state" and not (iid == "sim_status" and judge.stopped_at is not None):
             continue
         v = judge.update(last_t)
         if v.done and not result_written:
-            summary = metrics.summary()
-            plan = judge.plan
-            result = {
-                "scenario_id": info["scenario_id"], "name": info["name"], "category": info["category"],
-                "scenario_class": info["expected"]["scenario_class"], "expected": info["expected"],
-                "passed": v.passed, "outcome": v.outcome, "reasons": v.reasons,
-                "planning_status": plan.status.name if plan else None,
-                "planning_message": plan.message if plan else None,
-                "planning_time": plan.planning_time if plan else None,
-                "planning_details": json.loads(plan.details) if plan and plan.details else {},
-                "plan_end_time": judge.plan_end_time, "end_sim_time": last_t,
-                "wall_time": time.time() - wall0, "metrics": summary, "diagnostics": diagnostics[-50:],
-            }
-            rt.write_json("result.json", result)
-            result_written = True
-            rt.log.info("scenario %s: %s (%s) %s", info["scenario_id"], "PASS" if v.passed else "FAIL", v.outcome,
-                        "; ".join(v.reasons))
-            rt.send("scenario_done", ScenarioDone(header=rt.header(msg.header.stamp, "scenario_done"),
-                                                  scenario_id=info["scenario_id"], outcome=v.outcome,
-                                                  passed=v.passed, summary=json.dumps(summary, default=str)))
+            conclude(v, msg.header.stamp)
     if not result_written and info is not None:
         rt.write_json("result.json", {"scenario_id": info.get("scenario_id"), "passed": False,
                                       "outcome": "aborted", "reasons": ["dataflow ended before a verdict"],
