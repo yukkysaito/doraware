@@ -61,8 +61,9 @@ Built-in worlds, both from the PLATEAU 3D city model of Ota City, Tokyo (FY2023)
 1. **Fetch.** PLATEAU publishes a city as one ZIP (Ota City: 527 MB). Only the
    needed members are downloaded with HTTP range requests (`fetch.py`): for each
    3rd-order mesh code (標準地域メッシュ 3次, about 1.1 km x 0.9 km) the building
-   (`udx/bldg`) and road (`udx/tran`) files and the textures (about 25 MB for
-   `kamata`). Members are CRC-checked and cached, so a rebuild works offline.
+   (`udx/bldg`) and road (`udx/tran`) files and the textures (about 29 MB for
+   `kamata`, extracted to about 200 MB of CityGML in the cache; the converted world
+   is about 45 MB). Members are CRC-checked and cached, so a rebuild works offline.
    `citygml_url` may also be a local ZIP.
 2. **Read** (`citygml.py`, streaming): buildings with LOD2 thematic surfaces
    (wall, roof, ground, ...) and their `rgbTexture` coordinates, else LOD1 solids;

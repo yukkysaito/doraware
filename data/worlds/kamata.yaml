@@ -1,5 +1,5 @@
 # Kamata station (Ota City, Tokyo) from PLATEAU 3D city models (CityGML, FY2023).
-#   doraware world prepare kamata      # download (~25 MB of the 527 MB archive) and convert
+#   doraware world prepare kamata      # download (~29 MB of the 527 MB archive) and convert
 #   doraware drive kamata              # drive it with the keyboard (GUI)
 # Only references to the open data are kept here; the data and the converted world
 # are written to the cache (doraware world path kamata), never into the repository.

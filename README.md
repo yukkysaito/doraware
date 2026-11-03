@@ -73,7 +73,7 @@ doraware replay states results/runs/<run>/<scenario>               # offline met
 ### Drive a city (PLATEAU 3D city models)
 
 ```bash
-doraware world prepare kamata        # once: downloads ~25 MB of the PLATEAU Ota City model, converts it (~30 s)
+doraware world prepare kamata        # once: downloads ~29 MB of the PLATEAU Ota City model, converts it (~30 s)
 doraware drive kamata                # drive around JR Kamata station with the keyboard
 doraware drive heiwajima             # the roads around Tokyo Ryutsu Center (TRC)
 ```
