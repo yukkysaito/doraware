@@ -68,7 +68,7 @@ _WALL = {"house": (0.86, 0.84, 0.80), "office": (0.76, 0.79, 0.83), "commerce": 
 _ROOF = (0.47, 0.48, 0.50)
 # 普通無壁舎 / 堅ろう無壁舎 (codelists/Building_class.xml): roofed structures without walls
 # (canopies, arcades, carports). Only their roofs are shown and they are not walls: a car
-# passes under them, and in the flat world their solid would block the road below.
+# passes under them, and their solid (walls from the ground to the roof) would block the road below.
 WALLLESS_CLASSES = ("3003", "3004")
 # Road surfaces by function (codelists/TrafficArea_function.xml, AuxiliaryTrafficArea_function.xml):
 # (colour, height of the surface above the road level [m]; only raised classes use it)

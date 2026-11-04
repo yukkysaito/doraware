@@ -46,8 +46,9 @@ class SimulationScene:
 
     ``world`` names a prepared world (a city model; ``doraware world prepare
     <name>``, docs/worlds.md) that the simulator loads around the scene: its
-    meshes are displayed in the GUI and its building footprints are static
-    walls (contacts count as collisions). The world shares the map frame of
+    meshes are displayed in the GUI, its building footprints and deck barriers
+    are static walls (contacts count as collisions), and the vehicle follows
+    its ground (terrain, bridges, decks). The world shares the map frame of
     the scene. Empty: no world (flat ground only).
     """
     header: Header = field(default_factory=Header)
