@@ -362,6 +362,9 @@ class PlateauSource:
         if decks.low_area:
             notes.append(f"CHECK: {decks.low_area:.0f} m2 of deck lie less than {CLEARANCE} m above a road at grade "
                          "below them.")
+        if heights.rejected_joints:
+            notes.append(f"{heights.rejected_joints} end-on joints of measured roads with roads at grade differ by "
+                         "more than 1.5 m: not blended, a barrier stands there (a drop between levels).")
         if heights.joined:
             notes.append(f"ESTIMATED: {heights.joined} bridge roads overlap a lower road right at their end: it is "
                          "met at its height (a level junction).")

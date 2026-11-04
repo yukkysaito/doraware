@@ -147,6 +147,7 @@ class RoadHeights:
         self.reduced = 0                                  # decks over a road with less than crossing_clearance
         self.blended = 0                                  # measured roads blended into the roads they join
         self.steep_junction = 0.0                         # steepest descent to a junction (when above max_grade)
+        self.rejected_joints = 0                          # measured end-on joints too far apart in height
         self.joined = 0                                   # bridges meeting a lower road at their end: abutments
         self._joined: List[Tuple[shapely.Geometry, shapely.Geometry]] = []   # (contact, joined footprint), last call
         self._surfaces: Dict[int, object] = {}            # measured surface interpolators (by id of the ring)
@@ -213,6 +214,7 @@ class RoadHeights:
         reach = min(self.p.overpass_height, self.p.max_grade * d)       # the most a max_grade ramp reaches
         if reach < CLEARANCE:                             # too low over the road: it is one of its ends
             lv.contacts = shapely.union_all([lv.contacts, cross])
+            lv.junction = cross                           # (its barriers are trimmed there, like a bridge's)
             self.junctions += 1
             return
         if reach < self.p.crossing_clearance:
@@ -326,6 +328,8 @@ class RoadHeights:
             if diff <= JOIN_TOLERANCE:
                 kept.append(contact)
                 worst = max(worst, diff)
+            else:
+                self.rejected_joints += 1                 # a real drop between levels: walled, not blended
         if not kept:
             return
         lv.contacts = shapely.union_all(kept)

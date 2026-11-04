@@ -383,3 +383,17 @@ def test_a_bridge_corner_overlap_does_not_sag_the_deck():
     d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
     assert d.sagging == 0
     assert h.z(0, np.array([[57.0, 0.0]]))[0] > 1.5
+
+
+def test_a_viaduct_coming_down_to_a_road_keeps_its_barriers_out_of_that_road():
+    flat = _field(lambda x, y: np.zeros_like(x), (-150.0, 150.0, -40.0, 40.0))
+    road = shapely.box(-90.3, -30, -85.3, 30)                        # crossed 9.7 m from its end: a junction
+    polys = [shapely.box(-100, -5, 100, 5), shapely.box(-150, -5, -100, 5), road]
+    h = RoadHeights(["3"] * 3, ["2", "1", "1"], polys, flat, ElevationParams())
+    assert h.junctions == 1 and h.levels[0].junction is not None
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, flat)
+    inside = road.buffer(-0.05)
+    for b in d.barriers:
+        p, bottom = np.asarray(b["points"]), np.asarray(b["bottom"])
+        low = bottom < flat.sample(p[:, 0], p[:, 1]) + ROOM
+        assert not np.any(low & shapely.contains_xy(inside, p[:, 0], p[:, 1])), b["id"]
