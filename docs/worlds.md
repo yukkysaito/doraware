@@ -176,6 +176,12 @@ image (top 4 % gradients, capped at 10 px); moving the data 1 m across the road 
 
 ## Known limitations
 
+Maintainer decisions (2026-11-04): no world images are published, README included, until the Survey
+Act question is settled; the estimated heights below (expressway, bridges, crossings, piers) are
+accepted as labelled estimates; the unreachable `heiwajima` expressway is accepted as a known
+limitation.
+
+
 * Scripted actors and the scenario's static obstacles do not follow a world's ground yet, so a scene
   with a world ground and either is refused at reset (instead of simulating them at height 0); the
   city scenarios use neither today. Needed before traffic is added to worlds.
