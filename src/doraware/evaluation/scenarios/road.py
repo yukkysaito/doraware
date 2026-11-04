@@ -142,7 +142,7 @@ def _vehicle(cfg: dict) -> Tuple[VehicleParameters, VehicleParameters]:
 
 
 class RoadScenarios:
-    """Scenario source ``road``. Suites: ``fixed`` / ``all`` (R1-R4)."""
+    """Scenario source ``road``. Suites: ``fixed`` / ``all`` (R1-R8)."""
 
     def suite(self, name: str, n_random: int = 0) -> List[str]:
         if name not in ("fixed", "all") or n_random:

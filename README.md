@@ -75,7 +75,7 @@ doraware replay states results/runs/<run>/<scenario>               # offline met
 ```bash
 doraware world prepare kamata        # once: downloads ~60 MB of the PLATEAU Ota City model (city ~29 MB + terrain ~32 MB), converts it (~1 min)
 doraware drive kamata                # drive around JR Kamata station with the keyboard
-doraware drive heiwajima             # the roads around Tokyo Ryutsu Center (TRC)
+doraware world prepare heiwajima && doraware drive heiwajima         # the roads around Tokyo Ryutsu Center (TRC)
 doraware world prepare nishishinjuku && doraware drive nishishinjuku   # the Nishi-Shinjuku high-rise district
 ```
 
@@ -182,7 +182,8 @@ Every Dora node is the `node.py` of its package (`control/node.py`, `planning/tr
 
 * [Architecture](docs/architecture.md): design principles, components, package layout, messages, time,
   lockstep, simulator backend and protocol, configuration
-* [Extending](docs/extending.md): adding planners, components, controllers, simulator backends and scenarios
+* [Extending](docs/extending.md): adding planners, components, controllers, simulator backends, scenarios,
+  worlds and world sources, and operator input devices
 * [MPC](docs/mpc.md): model, linearisation, cost, constraints, gear handling
 * [Testing](docs/testing.md): test levels, scenario classes, acceptance criteria
 * [Evaluation](docs/evaluation.md): reference results and known limitations
