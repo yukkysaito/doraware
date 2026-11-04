@@ -29,91 +29,98 @@ an independent check confirmed the test and the record of the check below; 8 par
 parking scenarios (no command timeouts, longest lockstep wait 0.10 s) and **8 / 8** road scenarios.
 The fresh-clone setup, screenshots and drives below were made on `779eac2`, whose code is the same.
 
-Check on `779eac2` (2026-11-05, after a review of the whole round and of its fixes
-with nothing blocking left; 8 parallel workers): ruff; 369 unit + integration tests (prepared-world
-checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner
-tests; **207 / 207** parking scenarios (no command timeouts, longest lockstep wait 0.07 s) and
-**8 / 8** road scenarios. A fresh clone of `779eac2` set up with `scripts/setup.sh` prepares kamata and
-heiwajima from an empty cache (310 MB; manifests identical to the long-lived cache), passes the
-prepared-world test, and its screenshots (top, overview, chase) align with the data as measured in docs/worlds.md (top view and overview carriageways best at 0 px, overview roofs at 0-2 px, chase-view carriageway edges within 1.1 / 0.0 px of image edges; the chase view's region contrast is not a usable measure). Scripted
-drives from all five spawn points (97-132 m) and keyboard drives with real key events (kamata 60 m,
-heiwajima 48 m) are collision-free, without command timeouts or script errors.
+Check on `779eac2` (2026-11-05, after a review of the whole round and of its fixes with nothing blocking
+left; 8 parallel workers): ruff; 369 unit + integration tests (prepared-world checks on the three worlds:
+no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner tests; **207 / 207** parking
+scenarios (no command timeouts, longest lockstep wait 0.07 s) and **8 / 8** road scenarios. A fresh clone
+of `779eac2` set up with `scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB;
+manifests identical to the long-lived cache), passes the prepared-world test, and its screenshots were
+measured with the alignment check of docs/worlds.md (top view and overview carriageways best at 0 px;
+chase-view carriageway edges a mean 1.1 / 0.0 px from image edges in kamata / heiwajima). Scripted drives
+from all five spawn points (97-132 m) and keyboard drives with real key events (kamata 60 m, heiwajima 48
+m) are collision-free, without command timeouts or script errors.
 
-Check on `e92c81c` (2026-11-05, after the fifth review round's findings were fixed
-and re-reviewed with nothing blocking left; 8 parallel workers): ruff; 360 unit + integration tests
-(prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression
-passed; 301 planner tests; **8 / 8** road scenarios. Parking: the first run passed **206 / 207**:
-N-074 aborted because the middleware never connected its nodes (632 zenoh transport errors "Received a
-close message (reason INVALID)" towards one local port for the whole run), so its planning request
-was lost, the trajectory generator ignored a planning result without a request, and the vehicle
-waited at step 0 until the time limit; the evaluator failed it, as it should (an infrastructure
-failure, not a planning or control one; parking runs load no world). No stray process was left. It
-did not reproduce: 5 single reruns of N-074 reach the goal identically (19 mm, as in the two earlier
-full runs), and a second full run passes **207 / 207** (no command timeouts, longest lockstep wait
-0.07 s). A fresh clone of `e92c81c` set up with `scripts/setup.sh` prepares kamata and heiwajima from
-an empty cache (310 MB; manifests identical to the long-lived cache), passes the prepared-world test,
-and its screenshots (top, overview, chase) align with the data as measured in docs/worlds.md (top view and overview carriageways best at 0 px, overview roofs at 0-2 px, chase-view carriageway edges within 1.1 / 0.0 px of image edges; the chase view's region contrast is not a usable measure). Scripted drives from all five
-spawn points (97-132 m) and keyboard drives with real key events (kamata 60 m, heiwajima 48 m) are
+Check on `e92c81c` (2026-11-05, after the fifth review round's findings were fixed and re-reviewed with
+nothing blocking left; 8 parallel workers): ruff; 360 unit + integration tests (prepared-world checks on
+the three worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner tests; **8 / 8**
+road scenarios. Parking: the first run passed **206 / 207**: N-074 aborted because the middleware never
+connected its nodes (632 zenoh transport errors "Received a close message (reason INVALID)" towards one
+local port for the whole run), so its planning request was lost, the trajectory generator ignored a
+planning result without a request, and the vehicle waited at step 0 until the time limit; the evaluator
+failed it, as it should (an infrastructure failure, not a planning or control one; parking runs load no
+world). No stray process was left. It did not reproduce: 5 single reruns of N-074 reach the goal
+identically (19 mm, as in the two earlier full runs), and a second full run passes **207 / 207** (no
+command timeouts, longest lockstep wait 0.07 s). A fresh clone of `e92c81c` set up with
+`scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB; manifests identical to the
+long-lived cache), passes the prepared-world test, and its screenshots were measured with the alignment
+check of docs/worlds.md (top view and overview carriageways best at 0 px; chase-view carriageway edges a
+mean 1.1 / 0.0 px from image edges in kamata / heiwajima). Scripted drives from all five spawn points
+(97-132 m) and keyboard drives with real key events (kamata 60 m, heiwajima 48 m) are collision-free,
+without command timeouts or script errors.
+
+Check on `a754571` (2026-11-05: decks take exactly the height of a road they overlap at its level; 8
+parallel workers; an independent review then found that two test tolerances were still looser than before
+the round and that some new tests could not fail: fixed in 4aca534 and later, checked in the check above
+this one): ruff; 357 unit + integration tests (prepared-world checks on the three worlds: no `CHECK`
+notes); 30 end-to-end tests; regression passed; 301 planner tests; **207 / 207** parking scenarios (no
+command timeouts, longest lockstep wait 0.12 s) and **8 / 8** road scenarios. A fresh clone of `a754571`
+set up with `scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB; manifests
+identical to the long-lived cache), passes the prepared-world test, and its screenshots were measured
+with the alignment check of docs/worlds.md (top view and overview carriageways best at 0 px; chase-view
+carriageway edges a mean 1.1 / 0.0 px from image edges in kamata / heiwajima). Scripted drives from all
+five spawn points (97-132 m) and keyboard drives with real key events (kamata 58 m, heiwajima 48 m) are
 collision-free, without command timeouts or script errors.
 
-Check on `a754571` (2026-11-05: decks take exactly the height of a road they overlap at
-its level; 8 parallel workers; an independent review then found that two test tolerances were still looser than before the round and that some new tests could not fail: fixed in 4aca534 and later, checked in the check above this one): ruff; 357 unit +
-integration tests (prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests;
-regression passed; 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest
-lockstep wait 0.12 s) and **8 / 8** road scenarios. A fresh clone of `a754571` set up with
-`scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB; manifests identical to the
-long-lived cache), passes the prepared-world test, and its screenshots (top, overview, chase) align
-with the data at 0 px. Scripted drives from all five spawn points (97-132 m) and keyboard drives with
-real key events (kamata 58 m, heiwajima 48 m) are collision-free, without command timeouts or script
-errors.
+Check on `6bfd9df` (2026-11-05: abutment joints within 0.1 m of the joined road's height 1.5 m inside it,
+test tolerances restored, the GUI estimate credit naming the terrain under roads; 8 parallel workers):
+ruff; 357 unit + integration tests (prepared-world checks on the three worlds: no `CHECK` notes); 30
+end-to-end tests; regression passed; 301 planner tests; **207 / 207** parking scenarios (no command
+timeouts, longest lockstep wait 0.07 s) and **8 / 8** road scenarios. A fresh clone of `6bfd9df` set up
+with `scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB; manifests identical to
+the long-lived cache), passes the prepared-world test, and its screenshots were measured with the
+alignment check of docs/worlds.md (top view and overview carriageways best at 0 px; chase-view
+carriageway edges a mean 1.1 / 0.0 px from image edges in kamata / heiwajima). Scripted drives from all
+five spawn points (97-132 m) and keyboard drives with real key events (kamata 59 m, heiwajima 48 m) are
+collision-free, without command timeouts or script errors.
 
-Check on `6bfd9df` (2026-11-05: abutment joints within 0.1 m of the joined road's height 1.5 m inside it, test tolerances restored, the GUI
-estimate credit naming the terrain under roads; 8 parallel workers): ruff; 357 unit + integration tests
-(prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression passed;
-301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest lockstep wait 0.07 s)
-and **8 / 8** road scenarios. A fresh clone of `6bfd9df` set up with `scripts/setup.sh` prepares kamata
-and heiwajima from an empty cache (310 MB; manifests identical to the long-lived cache), passes the
-prepared-world test, and its screenshots (top, overview, chase) align with the data as measured in docs/worlds.md (top view and overview carriageways best at 0 px, overview roofs at 0-2 px, chase-view carriageway edges within 1.1 / 0.0 px of image edges; the chase view's region contrast is not a usable measure). Scripted
-drives from all five spawn points (97-132 m) and keyboard drives with real key events (kamata 59 m,
-heiwajima 48 m) are collision-free, without command timeouts or script errors.
+Check on `903b7bc` (2026-11-05, after the fourth review round's findings were fixed and re-reviewed with
+nothing left; 8 parallel workers): ruff; 355 unit + integration tests (prepared-world checks on the three
+worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner tests; **207 / 207**
+parking scenarios (no command timeouts, longest lockstep wait 0.08 s) and **8 / 8** road scenarios. A
+fresh clone of `903b7bc` set up with `scripts/setup.sh` prepares kamata and heiwajima from an empty cache
+(310 MB; manifests identical to the long-lived cache), passes the prepared-world test, and its
+screenshots were measured with the alignment check of docs/worlds.md (top view and overview carriageways
+best at 0 px; chase-view carriageway edges a mean 1.1 / 0.0 px from image edges in kamata / heiwajima).
+Scripted drives from all five spawn points (97-132 m) and keyboard drives with real key events (kamata 59
+m, heiwajima 48 m) are collision-free, without command timeouts or script errors.
 
-Check on `903b7bc` (2026-11-05, after the fourth review round's findings were
-fixed and re-reviewed with nothing left; 8 parallel workers): ruff; 355 unit + integration tests
-(prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression
-passed; 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest lockstep wait
-0.08 s) and **8 / 8** road scenarios. A fresh clone of `903b7bc` set up with `scripts/setup.sh`
-prepares kamata and heiwajima from an empty cache (310 MB; manifests identical to the long-lived
-cache), passes the prepared-world test, and its screenshots (top, overview, chase) align with the
-data at 0 px. Scripted drives from all five spawn points (97-132 m) and keyboard drives with real key
-events (kamata 59 m, heiwajima 48 m) are collision-free, without command timeouts or script errors.
+Check on `2940b83` (2026-11-05: the drivable-slopes change after a third, final review round whose
+findings were all fixed; 8 parallel workers): ruff; 352 unit + integration tests (prepared-world checks
+on the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner
+tests; **8 / 8** road scenarios. Parking: the first run passed **206 / 207**: N-028 reached its goal (7
+mm) but was stopped by one control command timeout, every upstream output of the run arriving 30 s late
+at once (`max_lockstep_wait` 30.0 s; no node logged a blocked `send_output`; no other load of ours at the
+time; parking runs load no world). It did not reproduce: 7 single reruns of N-028 pass identically (7 mm,
+longest wait 0.02 s), and a second full run passes **207 / 207** (no command timeouts, longest lockstep
+wait 0.07 s). Recorded as another occurrence of the parallel-load stall in §4, not as a regression. A
+fresh clone of `2940b83` set up with `scripts/setup.sh` prepares kamata and heiwajima from an empty cache
+(310 MB; manifests identical to the long-lived cache), passes the prepared-world test and renders;
+scripted drives from all five spawn points (97-132 m) and keyboard drives (`doraware drive kamata` /
+`heiwajima` with real key events: 60 m / 48 m) are collision-free; screenshots were measured with the
+alignment check of docs/worlds.md (top view and overview carriageways best at 0 px).
 
-Check on `2940b83` (2026-11-05: the drivable-slopes change after a third, final
-review round whose findings were all fixed; 8 parallel workers): ruff; 352 unit + integration tests
-(prepared-world checks on the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests;
-regression passed; 301 planner tests; **8 / 8** road scenarios. Parking: the first run passed
-**206 / 207**: N-028 reached its goal (7 mm) but was stopped by one control command timeout, every
-upstream output of the run arriving 30 s late at once (`max_lockstep_wait` 30.0 s; no node logged a
-blocked `send_output`; no other load of ours at the time; parking runs load no world). It did not
-reproduce: 7 single reruns of N-028 pass identically (7 mm, longest wait 0.02 s), and a second full
-run passes **207 / 207** (no command timeouts, longest lockstep wait 0.07 s). Recorded as another
-occurrence of the parallel-load stall in §4, not as a regression. A fresh clone of `2940b83` set up
-with `scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB; manifests identical
-to the long-lived cache), passes the prepared-world test and renders; scripted drives from all five
-spawn points (97-132 m) and keyboard drives (`doraware drive kamata` / `heiwajima` with real key
-events: 60 m / 48 m) are collision-free; screenshots align as measured in docs/worlds.md (top and overview carriageways best at 0 px).
-
-Check on `0706d1a` (2026-11-04: drivable slopes in the city worlds (terrain conditioned
-under roads, grade-limited bridge decks), after two independent review rounds whose findings were all
-fixed; 8 parallel workers): ruff; 348 unit + integration tests (including the prepared-world checks on
-the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner
-tests; **207 / 207** parking scenarios and **8 / 8** road scenarios pass. Scripted drives from all five
-spawn points cover 97-132 m without collision; screenshots (top, overview, chase) still align with the
-data at 0 px (docs/worlds.md). A fresh clone of `692184d` set up with `scripts/setup.sh` prepares kamata and
-heiwajima from an empty cache (310 MB; manifests identical to the long-lived cache), passes the
-prepared-world test and renders in the GUI. `doraware drive kamata` and `doraware drive heiwajima` were
-driven with real key events (X11, `xdotool`: D, Up, Down, Space): 59 m and 48 m, collision-free, no
-command timeouts. A first try that steered hard right at 13.7 m/s hit a building and was judged a
-failed free drive, as it should be.
+Check on `0706d1a` (2026-11-04: drivable slopes in the city worlds (terrain conditioned under roads,
+grade-limited bridge decks), after two independent review rounds whose findings were all fixed; 8
+parallel workers): ruff; 348 unit + integration tests (including the prepared-world checks on the three
+re-prepared worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner tests; **207 /
+207** parking scenarios and **8 / 8** road scenarios pass. Scripted drives from all five spawn points
+cover 97-132 m without collision; screenshots (top, overview, chase) were measured with the alignment
+check of docs/worlds.md (figures there). A fresh clone of `692184d` set up with `scripts/setup.sh`
+prepares kamata and heiwajima from an empty cache (310 MB; manifests identical to the long-lived cache),
+passes the prepared-world test and renders in the GUI. `doraware drive kamata` and `doraware drive
+heiwajima` were driven with real key events (X11, `xdotool`: D, Up, Down, Space): 59 m and 48 m,
+collision-free, no command timeouts. A first try that steered hard right at 13.7 m/s hit a building and
+was judged a failed free drive, as it should be.
 
 Check on `a586ba0` (2026-11-04, after seven review rounds and an independent
 documentation cross-check; 8 parallel workers; clean tree): ruff; 332 unit + integration tests
