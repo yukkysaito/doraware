@@ -55,9 +55,17 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
     built-in worlds says so;
   * not present modified data as if MLIT had made it;
   * note that some content can be restricted by other laws; the site policy names
-    the Survey Act (測量法) for public survey results
-    ([handbooks](https://www.mlit.go.jp/plateau/libraries/handbooks/)). Check this
-    for your use, in particular before redistributing derived data.
+    the Survey Act (測量法) for public survey results and points to the survey manual
+    (3D都市モデル整備のための測量マニュアル,
+    [handbooks](https://www.mlit.go.jp/plateau/libraries/handbooks/)), whose table 1 lists
+    the features that are 公共測量成果 when made by it. For such results the Act itself
+    ([e-Gov](https://laws.e-gov.go.jp/law/324AC0000000188)) requires the approval of the
+    survey's planning body (測量計画機関, e.g. the city) before copying its figures (図表等)
+    to publish them or make them available to the public (第43条), and any publication made
+    with them must state that (第44条第4項). Neither the site policy nor the FAQ says
+    whether rendered images or converted models of the open data fall under this. doraware
+    therefore publishes **no** images or derived data of a world (not even in the README);
+    check with the planning body before you do.
 * Every world carries its **attribution** in its definition and manifest. The GUI
   shows it whenever the world is loaded (top centre), `doraware world prepare` and
   `info` print it, and each run's `scenario.json` records it. Keep it with anything
