@@ -23,7 +23,22 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-04, code `0706d1a`: drivable slopes in the city worlds (terrain conditioned
+Latest check (2026-11-05, final code `2940b83`: the drivable-slopes change after a third, final
+review round whose findings were all fixed; 8 parallel workers): ruff; 352 unit + integration tests
+(prepared-world checks on the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests;
+regression passed; 301 planner tests; **8 / 8** road scenarios. Parking: the first run passed
+**206 / 207**: N-028 reached its goal (7 mm) but was stopped by one control command timeout, every
+upstream output of the run arriving 30 s late at once (`max_lockstep_wait` 30.0 s; no node logged a
+blocked `send_output`; no other load of ours at the time; parking runs load no world). It did not
+reproduce: 7 single reruns of N-028 pass identically (7 mm, longest wait 0.02 s), and a second full
+run passes **207 / 207** (no command timeouts, longest lockstep wait 0.07 s). Recorded as another
+occurrence of the parallel-load stall in §4, not as a regression. A fresh clone of `2940b83` set up
+with `scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB; manifests identical
+to the long-lived cache), passes the prepared-world test and renders; scripted drives from all five
+spawn points (97-132 m) and keyboard drives (`doraware drive kamata` / `heiwajima` with real key
+events: 60 m / 48 m) are collision-free; screenshots align at 0 px.
+
+Check on `0706d1a` (2026-11-04: drivable slopes in the city worlds (terrain conditioned
 under roads, grade-limited bridge decks), after two independent review rounds whose findings were all
 fixed; 8 parallel workers): ruff; 348 unit + integration tests (including the prepared-world checks on
 the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner
@@ -123,7 +138,8 @@ By class (fixed scenarios + seed 42):
   stop (heartbeat timer), occasional startup hang with many concurrent dataflows (watchdog
   with reported retries).
 * **Message stalls under parallel load.** With 8 concurrent closed loops, one control command
-  once arrived more than 10 s (wall) late (N-038 in the 2026-11-03 run). In lockstep, sim time is
+  once arrived more than 10 s (wall) late (N-038 in the 2026-11-03 run). On 2026-11-05 one run (N-028) waited
+  more than the 30 s liveness timeout and failed; it did not reproduce (see the latest check). In lockstep, sim time is
   paused while a node waits, so such a delay cannot change results, but the former 10 s liveness
   timeout declared the controller dead and failed the run. The liveness timeout is now 30 s
   (`timing.lockstep_wall_timeout`), and every wait longer than `timing.lockstep_stall_warning`
