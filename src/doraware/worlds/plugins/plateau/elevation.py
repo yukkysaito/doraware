@@ -73,6 +73,12 @@ class ElevationParams:
     crossing_step: float = 0.5                       # [m] a bridge this far above a road it overlaps crosses it
     crossing_clearance: float = 5.5                  # [m] bridge surface above a road it crosses (4.5 + deck)
 
+    @property
+    def bridge_ramp(self) -> float:
+        """The grade bridge lifts and junction descents are planned at: what the deck grade
+        limit allows in every direction (max_grade / sqrt 2; RoadHeights._limit_grade)."""
+        return self.max_grade / float(np.sqrt(2.0))
+
     @staticmethod
     def parse(d: Optional[dict]) -> "ElevationParams":
         d = dict(d or {})
@@ -324,8 +330,8 @@ class RoadHeights:
             need = float(np.max(ground + self.p.crossing_clearance - deck))
             b.anchors = shapely.union_all([contacts] + level)     # the lift is zero at the ends and at level junctions
             d = float(shapely.distance(cross, b.anchors))
-            ramp = self.p.max_grade / np.sqrt(2.0)        # what the grade limit allows in every direction
-            lift = min(max(need, 0.0), ramp * d)          # (_limit_grade), so the planned lift is kept
+            ramp = self.p.bridge_ramp                     # what the grade limit allows in every direction,
+            lift = min(max(need, 0.0), ramp * d)          # so the planned lift is kept
             if float(np.min(deck - ground)) + lift < CLEARANCE:   # a car cannot pass below: a junction
                 b.junction, b.junction_z = cross, float(np.median(ground))
                 self.junctions += len(group)
@@ -515,10 +521,12 @@ class RoadHeights:
 
     def _limit_grade(self, footprint: shapely.Geometry, group: List[int]) -> bool:
         """Make a bridge's deck no steeper than ``max_grade``: its heights on a DECK_GRID
-        grid are relaxed between their 4 axis neighbours' bounds (|dz| <= max_grade / sqrt 2
-        per metre: the deck is interpolated on two triangles per cell, each with its legs
-        along the axes, so its gradient is at most sqrt 2 x that; a straight ramp gets 8.5 %
-        along a grid axis up to 12 % along a diagonal), with the heights where it meets
+        grid are limited between their 4 axis neighbours (|dz| <= max_grade x cos phi per
+        metre along x, x sin phi along y: the deck is interpolated on two triangles per cell
+        with legs along the axes, so no point is steeper than max_grade). phi is 45 degrees
+        (8.5 % along each axis, 12 % on a diagonal); where that leaves the bounds in conflict
+        it is tilted towards the bridge's long axis (a straight bridge along a grid axis can
+        then rise at up to 11.8 %), with the heights where it meets
         roads kept within JOINT_SLACK of those roads' own heights (abutments, level junctions,
         junctions) and its lift over crossed roads as a lower bound, lowered where a ramp
         from the joints cannot reach it (counted as less clearance). Where
@@ -553,47 +561,61 @@ class RoadHeights:
         lo_bound = np.where(fixed, joint - JOINT_SLACK, -np.inf)
         hi_bound = np.where(fixed, joint + JOINT_SLACK, np.inf)
         z = np.where(fixed, np.clip(z, lo_bound, hi_bound), z)
-        g = self.p.max_grade / np.sqrt(2.0)               # per metre along each grid axis
-        steps = [(dy, dx, g * DECK_GRID) for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1))]
-        reach = _below(np.where(fixed & inside, hi_bound, np.inf), inside, g * DECK_GRID)   # the highest a ramp
-        cut = bool(np.any(floor > reach + 0.01))          # from the joints gets: a lift above it is lowered
-        floor = np.minimum(floor, reach)                  # (less clearance)
-        raw = np.maximum(z, floor)                        # start from a grade-limited shape near the raw one: the
-        z = np.where(inside, (_below(raw, inside, g * DECK_GRID)          # mean of the largest one below it and
-                              - _below(-raw, inside, g * DECK_GRID)) / 2.0, z)   # the smallest one above it
-        low = np.where(inside, np.maximum(floor, lo_bound), -np.inf)   # the envelopes of all grade-limited
-        low = -_below(-low, inside, g * DECK_GRID)        # decks within the bounds: clipped between them it
-        ok = low <= reach + 1e-9                          # stays grade-limited (exact, no iteration)
-        z = np.where(inside & ok, np.clip(z, low, reach), z)
-        conflict = bool(np.any(inside & ~ok))            # bounds no grade-limited deck meets: relaxed, reported
-        best, since = np.inf, 0
-        for _ in range(5000 if conflict else 0):
-            lo = np.full(z.shape, -np.inf)
-            hi = np.full(z.shape, np.inf)
-            for dy, dx, d in steps:
-                n = np.roll(np.roll(z, dy, 0), dx, 1)
-                ok = np.roll(np.roll(inside, dy, 0), dx, 1)
-                lo = np.where(ok, np.maximum(lo, n - d), lo)
-                hi = np.where(ok, np.minimum(hi, n + d), hi)
-            both = lo > hi                                # between too-far neighbours: midway (both bounds finite)
-            mid = (np.where(both, lo, 0.0) + np.where(both, hi, 0.0)) / 2.0
-            squeezed = np.where(both, mid, np.clip(z, lo, hi))
-            new = np.clip(np.maximum(squeezed, floor), lo_bound, hi_bound)
-            new = np.where(free, new, z)
-            change = float(np.max(np.abs(new - z)[free])) if free.any() else 0.0
-            z = new
-            if change < 1e-4:
-                break
-            if change < 0.99 * best:                      # conflicting bounds never settle: stop once the
-                best, since = change, 0                   # change has not dropped for 200 iterations
-            else:
-                since += 1
-                if since >= 200:
+        z0 = z
+
+        def solve(phi: float):
+            """The deck with steps of max_grade x (cos phi, sin phi) per metre along x and y (so
+            every triangle within max_grade); returns (z, bounds conflict, lift cut, grade left)."""
+            sx, sy = self.p.max_grade * np.cos(phi) * DECK_GRID, self.p.max_grade * np.sin(phi) * DECK_GRID
+            steps = [(0, -1, sx), (0, 1, sx), (-1, 0, sy), (1, 0, sy)]
+            reach = _below(np.where(fixed & inside, hi_bound, np.inf), inside, steps)   # the highest a ramp
+            cut = bool(np.any(floor > reach + 0.01))      # from the joints gets: a lift above it is lowered
+            fl = np.minimum(floor, reach)                 # (less clearance)
+            raw = np.maximum(z0, fl)                      # start from a grade-limited shape near the raw one: the
+            z = np.where(inside, (_below(raw, inside, steps)                  # mean of the largest one below it
+                                  - _below(-raw, inside, steps)) / 2.0, z0)   # and the smallest one above it
+            low = np.where(inside, np.maximum(fl, lo_bound), -np.inf)   # the envelopes of all grade-limited
+            low = -_below(-low, inside, steps)            # decks within the bounds: clipped between them it
+            ok = low <= reach + 1e-9                      # stays grade-limited (exact, no iteration)
+            z = np.where(inside & ok, np.clip(z, low, reach), z)
+            conflict = bool(np.any(inside & ~ok))        # bounds no such deck meets: relaxed, reported
+            best, since = np.inf, 0
+            for _ in range(5000 if conflict else 0):
+                lo = np.full(z.shape, -np.inf)
+                hi = np.full(z.shape, np.inf)
+                for dy, dx, d in steps:
+                    n = np.roll(np.roll(z, dy, 0), dx, 1)
+                    nok = np.roll(np.roll(inside, dy, 0), dx, 1)
+                    lo = np.where(nok, np.maximum(lo, n - d), lo)
+                    hi = np.where(nok, np.minimum(hi, n + d), hi)
+                both = lo > hi                            # between too-far neighbours: midway
+                mid = (np.where(both, lo, 0.0) + np.where(both, hi, 0.0)) / 2.0
+                squeezed = np.where(both, mid, np.clip(z, lo, hi))
+                new = np.clip(np.maximum(squeezed, fl), lo_bound, hi_bound)
+                new = np.where(free, new, z)
+                change = float(np.max(np.abs(new - z)[free])) if free.any() else 0.0
+                z = new
+                if change < 1e-4:
                     break
-        cell = inside[1:, 1:] & inside[1:, :-1] & inside[:-1, 1:] & inside[:-1, :-1]
-        lower = np.hypot(z[:-1, 1:] - z[:-1, :-1], z[1:, :-1] - z[:-1, :-1]) / DECK_GRID   # the two triangles
-        upper = np.hypot(z[1:, 1:] - z[1:, :-1], z[1:, 1:] - z[:-1, 1:]) / DECK_GRID       # of each cell
-        left = float(np.maximum(lower, upper)[cell].max(initial=0.0))    # (HeightField.sample)
+                if change < 0.99 * best:                  # conflicting bounds never settle: stop once the
+                    best, since = change, 0               # change has not dropped for 200 iterations
+                else:
+                    since += 1
+                    if since >= 200:
+                        break
+            cell = inside[1:, 1:] & inside[1:, :-1] & inside[:-1, 1:] & inside[:-1, :-1]
+            lower = np.hypot(z[:-1, 1:] - z[:-1, :-1], z[1:, :-1] - z[:-1, :-1]) / DECK_GRID   # the two
+            upper = np.hypot(z[1:, 1:] - z[1:, :-1], z[1:, 1:] - z[:-1, 1:]) / DECK_GRID       # triangles
+            left = float(np.maximum(lower, upper)[cell].max(initial=0.0))    # of each cell (HeightField.sample)
+            return z, conflict, cut, left
+
+        z, conflict, cut, left = solve(np.pi / 4.0)       # 8.5 % along each axis (12 % on a diagonal)
+        if conflict:                                      # more along the bridge's long axis (up to 11.8 % along
+            ax = _long_axis(footprint)                    # a grid axis, less across it): any split keeps every
+            phi = float(np.clip(np.arctan2(abs(ax[1]), abs(ax[0])), np.radians(10.0), np.radians(80.0)))
+            other = solve(phi)                            # triangle within max_grade
+            if not other[1] or other[3] < left:
+                z, conflict, cut, left = other
         if left > self.p.max_grade + 1e-3:
             self.steep_bridge = max(self.steep_bridge, left)
         deck = HeightField(float(gx[0, 0]), float(gy[0, 0]), DECK_GRID, z)
@@ -612,13 +634,13 @@ class RoadHeights:
         return out
 
 
-def _below(v: np.ndarray, inside: np.ndarray, step: float) -> np.ndarray:
-    """The largest field <= ``v`` whose steps between axis neighbours inside ``inside``
-    are at most ``step`` (min-plus propagation; ``v`` may hold +inf: unconstrained)."""
+def _below(v: np.ndarray, inside: np.ndarray, steps) -> np.ndarray:
+    """The largest field <= ``v`` whose steps between neighbours inside ``inside`` are at
+    most ``steps`` [(dy, dx, dz), ...] (min-plus propagation; ``v`` may hold +inf)."""
     out = v.copy()
     for _ in range(sum(out.shape) * 4):
         new = out.copy()
-        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        for dy, dx, step in steps:
             n = np.roll(np.roll(out, dy, 0), dx, 1)
             ok = np.roll(np.roll(inside, dy, 0), dx, 1)
             new = np.where(inside & ok, np.minimum(new, n + step), new)

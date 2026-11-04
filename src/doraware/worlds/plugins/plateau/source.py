@@ -230,10 +230,7 @@ class PlateauSource:
         roads, owners, raw = self._road_polygons(road_objs, stats)
         area = self._area(roads, [o for _, objs, _, _ in buildings for o in objs])
         terrain = self._terrain(archive, names, area, notes, log)
-        measured_decks = self._measured_decks(terrain, raw)   # on the DEM, before conditioning it
-        if not self.level_ground:                         # (no DEM: the documented level ground)
-            self._carve_passages(terrain, roads, owners, notes)
-            self._smooth_roads(terrain, roads, owners, measured_decks, notes)
+        measured_decks = self._condition_terrain(terrain, roads, owners, raw, notes)
         log(f"  terrain: {terrain.z.shape[1]} x {terrain.z.shape[0]} grid at {terrain.res} m, datum "
             f"{self.datum:.2f} m T.P. ({time.monotonic() - t0:.1f} s)")
 
@@ -331,10 +328,11 @@ class PlateauSource:
             f"{n.get(BRIDGE, 0)} bridge roads (sectionType 3) span between the heights of the roads at their ends "
             "(ESTIMATED: interpolated between those heights).",
         ]
+        ramp = e.bridge_ramp                              # bridges' planned ramps
         if heights.crossings():
             notes.append(f"ESTIMATED: {heights.crossings()} bridge roads cross over roads at grade and are lifted "
                          f"towards {e.crossing_clearance} m above them (4.5 m road clearance + deck), with ramps of "
-                         f"{e.grade:.0%} to {e.max_grade:.0%}.")
+                         f"{e.grade:.0%} to {ramp:.1%} (what the deck grade limit allows in every direction).")
         if n.get(MEASURED, 0):
             notes.append(f"{n[MEASURED]} roads keep their measured (LOD3) heights, all their surfaces: somewhere they "
                          f"rise more than {e.measured_deck} m above the DEM (the other measured roads are at grade).")
@@ -346,11 +344,13 @@ class PlateauSource:
                          "cross.")
         if heights.junctions:
             notes.append(f"ESTIMATED: {heights.junctions} bridge / viaduct roads are less than {CLEARANCE} m above a road "
-                         f"they overlap even with a {e.max_grade:.0%} ramp: they come down to its height there (a "
+                         f"they overlap even with a {ramp:.1%} (bridge) / {e.max_grade:.0%} (viaduct) ramp: they come "
+                         "down to its height there (a "
                          "junction, not a crossing).")
         if heights.reduced:
             notes.append(f"ESTIMATED: {heights.reduced} bridge / viaduct roads clear a road below by less than "
-                         f"{e.crossing_clearance} m (ramps no steeper than {e.max_grade:.0%}).")
+                         f"{e.crossing_clearance} m (ramps of at most {ramp:.1%} on bridges, {e.max_grade:.0%} on "
+                         "viaducts).")
         if heights.blended:
             notes.append(f"ESTIMATED: {heights.blended} measured roads are blended into the terrain where they join "
                          f"roads at grade end-on (heights within 1.5 m; at most {e.max_grade:.0%}; the measured "
@@ -489,7 +489,7 @@ class PlateauSource:
         it. The terrain along them is lowered to the heights of the roads at their ends
         (inverse distance; only lowered), an open cut where the data has no tunnel. Touching
         passage roads are one passage (PLATEAU splits roads); one that meets roads at grade
-        at fewer than two joints is not carved. An estimate: noted."""
+        in fewer than two places (its joints more than 3 m apart) is not carved. An estimate: noted."""
         sections = self.p.elevation.passage_sections
         carved = 0
         footprints = {}
@@ -519,7 +519,7 @@ class PlateauSource:
             groups.setdefault(root(k), []).append(k)
         for members in groups.values():
             g = shapely.union_all([passages[k][1] for k in members])
-            ends, over, joints = [], [], 0
+            ends, over, contacts = [], [], []
             for k in tree.query(g.buffer(1.0)):
                 j, h = others[k]
                 if g.intersection(h).area >= 1.0:         # a road over it (at grade on the embankment): kept
@@ -532,8 +532,9 @@ class PlateauSource:
                 pts = shapely.get_coordinates(shapely.segmentize(contact, 2.0))
                 q = inside_road(h, pts)
                 ends += [(x, y, float(z)) for (x, y), z in zip(pts, terrain.sample(q[:, 0], q[:, 1]))]
-                joints += 1
-            if joints < 2:                                # a dead end: nothing to cut between
+                contacts.append(contact)
+            places = shapely.get_parts(shapely.union_all(contacts).buffer(3.0)) if contacts else []
+            if len(places) < 2:                           # a dead end (one place, maybe several lanes): no cut
                 one_end += len(members)
                 continue
             a = np.asarray(ends)
@@ -563,8 +564,19 @@ class PlateauSource:
             notes.append(f"{under} of them pass under a road at grade, which is kept: there they run over the terrain "
                          "(no tunnel geometry).")
         if one_end:
-            notes.append(f"{one_end} tunnel / underpass roads meet roads at grade at fewer than two joints: not carved "
+            notes.append(f"{one_end} tunnel / underpass roads meet roads at grade in fewer than two places: not carved "
                          "(they run over the terrain).")
+
+    def _condition_terrain(self, terrain: HeightField, roads: List[_Road], owners: List[CityObject],
+                           raw: Dict[int, list], notes: List[str]) -> set:
+        """The terrain under the roads (tunnels carved, measured surfaces burnt in, the rest
+        smoothed); not the level ground without a DEM. Returns the measured decks, decided
+        on the DEM before (RoadHeights)."""
+        decks = self._measured_decks(terrain, raw)
+        if not self.level_ground:
+            self._carve_passages(terrain, roads, owners, notes)
+            self._smooth_roads(terrain, roads, owners, decks, notes)
+        return decks
 
     def _measured_decks(self, terrain: HeightField, raw: Dict[int, list]) -> set:
         """Measured roads that rise more than ``elevation.measured_deck`` above the DEM

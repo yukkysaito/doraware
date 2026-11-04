@@ -656,3 +656,45 @@ def test_deck_steep_in_the_measured_data_itself_is_counted_as_such():
     h = RoadHeights(["3"], ["1"], [poly], t, ElevationParams(), measured=[ramp])
     d = build_decks([(0, "carriageway", poly)], h, t, [ramp])
     assert d.steep_area > 0.0 and d.steep_data == pytest.approx(d.steep_area)   # 30 % in the data: not ours
+
+
+def test_a_dead_end_tunnel_is_not_carved_even_with_its_end_road_split_into_lanes(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from doraware.worlds.plugins.plateau.source import _Road
+    src = _source(tmp_path, monkeypatch)
+    t = _field(lambda x, y: np.where(np.abs(x) < 10.0, 5.0, 0.0), (-60.0, 60.0, -30.0, 30.0), res=1.0)
+    owners = [SimpleNamespace(section="6", function="3"), SimpleNamespace(section="1", function="3"),
+              SimpleNamespace(section="1", function="3")]
+    roads = [_Road(0, "carriageway", shapely.box(-15, -3, 5, 3), "tunnel"),          # ends inside the embankment
+             _Road(1, "carriageway", shapely.box(-40, -3, -15, 0), "west lane a"),
+             _Road(2, "carriageway", shapely.box(-40, 0, -15, 3), "west lane b")]
+    notes = []
+    src._carve_passages(t, roads, owners, notes)
+    assert float(t.sample(0.0, 0.0)) == pytest.approx(5.0)                         # nothing cut
+    assert any("fewer than two places" in n for n in notes)
+    assert not any(n.startswith("ESTIMATED") and "carved through" in n for n in notes)
+
+
+def test_without_a_dem_the_level_ground_is_not_conditioned(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from doraware.worlds.plugins.plateau.source import _Road
+    src = _source(tmp_path, monkeypatch)
+    src.p.terrain = False                                                           # terrain.enabled: false
+    notes = []
+    flat = src._terrain(None, set(), (-30.0, 30.0, -20.0, 20.0), notes, lambda *a: None)
+    assert src.level_ground and any("level" in n for n in notes)
+    ring = np.array([[-20.0, -3.0, 0.6], [20.0, -3.0, 0.6], [20.0, 3.0, 0.6], [-20.0, 3.0, 0.6]])   # measured
+    src._condition_terrain(flat, [_Road(0, "carriageway", shapely.box(-20, -3, 20, 3), "m", ring)],
+                           [SimpleNamespace(section="1", function="3")], {0: [ring]}, notes)
+    assert float(np.abs(flat.z).max()) == 0.0 and not src.terrain_estimated        # still level, z = 0
+
+
+def test_a_bridge_along_a_grid_axis_rises_at_up_to_max_grade():
+    """8.5 % per axis would not fit 10 m over 100 m; tilted towards the long axis it does."""
+    t = _field(lambda x, y: np.where(x >= 150.0, 10.0, 0.0), (0.0, 200.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(50, -8, 150, 8), shapely.box(30, -8, 50, 8), shapely.box(150, -8, 170, 8)]
+    h = RoadHeights(["3"] * 3, ["3", "1", "1"], polys, t, ElevationParams())
+    assert h.steep_bridge == 0.0
+    x = np.linspace(52.0, 148.0, 97)
+    z = h.z(0, np.stack([x, np.zeros_like(x)], 1))
+    assert np.max(np.abs(np.diff(z)) / np.diff(x)) <= 0.12 + 1e-3 and z[-1] - z[0] > 8.0
