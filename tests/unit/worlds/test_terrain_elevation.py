@@ -81,10 +81,10 @@ def test_overpass_ramps_down_to_the_roads_it_joins_end_on():
     funcs, secs, polys = _roads([
         ("3", "2", shapely.box(-100, -5, 100, 5)),            # viaduct
         ("3", "1", shapely.box(-150, -5, -100, 5)),           # joins its west end
-        ("3", "1", shapely.box(-20, -40, -10, 40)),           # crosses under it
+        ("3", "1", shapely.box(20, -40, 30, 40)),             # crosses under it, 120 m from the joint
         ("3", "1", shapely.box(-100, 5, 100, 12))])           # runs alongside: not an end
     h = RoadHeights(funcs, secs, polys, flat, ElevationParams())
-    assert h.kinds() == [OVERPASS, GROUND, GROUND, GROUND]
+    assert h.kinds() == [OVERPASS, GROUND, GROUND, GROUND] and h.steep == 0
     z = h.z(0, np.array([[-99.0, 0.0], [-50.0, 0.0], [0.0, 0.0], [99.0, 0.0]]))
     # 6 % from the joint (the contact reaches 1 m along the sides: a 1 m tolerance for gaps in the data)
     assert z[0] == pytest.approx(0.06, abs=0.01) and 0.06 * 49.0 <= z[1] <= 0.06 * 50.0
@@ -116,14 +116,14 @@ def test_bridge_spans_between_its_abutments_and_clears_a_road_it_crosses():
     h = RoadHeights(funcs, secs, polys, t, ElevationParams())
     assert h.kinds() == [BRIDGE, GROUND, GROUND] and h.crossings() == 0
     assert h.z(0, np.array([[50.0, 0.0]]))[0] == pytest.approx(1.0, abs=0.05)      # not the canal bed (-5)
-    # a road along the canal bank below the bridge (overlapping in plan): the bridge clears it
+    # a road along the canal bank right below its end (overlapping in plan): clearing it would need a ramp
+    # steeper than max_grade, so it is a junction, met at its height (see the tests below)
     funcs.append("3")
     secs.append("1")
     polys.append(shapely.box(44, -30, 47, 30))
     h = RoadHeights(funcs, secs, polys, t, ElevationParams())
-    assert h.crossings() == 1
-    below = float(t.sample(45.5, 0.0))
-    assert h.z(0, np.array([[45.5, 0.0]]))[0] - below >= ElevationParams().crossing_clearance - 1e-6
+    assert h.crossings() == 0 and h.junctions == 1
+    assert h.z(0, np.array([[45.5, 0.0]]))[0] == pytest.approx(float(t.sample(45.5, 0.0)), abs=1e-6)
 
 
 def test_decks_have_barriers_except_where_they_continue_into_a_road():
@@ -160,3 +160,83 @@ def test_piers_only_under_estimated_decks_and_never_on_a_road():
         assert polys[0].contains(foot) and not foot.intersects(polys[1])   # not on the road below
         assert v[:, 2].max() == pytest.approx(12.0 - THICKNESS)
     assert not any(polys[2].intersects(shapely.Point(*v[0, :2])) for v in found)   # none under the bridge
+
+
+
+def test_viaduct_ramp_is_steepened_to_clear_a_road_near_its_end():
+    flat = _field(lambda x, y: np.zeros_like(x), (-200.0, 200.0, -50.0, 50.0))
+    p = ElevationParams()
+    h = RoadHeights(["3"] * 3, ["2", "1", "1"], [shapely.box(-100, -5, 100, 5), shapely.box(-150, -5, -100, 5),
+                                              shapely.box(-40, -40, -30, 40)], flat, p)
+    assert h.steep == 1 and h.junctions == 0
+    assert h.z(0, np.array([[-40.0, 0.0]]))[0] >= p.crossing_clearance - 1e-6     # 60 m from the joint (9 %)
+    assert h.z(0, np.array([[-99.0, 0.0]]))[0] < 0.2                               # still down at the joint
+
+
+def test_a_bridge_split_into_several_roads_is_one_bridge():
+    t = _field(lambda x, y: np.where(x < 50.0, 2.0, 1.0) - 6.0 * np.exp(-((x - 50.0) / 6.0) ** 2),
+               (-20.0, 120.0, -40.0, 40.0))
+    polys = [shapely.box(30, -4, 45, 4), shapely.box(45, -4, 55, 4), shapely.box(55, -4, 70, 4),
+             shapely.box(10, -4, 30, 4), shapely.box(70, -4, 90, 4)]
+    h = RoadHeights(["3"] * 5, ["3", "3", "3", "1", "1"], polys, t, ElevationParams())
+    assert h.kinds()[:3] == [BRIDGE] * 3 and h.unsupported == 0
+    xy = np.array([[44.9, 0.0], [45.1, 0.0], [54.9, 0.0], [55.1, 0.0]])
+    za = np.concatenate([h.z(0, xy[:1]), h.z(1, xy[1:3]), h.z(2, xy[3:])])
+    assert abs(za[1] - za[0]) < 0.05 and abs(za[3] - za[2]) < 0.05    # no steps at the joints of the parts
+    assert h.z(1, np.array([[50.0, 0.0]]))[0] > 1.0                 # not the river bed
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
+    for b in d.barriers:                                            # only along the sides
+        assert np.allclose(np.abs(np.asarray(b["points"])[:, 1]), 4.0)
+    # a bridge part that reaches no road at grade is not a bridge: counted, on the terrain
+    lone = RoadHeights(["3"], ["3"], [shapely.box(45, -4, 55, 4)], t, ElevationParams())
+    assert lone.kinds() == [GROUND] and lone.unsupported == 1
+
+
+def test_a_lifted_bridge_meets_its_approach_roads_at_their_height():
+    t = _field(lambda x, y: np.where(np.abs(x - 60.0) < 6.0, -1.0, 0.0), (-20.0, 160.0, -40.0, 40.0))
+    polys = [shapely.box(0, -4, 120, 4), shapely.box(-20, -4, 0, 4), shapely.box(120, -4, 140, 4),
+             shapely.box(57, -40, 63, 40)]                             # a road in a 1 m cutting below it
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    assert h.crossings() == 1
+    assert h.z(0, np.array([[60.0, 0.0]]))[0] >= -1.0 + ElevationParams().crossing_clearance - 1e-6
+    assert np.allclose(h.z(0, np.array([[0.0, 0.0], [120.0, 0.0]])), 0.0, atol=0.05)   # at the approaches
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
+    for b in d.barriers:                                            # nothing across the approaches
+        p = np.asarray(b["points"])
+        assert not np.any((np.abs(p[:, 0] - 0.0) < 0.1) & (np.abs(p[:, 1]) < 3.9))
+        assert not np.any((np.abs(p[:, 0] - 120.0) < 0.1) & (np.abs(p[:, 1]) < 3.9))
+
+
+def test_a_bridge_over_a_road_right_at_its_end_comes_down_to_it():
+    from doraware.worlds.plugins.plateau.elevation import JUNCTION_BLEND
+    t = _field(lambda x, y: np.where(x <= 32.0, 3.0, 0.0), (-20.0, 120.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(30, -4, 90, 4), shapely.box(10, -4, 30, 4),     # joins the west road at x = 30 (3 m)
+             shapely.box(34, -30, 40, 30)]                                # a road below, 4 m from its west end
+    h = RoadHeights(["3"] * 3, ["3", "1", "1"], polys, t, ElevationParams())
+    assert h.kinds()[0] == BRIDGE and h.junctions == 1 and h.crossings() == 0
+    assert h.z(0, np.array([[37.0, 0.0]]))[0] == pytest.approx(0.0, abs=1e-6)        # at the road's height
+    far = 40.0 + JUNCTION_BLEND + 1.0
+    assert h.z(0, np.array([[far, 0.0]]))[0] == pytest.approx(3.0, abs=0.2)          # the abutment height again
+
+
+def test_a_lift_is_zero_at_a_road_the_bridge_meets_at_its_level():
+    t = _field(lambda x, y: np.where(np.abs(x - 60.0) < 6.0, -1.0, 0.0), (-20.0, 160.0, -40.0, 40.0))
+    polys = [shapely.box(0, -4, 120, 4), shapely.box(-20, -4, 0, 4), shapely.box(120, -4, 140, 4),
+             shapely.box(57, -40, 63, 40),                              # crossed (in a cutting)
+             shapely.box(110, -40, 114, 40)]                            # met at its level (overlaps, same height)
+    h = RoadHeights(["3"] * 5, ["3", "1", "1", "1", "1"], polys, t, ElevationParams())
+    assert h.crossings() == 1
+    assert h.z(0, np.array([[112.0, 0.0]]))[0] == pytest.approx(0.0, abs=0.15)
+
+
+def test_deck_parts_under_the_terrain_are_left_out():
+    t = _field(lambda x, y: np.zeros_like(x), (-60.0, 60.0, -40.0, 40.0))
+    deck = np.array([[x, y, z] for x, z in ((-40.0, 3.0), (0.0, 3.0), (40.0, -5.0)) for y in (-4.0, 4.0)])
+    h = RoadHeights(["3"], ["1"], [shapely.box(-40, -4, 40, 4)], t, ElevationParams(), measured=[deck])
+    assert h.kinds() == [MEASURED]
+    d = build_decks([(0, "carriageway", shapely.box(-40, -4, 40, 4))], h, t)
+    assert d.buried_area > 100.0                                     # the part below -0.5 m
+    for v, tri in d.tops["carriageway"]:
+        assert np.all(v[tri].max(axis=1)[:, 2] >= -0.5 - 1e-6)
+    for b in d.barriers:
+        assert np.all(np.asarray(b["top"]) - 1.1 >= -0.5 - 1e-3)        # no barrier under the ground

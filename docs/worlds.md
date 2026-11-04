@@ -129,7 +129,7 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
    surfaces by class and level: `ground`, `bridge`, `expressway`, `overpass`,
    `measured`; map frame), then check that every spawn point's vehicle footprint is on a
    drivable surface at grade (carriageway or parking) and at least 0.5 m from a building
-   wall (`worlds/check.py`). A world that fails the check is not marked as prepared, and
+   wall or a deck barrier (`worlds/check.py`). A world that fails the check is not marked as prepared, and
    the check runs again, with the run's vehicle, whenever a drive starts.
 
 **Accuracy.** Buildings and roads come from the same dataset and the same projection,
@@ -161,11 +161,11 @@ the converter (`elevation.py`, `decks.py`) places the roads:
 | Road | Height | Source |
 |---|---|---|
 | at grade (most) | the terrain | DEM (measured) |
-| measured (LOD3 with heights, e.g. Shinjuku) | its own surface where it rises more than `measured_deck` (1 m) above the terrain, else the terrain | data |
-| bridge (`sectionType` 3) | between the heights of the roads it joins at its ends (abutments), not the river bed | DEM at the abutments |
-| bridge over a road at grade | raised to `crossing_clearance` (5.5 m: 4.5 m 建築限界 of 道路構造令 第12条 + deck) above that road, `grade` ramps | **estimate** (the DEM smooths embankments) |
+| measured (LOD3 with heights, e.g. Shinjuku) | per road: if any of its surfaces rises more than `measured_deck` (1 m) above the terrain, the whole road keeps its measured heights (also its parts at grade, which are then decks: not painted on the terrain, not spawn surfaces); else the terrain. Per surface does not work: the measured heights and the DEM differ by more than 0.5 m on thousands of Shinjuku surfaces | data |
+| bridge (`sectionType` 3; touching bridge roads are one bridge, PLATEAU splits roads) | the heights of the roads it joins at its ends (abutments, DEM), **interpolated** between them (inverse distance), not the river bed; a bridge that reaches no road at grade is not placed as one (on the terrain, counted in the notes) | DEM + **estimate** |
+| bridge over a road at grade | raised to `crossing_clearance` (5.5 m: 4.5 m 建築限界 of 道路構造令 第12条 + deck) above that road, ramping from zero at the abutments at `grade`, steeper if the crossing is too close (counted); if that would need more than `max_grade` (12 %), the road it overlaps is a junction instead: the deck comes down to its height over 15 m (counted) | **estimate** (the DEM smooths embankments) |
 | urban expressway (Road_function 5) | `expressway_height` (12 m) above the terrain over its whole length | **estimate** |
-| viaduct (`sectionType` 2, not an expressway) | up to `overpass_height` (7 m), `grade` (6 %) ramps to the roads it joins end-on | **estimate** |
+| viaduct (`sectionType` 2, not an expressway) | up to `overpass_height` (7 m), `grade` (6 %) ramps to the roads it joins end-on, steeper where it must clear a road it crosses near its end (up to `max_grade`; beyond, that road is one of its ends; counted) | **estimate** |
 
 Road_function 5 is 都市高速道路 in the PLATEAU codelist (checked in the Shinjuku City 2023
 archive's `codelists/Road_function.xml`; Ota City's 2023 archive uses the code, but its codelist
@@ -179,16 +179,20 @@ road below; bridges and measured decks get none (the data does not say where the
 Estimated heights are listed in the manifest notes (`ESTIMATED: ...`), the manifest says
 `estimated_heights: true`, and the GUI then shows "Some elevated road and bridge heights and the
 piers are estimated (not in the data)" with the credits. The parameters are in each definition's `plateau.elevation` (`expressway_functions`,
-`viaduct_sections`, `bridge_sections`, `expressway_height`, `overpass_height`, `grade`,
+`viaduct_sections`, `bridge_sections`, `expressway_height`, `overpass_height`, `grade`, `max_grade`,
 `end_contact`, `measured_deck`, `crossing_step`, `crossing_clearance`) and `plateau.terrain`
-(`enabled`, `resolution`, `paint_resolution`); without a DEM the ground is level, and the
-notes say so.
+(`enabled`, `resolution`, `paint_resolution`). Without any DEM the ground is level; a mesh code
+without a DEM relief takes the nearest height of its neighbours (`ESTIMATED` in the notes); the
+notes also give the share of the terrain grid outside the DEM (filled with the nearest height,
+mostly the margin around the world).
 
 A deck edge gets a **barrier** (a collision wall and a parapet) wherever the other side is not
 a road surface at the same height (within 0.5 m): along the sides of a bridge or an
 overpass, not where it joins a road. Where a deck is less than 2.5 m above the terrain the
 barrier reaches down to the ground (a 1 m slab and a car would not fit below); higher up, roads
-below pass under it.
+below pass under it. Deck parts more than 0.5 m below the terrain (measured underpasses and tunnels
+that the DEM does not show: 7,713 m² in `nishishinjuku`) are left out, so the car stays on the
+terrain above them.
 
 
 ## In the simulator
@@ -205,8 +209,11 @@ below pass under it.
   follows the rear axle's height and feels the grade (`-m g sin(pitch)` along the
   vehicle; the parking lock and the brakes hold against it). The dynamics stay
   planar otherwise (no roll, no suspension, no airborne vehicle); steps up to 2 m
-  above or 4 m below the axle are followed. A drive starts on the lowest ground under
-  the start pose (at grade, never on a deck above it). The state reports the height
+  above or 4 m below the axle are followed. A step on which an axle finds no ground
+  keeps the last height and is counted (`SimulationStatus.ground_misses`); any such
+  step fails the run ("lost the world's ground"). A drive starts on the lowest ground
+  under the start pose (at grade, never on a deck above it); a ground file that cannot
+  be read, or no ground under the start, fails the reset. The state reports the height
   and the pitch (`VehicleState.pose`).
 * **Display** (`scripts/gui/world_view.gd`, GUI only): the GLB layers are loaded at
   runtime (Godot's glTF importer), facade textures get mipmaps and anisotropic

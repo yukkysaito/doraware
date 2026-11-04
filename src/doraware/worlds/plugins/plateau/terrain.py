@@ -68,6 +68,7 @@ class HeightField:
     y0: float
     res: float
     z: np.ndarray
+    filled: float = 0.0          # share of the grid outside the data, set to the nearest valid height
 
     @staticmethod
     def from_points(xy: np.ndarray, h: np.ndarray, bounds: Tuple[float, float, float, float],
@@ -85,11 +86,12 @@ class HeightField:
         z = LinearNDInterpolator(xy[first], h[first])(gx, gy)
         if np.isnan(z).all():
             raise ValueError("terrain: no TIN vertices inside the grid")
-        if np.isnan(z).any():                      # outside the TIN's hull: nearest valid value
+        filled = float(np.isnan(z).mean())
+        if filled:                                 # outside the TIN's hull: nearest valid value (reported)
             from scipy.ndimage import distance_transform_edt
             idx = distance_transform_edt(np.isnan(z), return_distances=False, return_indices=True)
             z = z[tuple(idx)]
-        return HeightField(float(xmin), float(ymin), float(res), z)
+        return HeightField(float(xmin), float(ymin), float(res), z, filled)
 
     @property
     def bounds(self) -> Tuple[float, float, float, float]:

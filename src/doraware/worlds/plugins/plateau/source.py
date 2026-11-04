@@ -181,6 +181,7 @@ class PlateauSource:
         self.definition = definition
         self.proj = LocalProjection(*self.p.origin)
         self.datum = 0.0
+        self.terrain_gaps = False
 
     # ------------------------------------------------------------------ prepare
     def prepare(self, out_dir: Path, log: Callable[[str], None] = print) -> WorldManifest:
@@ -292,7 +293,7 @@ class PlateauSource:
             origin_lon=self.p.origin[1], origin_height=round(self.datum, 3),
             bounds=(float(np.floor(lo[0])), float(np.ceil(hi[0])), float(np.floor(lo[1])), float(np.ceil(hi[1]))),
             layers=layers, collision="collision.json", surfaces="surfaces.json", ground="ground.bin",
-            flattened=False, estimated_heights=bool(heights.crossings() or set(kinds) & {EXPRESSWAY, OVERPASS}),
+            flattened=False, estimated_heights=bool(set(kinds) & {BRIDGE, EXPRESSWAY, OVERPASS} or self.terrain_gaps),
             attribution=self.p.attribution,
             sources=[{**self.p.dataset, "citygml_url": self.p.citygml_url, "mesh_codes": self.p.mesh_codes}],
             notes=notes)
@@ -306,20 +307,33 @@ class PlateauSource:
             "Heights are relative to the terrain height at the origin (origin_height, T.P.). Buildings stand at "
             "their surveyed heights.",
             "Road surfaces without measured heights (PLATEAU LOD1/2 roads are 2D) lie on the terrain; "
-            f"{n.get(BRIDGE, 0)} bridge roads (sectionType 3) span between the heights of the roads at their ends.",
+            f"{n.get(BRIDGE, 0)} bridge roads (sectionType 3) span between the heights of the roads at their ends "
+            "(ESTIMATED: interpolated between those heights).",
         ]
         if heights.crossings():
-            notes.append(f"ESTIMATED: {heights.crossings()} bridges cross over roads at grade and are raised to "
+            notes.append(f"ESTIMATED: {heights.crossings()} bridge roads cross over roads at grade and are raised to "
                          f"{e.crossing_clearance} m above them there (4.5 m road clearance + deck), with "
                          f"{e.grade:.0%} ramps.")
         if n.get(MEASURED, 0):
-            notes.append(f"{n[MEASURED]} roads keep their measured (LOD3) heights: they rise more than "
-                         f"{e.measured_deck} m above the terrain.")
+            notes.append(f"{n[MEASURED]} roads keep their measured (LOD3) heights, all their surfaces: somewhere they "
+                         f"rise more than {e.measured_deck} m above the terrain (the other measured roads are at grade).")
+        if heights.unsupported:
+            notes.append(f"{heights.unsupported} bridge roads (sectionType 3) reach no road at grade at their ends: "
+                         "they lie on the terrain.")
+        if heights.steep:
+            notes.append(f"ESTIMATED: {heights.steep} ramps are steeper than {e.grade:.0%} to clear the road they "
+                         "cross.")
+        if heights.junctions:
+            notes.append(f"ESTIMATED: {heights.junctions} bridge / viaduct roads overlap a road at grade right at their "
+                         "end: they come down to its height there (a junction, not a crossing).")
         if n.get(EXPRESSWAY, 0) or n.get(OVERPASS, 0):
             notes.append(f"ESTIMATED heights (not in the data): {n.get(EXPRESSWAY, 0)} urban expressway roads "
                          f"(function 5) at {e.expressway_height} m above the terrain, {n.get(OVERPASS, 0)} viaduct "
                          f"roads (sectionType 2) at up to {e.overpass_height} m with {e.grade:.0%} ramps to their "
                          "ends; their piers are drawn at assumed positions.")
+        if decks.buried_area:
+            notes.append(f"{decks.buried_area:.0f} m2 of measured road surface lie more than 0.5 m below the terrain "
+                         "(underpasses, tunnels the DEM does not show): left out.")
         if decks.barriers:
             notes.append(f"{len(decks.barriers)} barriers along deck edges that do not continue into a road at the "
                          "same height.")
@@ -383,15 +397,25 @@ class PlateauSource:
             notes.append(f"Terrain {why}: the ground is level (z = 0).")
             self.datum = 0.0
             return flat_field(area, res)
-        tin = np.concatenate([self._tin(archive, f, log) for f in files])
-        field_ = terrain_field(tin, self.proj.to_map, area, res)
+        tins = {}
+        for f in files:
+            tins.update(self._tin(archive, f, log))
+        missing = [c for c in self.p.mesh_codes if len(tins.get(c, ())) == 0]
+        field_ = terrain_field(np.concatenate([v for v in tins.values()] or [np.zeros((0, 3))]),
+                               self.proj.to_map, area, res)
         self.datum = float(field_.sample(0.0, 0.0))
         field_.z = field_.z - self.datum
         notes.append(f"Terrain: PLATEAU DEM (TIN) of the mesh codes on a {res} m grid, "
-                     f"{field_.z.min():.1f} .. {field_.z.max():.1f} m.")
+                     f"{field_.z.min():.1f} .. {field_.z.max():.1f} m; {field_.filled:.1%} of the grid lies outside "
+                     "the DEM and takes the nearest height.")
+        if missing:
+            self.terrain_gaps = True
+            log(f"  terrain: no DEM for mesh codes {', '.join(missing)}")
+            notes.append(f"ESTIMATED: no DEM for mesh codes {', '.join(missing)}: the terrain there takes the "
+                         "nearest height of the neighbouring DEM.")
         return field_
 
-    def _tin(self, archive: RemoteZip, member: str, log) -> np.ndarray:
+    def _tin(self, archive: RemoteZip, member: str, log) -> Dict[str, np.ndarray]:
         """TIN vertices of the world's mesh codes in one DEM file. The file is read
         straight from the archive (not stored: 0.1-0.7 GB of XML each); the TIN of each
         mesh code is cached (``<archive cache>/dem_tin/<code>.npy``)."""
@@ -408,7 +432,7 @@ class PlateauSource:
                 np.save(tmp, v)
                 tmp.replace(cache / f"{c}.npy")
             log(f"  terrain: {member} streamed ({time.monotonic() - t0:.1f} s), TIN of {', '.join(missing)} cached")
-        return np.concatenate([np.load(cache / f"{c}.npy") for c in codes])
+        return {c: np.load(cache / f"{c}.npy") for c in codes}
 
     def _terrain_triangles(self, terrain: HeightField) -> np.ndarray:
         ny, nx = terrain.z.shape
@@ -462,7 +486,10 @@ class PlateauSource:
     # ------------------------------------------------------------------ roads
     def _road_polygons(self, objs: List[CityObject], stats):
         """Road surface polygons inside the extent, their roads, and per road (index)
-        the measured surface vertices (map x, y, T.P. z) if the data has heights (LOD3)."""
+        the measured surface vertices (map x, y, T.P. z) if the data has heights (LOD3).
+        A road is placed as a whole (measured or at grade, ``elevation.RoadHeights``):
+        per surface, the measured heights and the DEM disagree by more than a step in
+        too many places (Shinjuku: thousands of surfaces) to tell decks apart."""
         roads: List[_Road] = []
         owners: List[CityObject] = []
         raw: Dict[int, List[np.ndarray]] = {}
@@ -487,17 +514,15 @@ class PlateauSource:
                     stats["skipped_polygons"] += 1
                     continue
                 cls = road_surface(p.kind, p.function)
-                for g in parts:
-                    mine.append((cls, shapely.geometry.polygon.orient(g, 1.0)))
+                mine += [(cls, shapely.geometry.polygon.orient(g, 1.0)) for g in parts]
                 if lod >= 3 and np.any(p.rings[0][:, 2] != 0.0):
                     mine_raw.append(np.column_stack([ext, p.rings[0][:, 2]]))
             if not mine:
                 continue
-            i = len(owners)
             owners.append(obj)
             if mine_raw:
-                raw[i] = mine_raw
-            roads += [_Road(i, cls, g, obj.gml_id) for cls, g in mine]
+                raw[len(owners) - 1] = mine_raw
+            roads += [_Road(len(owners) - 1, cls, g, obj.gml_id) for cls, g in mine]
         return roads, owners, raw
 
     def _road_layer(self, terrain: HeightField, at_grade: List[_Road], out_dir: Path) -> Optional[WorldLayer]:

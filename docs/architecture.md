@@ -140,7 +140,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | Message | Key fields |
 |---|---|
 | `Header` | `stamp` [ns], `frame_id`, `sequence_id`, `clock` (`SIM`/`WALL`) |
-| `VehicleState` | pose (base_link in map; `position.z` the height of the rear axle point on the ground and the orientation's pitch the grade, both 0 without a world ground), twist/accel (base_link frame), `steering_angle` (front-wheel equivalent), `gear` |
+| `VehicleState` | pose (base_link in map; `position.z` the height of the rear axle point on the ground and the orientation's pitch the grade, both 0 without a world ground), twist/accel (base_link frame; on a grade the simulator reports the horizontal motion in the yaw-only frame, an error of 1 - cos(pitch), 0.2 % at 6 %), `steering_angle` (front-wheel equivalent), `gear` |
 | `Trajectory` | `start_time` [ns], `time_step` [s], `valid_until` [ns], per point: x, y, yaw, signed `longitudinal_velocity`, `longitudinal_acceleration`, `curvature`, `front_wheel_angle`, `gear` |
 | `ControlCommand` | `target_acceleration` [m/s², signed along base_link x], `target_steering_angle` [rad, front wheel], `gear_request`, `valid_until`, `emergency_stop` |
 | `ControlDebug` | MPC mode, solver status/time/iterations/cost, tracking errors, predicted trajectory (mode `manual` from the teleop node) |
@@ -155,7 +155,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `PlanningRequest` | start, goal (`Pose2D`), occupancy grid, vehicle, opaque `planner_config` JSON, and (on roads) `lanes` and `route` |
 | `PlanningResult` | `status` (`PlanningStatus`), message, planning time, `GeometricPath` (x, y, yaw, curvature, gear) |
 | `SimulationScene` | map bounds, obstacle boxes, initial pose, goal pose (for display; equal to the start = no goal), vehicle, scripted actors (id, `ObjectClass`, box size, timed waypoints; linear interpolation by sim time), `world` (name of a prepared world, "" = none) |
-| `SimulationStatus` | state (`STOPPED`: the simulator's user closed it), step count, physics dt, collision count/objects, command timeouts, longest lockstep wait (wall) |
+| `SimulationStatus` | state (`STOPPED`: the simulator's user closed it), step count, physics dt, collision count/objects, command timeouts, longest lockstep wait (wall), `ground_misses` (steps on which an axle found no world ground; any fails the run) |
 | `Diagnostics` | node, level, message, JSON values |
 | `ScenarioDone` | outcome, passed, JSON summary |
 
@@ -284,7 +284,9 @@ in the **Godot frame** (see §5), rear-axle reference.
 `state`: `{"type":"state","step","time","x","z","rot_y","y","pitch","ground_misses","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes; `y`: height of the
 rear axle point, `pitch`: nose-up grade angle, `ground_misses`: steps on which an axle
-found no ground within reach; 0, 0, 0 without a world ground).
+found no ground within reach; 0, 0, 0 without a world ground). A reset whose world
+cannot be built (unreadable ground, no ground under the start) replies with `error`
+and the client raises: the run fails instead of running in a different scene.
 
 Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plugins.godot.client`):
 

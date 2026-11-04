@@ -51,7 +51,9 @@ def check_spawn_points(definition: Dict[str, Any], directory: Path, manifest: Wo
         drivable = unary_union(polys) if polys else shapely.Polygon()
     if manifest.collision:
         data = json.loads((Path(directory) / manifest.collision).read_text(encoding="utf-8"))
-        walls = unary_union([shapely.Polygon(p["points"], p.get("holes") or []).buffer(0) for p in data["polygons"]])
+        walls = unary_union([shapely.Polygon(p["points"], p.get("holes") or []).buffer(0) for p in data["polygons"]]
+                            + [shapely.LineString(b["points"]) for b in data.get("barriers", [])
+                               if len(b["points"]) > 1])          # deck barriers (conservative: at any height)
     for sp in spawns:
         fp = vehicle_footprint(float(sp["x"]), float(sp["y"]), float(sp["yaw"]), vehicle)
         name = sp.get("name", "?")
@@ -60,5 +62,5 @@ def check_spawn_points(definition: Dict[str, Any], directory: Path, manifest: Wo
         elif not drivable.buffer(1e-6).contains(fp):
             problems.append(f"spawn {name}: the vehicle footprint is not on a drivable surface")
         if walls is not None and walls.distance(fp) < clearance:
-            problems.append(f"spawn {name}: closer than {clearance} m to a building wall")
+            problems.append(f"spawn {name}: closer than {clearance} m to a building wall or deck barrier")
     return problems

@@ -33,7 +33,7 @@ sweeps) are additionally covered by the upstream unit tests (301 tests).
 
 ## Acceptance criteria (closed loop, measured on the simulator state)
 
-* collision count 0 (physics contacts **and** exact footprint-vs-map overlap), no out-of-bounds;
+* collision count 0 (physics contacts **and** exact footprint-vs-map overlap), no out-of-bounds, the world's ground never lost (`ground_misses` 0);
 * goal position error ≤ 0.10 m, yaw error ≤ 2.0°, final |v| ≤ 0.02 m/s after a 1 s standstill;
   scenarios that configure a looser planner goal tolerance (L-pos0.20, L-yaw3/5) are judged against that
   tolerance for the goal, but the terminal error w.r.t. the planned path end must still be ≤ 0.10 m / 2°

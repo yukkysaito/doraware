@@ -74,14 +74,22 @@ def test_layers_walls_surfaces_and_spawns_share_one_frame(name):
         c = walls[k].representative_point()
         off.append(col["polygons"][k]["base"] - _ground_heights(g, c.x, c.y).min())
     assert np.quantile(np.abs(off), 0.9) < 1.0, np.quantile(np.abs(off), [0.5, 0.9, 1.0])
-    # no barrier reaches down onto a road at grade (a car fits below or it is not there)
-    road = shapely.STRtree([shapely.Polygon(p["points"], p.get("holes") or []).buffer(-0.3) for p in surfaces
-                            if p["level"] == "ground" and p["class"] == "carriageway"])
+    # no barrier stands across a road at grade (road at grade on both sides of it, 0.6 m away, and the
+    # wall spans the 2 m above the ground there: a car could not pass); barriers along the outer edge
+    # of the roads are what they are for, and walls high above or below the ground are no obstacle
+    road = shapely.STRtree([shapely.Polygon(p["points"], p.get("holes") or []).buffer(0) for p in surfaces
+                            if p["level"] == "ground" and p["class"] in ("carriageway", "parking")])
     for b in col.get("barriers", []):
         p, bottom = np.asarray(b["points"]), np.asarray(b["bottom"])
         for k in range(len(p) - 1):
-            if len(road.query(shapely.LineString(p[k:k + 2]), predicate="intersects")):
-                assert min(bottom[k], bottom[k + 1]) - _ground_heights(g, *p[k]).min() >= 2.0, (b["id"], p[k])
+            mid, dv = (p[k] + p[k + 1]) / 2.0, p[k + 1] - p[k]
+            n = np.array([dv[1], -dv[0]]) / max(float(np.hypot(*dv)), 1e-9)
+            sides = [len(road.query(shapely.Point(*(mid + s * 0.6 * n)), predicate="within")) for s in (1, -1)]
+            if all(sides):                       # the wall spans the car on the ground there: a block
+                ground = _ground_heights(g, *mid).min()
+                top = np.asarray(b["top"])
+                blocks = min(bottom[k], bottom[k + 1]) < ground + 2.0 and max(top[k], top[k + 1]) > ground
+                assert not blocks, (b["id"], mid, ground)
     assert check_spawn_points(d, directory, m) == []
     # the origin is the landmark building of the definition (a station, an office): it is there
     assert min(w.distance(shapely.Point(0.0, 0.0)) for w in walls) < 5.0

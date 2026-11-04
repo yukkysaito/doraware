@@ -9,7 +9,9 @@ of the data; not where the deck meets the road it joins at grade, or the next
 deck. Where the deck is less than ``CLEARANCE`` above the terrain a barrier
 reaches down to the terrain: the slab and a car would not fit below (and the
 vehicle's ground ray, 2 m up, would lift it onto the deck); higher up only the
-slab and parapet block, and roads below pass under.
+slab and parapet block, and roads below pass under. Deck parts more than
+``BURIED`` below the terrain (measured underpasses and tunnels that the DEM does not
+show) are left out: no surface, no barrier (the car stays on the terrain above).
 Piers are drawn under the roads with estimated heights (expressways, viaducts) on a
 fixed ``PIER_SPACING`` lattice, never on a road surface below; they are display only
 and, like those heights, an **estimate**. Bridges and measured decks get none (the
@@ -37,6 +39,7 @@ EDGE = 2.0            # [m] longest edge segment (barrier resolution)
 PIER_SPACING = 25.0   # [m] lattice of the piers (display, estimate)
 PIER_SIZE = 1.6       # [m] square piers
 PIER_MIN = 2.5        # [m] no pier under lower deck parts
+BURIED = 0.5          # [m] deck parts this far below the terrain are left out (underpasses, tunnels)
 
 
 @dataclass
@@ -45,6 +48,7 @@ class Decks:
     concrete: List[Triangles] = field(default_factory=list)          # slab sides and underside, piers
     parapets: List[Triangles] = field(default_factory=list)          # barrier display (double sided)
     barriers: List[Dict] = field(default_factory=list)               # collision.json barriers (map frame)
+    buried_area: float = 0.0                                          # [m2] deck surface left out below the terrain
     count: int = 0
 
 
@@ -67,8 +71,17 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
         top = drape(poly, terrain, z=z_of)
         if top is None:
             continue
-        out.tops.setdefault(cls, []).append(top)
         v, t = top
+        below = v[:, 2] < terrain.sample(v[:, 0], v[:, 1]) - BURIED     # under the terrain: underpass / tunnel
+        buried = below[t].all(axis=1)
+        if buried.any():
+            tri = v[t[buried]]
+            e1, e2 = tri[:, 1, :2] - tri[:, 0, :2], tri[:, 2, :2] - tri[:, 0, :2]
+            out.buried_area += float(np.sum(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2.0)
+            t = t[~buried]
+            if not len(t):
+                continue
+        out.tops.setdefault(cls, []).append((v, t))
         under = v.copy()
         under[:, 2] -= THICKNESS
         out.concrete.append((under, t[:, ::-1]))
@@ -76,19 +89,37 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
             pts = densify(ring, EDGE, closed=True)
             zt = z_of(pts)
             out.concrete.append(side_faces(pts, zt - THICKNESS, zt, closed=True, facing_right=True))
-            for run in _barrier_runs(pts, zt, n, tree, owner, heights):
-                p = pts[run]
-                zp = zt[run]
-                g = terrain.sample(p[:, 0], p[:, 1])
-                bottom = np.where(zp - g < CLEARANCE, np.minimum(g, zp) - 0.5, zp - THICKNESS)
-                top_z = zp + PARAPET
-                out.parapets.append(side_faces(p, zp, top_z, closed=False, facing_right=True))
-                out.barriers.append({"id": f"{heights.ids[i]}#{len(out.barriers)}" if heights.ids else str(i),
-                                     "points": np.round(p, 3).tolist(),
-                                     "bottom": np.round(bottom, 3).tolist(), "top": np.round(top_z, 3).tolist()})
+            for closed in _barrier_runs(pts, zt, n, tree, owner, heights):
+                for run in _above_ground(closed, pts, zt, terrain):
+                    _barrier(out, heights.ids[i] if heights.ids else str(i), pts[run], zt[run], terrain)
         if kinds[i] in (EXPRESSWAY, OVERPASS):
             out.concrete += _piers(poly, z_of, terrain, tree, owner, kinds)
     return out
+
+
+def _barrier(out: "Decks", rid: str, p: np.ndarray, zp: np.ndarray, terrain: HeightField) -> None:
+    g = terrain.sample(p[:, 0], p[:, 1])
+    bottom = np.where(zp - g < CLEARANCE, np.minimum(g, zp) - 0.5, zp - THICKNESS)
+    top_z = zp + PARAPET
+    out.parapets.append(side_faces(p, zp, top_z, closed=False, facing_right=True))
+    out.barriers.append({"id": f"{rid}#{len(out.barriers)}", "points": np.round(p, 3).tolist(),
+                         "bottom": np.round(bottom, 3).tolist(), "top": np.round(top_z, 3).tolist()})
+
+
+def _above_ground(run: np.ndarray, pts: np.ndarray, zt: np.ndarray, terrain: HeightField) -> List[np.ndarray]:
+    """The parts of a barrier run (point indices) not buried under the terrain."""
+    p = pts[run]
+    up = zt[run] >= terrain.sample(p[:, 0], p[:, 1]) - BURIED
+    out, cur = [], []
+    for k, ok in zip(run, up):
+        if ok:
+            cur.append(k)
+        elif cur:
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return [np.array(c) for c in out if len(c) >= 2]
 
 
 def _barrier_runs(pts: np.ndarray, zt: np.ndarray, self_index: int, tree: STRtree, owner: np.ndarray,
