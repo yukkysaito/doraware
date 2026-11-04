@@ -87,6 +87,27 @@ machine and is **not** part of this repository. The GUI shows its attribution; k
 How worlds are made, their limits (road heights: PLATEAU roads are 2D, so bridges and elevated roads are
 placed and partly estimated; the estimates are labelled) and the licence terms: [docs/worlds.md](docs/worlds.md).
 
+### Data and attribution
+
+The worlds are built from these PLATEAU datasets (国土交通省 / MLIT Japan; copyright of the local
+governments), open data under the [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/):
+the 公共データ利用規約 第1.0版 (PDL1.0), compatible with CC BY 4.0. Source and modification must be
+stated; doraware converts the data (triangulated, textures re-packed, terrain resampled, road heights
+placed, partly estimated), so the attribution says 「…を加工して作成」:
+
+* [3D都市モデル（Project PLATEAU）大田区（2023年度）](https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023) (worlds `heiwajima`, `kamata`):
+  * 出典：「3D都市モデル（Project PLATEAU）大田区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023）を加工して作成
+  * Source: PLATEAU 3D city model of Ota City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled, road heights placed, partly estimated)
+* [3D都市モデル（Project PLATEAU）新宿区（2023年度）](https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023) (worlds `nishishinjuku`):
+  * 出典：「3D都市モデル（Project PLATEAU）新宿区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023）を加工して作成
+  * Source: PLATEAU 3D city model of Shinjuku City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled, road heights placed, partly estimated)
+
+The data and the converted worlds stay in your cache and are not part of this repository. doraware
+publishes no images of the worlds: the site policy points to the Survey Act (測量法) for public survey
+results, whose 第43条 requires the planning body's approval to copy their figures for publication; see
+[docs/worlds.md](docs/worlds.md#data-and-licences-read-before-using-a-world) before you publish any.
+Third-party software and data: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 Each run writes `result.json`, `recording.mcap` (which you can open in Foxglove), the logs, and the exact
 `config.yaml` / `dataflow.yml` to `results/runs/<timestamp>/<scenario>/`. Every parameter is in
 [`configs/default.yaml`](configs/default.yaml), and you can override it with `--set key.path=value`.
