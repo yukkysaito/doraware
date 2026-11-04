@@ -228,8 +228,9 @@ grade and the expressway is not reachable by car (a barrier runs along its edges
 drawn only under roads with estimated heights, at assumed positions (every 25 m) and never on a
 road below; bridges and measured decks get none (the data does not say where their supports are).
 Estimated heights are listed in the manifest notes (`ESTIMATED: ...`), the manifest says
-`estimated_heights: true`, and the GUI then shows "Some elevated road and bridge heights and the
-piers are estimated (not in the data)" with the credits. The parameters are in each definition's `plateau.elevation` (`expressway_functions`,
+`estimated_heights: true`, and the GUI then shows "一部の高架・橋・道路下の地形の高さと橋脚は推定 /
+Some elevated road, bridge and road terrain heights and the piers are estimated (not in the data)"
+with the credits. The parameters are in each definition's `plateau.elevation` (`expressway_functions`,
 `viaduct_sections`, `bridge_sections`, `passage_sections`, `expressway_height`, `overpass_height`, `grade`, `max_grade`,
 `end_contact`, `measured_deck`, `crossing_step`, `crossing_clearance`) and `plateau.terrain`
 (`enabled`, `resolution`, `paint_resolution`, `road_smoothing`: 0 switches the smoothing and the lowering under bridges off, the measured burn-in stays). The section lists must not overlap. Without any DEM the ground is level (and not conditioned); a mesh code
