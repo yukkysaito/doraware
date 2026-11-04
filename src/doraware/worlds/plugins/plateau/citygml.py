@@ -34,6 +34,8 @@ NS = {
     "tran": "http://www.opengis.net/citygml/transportation/2.0",
     "brid": "http://www.opengis.net/citygml/bridge/2.0",
     "app": "http://www.opengis.net/citygml/appearance/2.0",
+    "dem": "http://www.opengis.net/citygml/relief/2.0",
+    "uro": "https://www.geospatial.jp/iur/uro/3.1",
 }
 GML_ID = f"{{{NS['gml']}}}id"
 CRS_EPSG = "6697"           # the only CRS of PLATEAU CityGML (checked per file)
@@ -61,8 +63,11 @@ class CityObject:
     gml_id: str
     type: str                         # building / road / railway / bridge
     name: str = ""
-    usage: str = ""                   # bldg:usage / tran:function code of the object
+    usage: str = ""                   # bldg:usage / tran:usage code (tran: function if no usage; legacy)
+    function: str = ""                # bldg:function / tran:function code (roads: codelists/Road_function.xml)
     cls: str = ""                     # bldg:class / tran:class code (codelists/*_class.xml)
+    section: str = ""                 # roads: uro:sectionType (1 normal, 2 viaduct, 3 bridge, 4 intersection,
+                                      # 5 underpass, 6 tunnel; codelists/RoadStructureAttribute_sectionType.xml)
     lods: Dict[int, List[Polygon]] = field(default_factory=dict)
 
     def best_lod(self, max_lod: int) -> Optional[int]:
@@ -117,7 +122,8 @@ def _city_object(el: ET.Element) -> Optional[CityObject]:
     prefix = {"Building": "bldg", "Bridge": "brid"}.get(local, "tran")
     obj = CityObject(el.get(GML_ID, ""), _OBJECTS[local], name=_text(el, "gml:name"),
                      usage=_text(el, f"{prefix}:usage") or _text(el, f"{prefix}:function"),
-                     cls=_text(el, f"{prefix}:class"))
+                     function=_text(el, f"{prefix}:function"), cls=_text(el, f"{prefix}:class"),
+                     section=next((x.text.strip() for x in el.iter(_q("uro", "sectionType")) if x.text), ""))
     lods: Dict[int, List[Polygon]] = {}
     if prefix in ("bldg", "brid"):
         for lod in (2, 3):

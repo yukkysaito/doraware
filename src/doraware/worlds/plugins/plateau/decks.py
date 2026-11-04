@@ -1,0 +1,154 @@
+"""Decks of bridges and elevated roads: surfaces, slabs, piers and barriers.
+
+Every road polygon whose road is not at grade (``elevation.RoadHeights``) becomes
+a deck: its top is draped onto the road's heights (``ground.drape``), with a slab
+of ``THICKNESS`` below it. A **barrier** (collision wall and parapet) runs along
+every part of the deck's edge where the other side is not a road surface at the
+same height (within ``STEP``): along the sides of an overpass, around the ends
+of the data; not where the deck meets the road it joins at grade, or the next
+deck. Where the deck is less than ``CLEARANCE`` above the terrain a barrier
+reaches down to the terrain: the slab and a car would not fit below (and the
+vehicle's ground ray, 2 m up, would lift it onto the deck); higher up only the
+slab and parapet block, and roads below pass under.
+Piers are drawn under the roads with estimated heights (expressways, viaducts) on a
+fixed ``PIER_SPACING`` lattice, never on a road surface below; they are display only
+and, like those heights, an **estimate**. Bridges and measured decks get none (the
+data does not say where their supports are).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Dict, List, Sequence, Tuple
+
+import numpy as np
+import shapely
+from shapely import STRtree
+
+from doraware.worlds.plugins.plateau.elevation import EXPRESSWAY, GROUND, OVERPASS, RoadHeights
+from doraware.worlds.plugins.plateau.ground import Triangles, densify, drape, rings_out, side_faces
+from doraware.worlds.plugins.plateau.terrain import HeightField
+
+THICKNESS = 1.0       # [m] deck slab below the road surface
+PARAPET = 1.1         # [m] barrier height above the road surface
+CLEARANCE = 2.5       # [m] decks lower than this above the terrain cannot be passed under (slab + car)
+STEP = 0.5            # [m] largest height difference across an open (drivable) deck edge
+PROBE = 0.6           # [m] distance from the edge at which the other side is looked at
+EDGE = 2.0            # [m] longest edge segment (barrier resolution)
+PIER_SPACING = 25.0   # [m] lattice of the piers (display, estimate)
+PIER_SIZE = 1.6       # [m] square piers
+PIER_MIN = 2.5        # [m] no pier under lower deck parts
+
+
+@dataclass
+class Decks:
+    tops: Dict[str, List[Triangles]] = field(default_factory=dict)   # per surface class (display + ground)
+    concrete: List[Triangles] = field(default_factory=list)          # slab sides and underside, piers
+    parapets: List[Triangles] = field(default_factory=list)          # barrier display (double sided)
+    barriers: List[Dict] = field(default_factory=list)               # collision.json barriers (map frame)
+    count: int = 0
+
+
+def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: RoadHeights,
+                terrain: HeightField) -> Decks:
+    """``roads``: every road polygon as (road index in ``heights``, surface class, polygon)."""
+    out = Decks()
+    polys = [p for _, _, p in roads]
+    owner = np.array([i for i, _, _ in roads], dtype=int)
+    tree = STRtree(polys)
+    kinds = heights.kinds()
+    for n, (i, cls, poly) in enumerate(roads):
+        if kinds[i] == GROUND:
+            continue
+        out.count += 1
+
+        def z_of(xy: np.ndarray, i: int = i) -> np.ndarray:
+            return heights.z(i, xy)
+
+        top = drape(poly, terrain, z=z_of)
+        if top is None:
+            continue
+        out.tops.setdefault(cls, []).append(top)
+        v, t = top
+        under = v.copy()
+        under[:, 2] -= THICKNESS
+        out.concrete.append((under, t[:, ::-1]))
+        for ring in rings_out(poly):
+            pts = densify(ring, EDGE, closed=True)
+            zt = z_of(pts)
+            out.concrete.append(side_faces(pts, zt - THICKNESS, zt, closed=True, facing_right=True))
+            for run in _barrier_runs(pts, zt, n, tree, owner, heights):
+                p = pts[run]
+                zp = zt[run]
+                g = terrain.sample(p[:, 0], p[:, 1])
+                bottom = np.where(zp - g < CLEARANCE, np.minimum(g, zp) - 0.5, zp - THICKNESS)
+                top_z = zp + PARAPET
+                out.parapets.append(side_faces(p, zp, top_z, closed=False, facing_right=True))
+                out.barriers.append({"id": f"{heights.ids[i]}#{len(out.barriers)}" if heights.ids else str(i),
+                                     "points": np.round(p, 3).tolist(),
+                                     "bottom": np.round(bottom, 3).tolist(), "top": np.round(top_z, 3).tolist()})
+        if kinds[i] in (EXPRESSWAY, OVERPASS):
+            out.concrete += _piers(poly, z_of, terrain, tree, owner, kinds)
+    return out
+
+
+def _barrier_runs(pts: np.ndarray, zt: np.ndarray, self_index: int, tree: STRtree, owner: np.ndarray,
+                  heights: RoadHeights) -> List[np.ndarray]:
+    """Index runs (into the closed ring ``pts``) of the edge segments that need a barrier."""
+    n = len(pts)
+    nxt = np.roll(pts, -1, axis=0)
+    mid = (pts + nxt) / 2.0
+    d = nxt - pts
+    length = np.maximum(np.hypot(d[:, 0], d[:, 1]), 1e-9)
+    right = np.stack([d[:, 1], -d[:, 0]], axis=1) / length[:, None]
+    probe = mid + PROBE * right
+    z_mid = (zt + np.roll(zt, -1)) / 2.0
+    open_ = np.zeros(n, dtype=bool)
+    pi, gi = tree.query(shapely.points(probe), predicate="within")
+    for j in np.unique(owner[gi]):
+        sel = owner[gi] == j
+        k = pi[sel]
+        zj = heights.z(int(j), probe[k])
+        open_[k[np.abs(zj - z_mid[k]) <= STEP]] = True
+    if open_.all():
+        return []
+    # runs of closed segments, cyclic; segment k joins points k and k + 1
+    start = int(np.argmax(open_))             # begin the scan at an open segment
+    runs, cur = [], []
+    for s in range(1, n + 1):
+        k = (start + s) % n
+        if not open_[k]:
+            cur.append(k)
+        elif cur:
+            runs.append(cur)
+            cur = []
+    if cur:
+        runs.append(cur)
+    return [np.array(r + [(r[-1] + 1) % n]) for r in runs]
+
+
+def _piers(poly: shapely.Polygon, z_of, terrain: HeightField, tree: STRtree, owner: np.ndarray,
+           kinds: List[str]) -> List[Triangles]:
+    inner = poly.buffer(-PIER_SIZE)
+    if inner.is_empty:
+        return []
+    xmin, ymin, xmax, ymax = inner.bounds
+    xs = np.arange(np.ceil(xmin / PIER_SPACING), np.floor(xmax / PIER_SPACING) + 1) * PIER_SPACING
+    ys = np.arange(np.ceil(ymin / PIER_SPACING), np.floor(ymax / PIER_SPACING) + 1) * PIER_SPACING
+    if not len(xs) or not len(ys):
+        return []
+    gx, gy = np.meshgrid(xs, ys)
+    c = np.stack([gx.ravel(), gy.ravel()], axis=1)
+    c = c[shapely.contains_xy(inner, c[:, 0], c[:, 1])]
+    out = []
+    h = PIER_SIZE / 2.0
+    for x, y in c:
+        foot = shapely.box(x - h, y - h, x + h, y + h)
+        if any(kinds[owner[j]] == GROUND for j in tree.query(foot, predicate="intersects")):
+            continue                                       # a road at grade below: no pier on it
+        z_top = float(z_of(np.array([[x, y]]))[0]) - THICKNESS
+        g = float(terrain.sample(x, y))
+        if z_top - g < PIER_MIN:
+            continue
+        sq = np.array([[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]])   # counter-clockwise
+        out.append(side_faces(sq, np.full(4, g - 0.3), np.full(4, z_top), closed=True, facing_right=True))
+    return out

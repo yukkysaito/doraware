@@ -136,6 +136,18 @@ class RemoteZip:
                 out.append(path)
         return out
 
+    def stream(self, member: str):
+        """A binary file object of ``member``: the cached file if there is one, else
+        the member read from the archive without storing it (for large members of
+        which only a part is kept, e.g. the terrain). The ZIP member's CRC-32 is
+        checked when it has been read to the end."""
+        path = self.local(member)
+        if path.is_file():
+            return open(path, "rb")
+        if member not in set(self.names()):
+            raise FileNotFoundError(f"{self.url}: no member {member!r}")
+        return self._open().open(member)
+
     @property
     def requests(self) -> int:
         return self._file.requests if self._file else 0

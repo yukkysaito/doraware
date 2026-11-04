@@ -1,0 +1,162 @@
+"""Terrain height field, draping, painting, road heights and decks of the PLATEAU source
+(synthetic inputs, no PLATEAU data)."""
+import numpy as np
+import pytest
+import shapely
+
+from doraware.worlds.plugins.plateau.decks import CLEARANCE, PARAPET, THICKNESS, build_decks
+from doraware.worlds.plugins.plateau.elevation import (BRIDGE, EXPRESSWAY, GROUND, MEASURED, OVERPASS,
+                                                       ElevationParams, RoadHeights)
+from doraware.worlds.plugins.plateau.ground import drape, paint
+from doraware.worlds.plugins.plateau.terrain import HeightField, dem_file, flat_field
+
+
+def _field(fn, bounds=(-50.0, 50.0, -50.0, 50.0), res=4.0):
+    g = flat_field(bounds, res, margin=0.0)
+    ny, nx = g.z.shape
+    gx, gy = np.meshgrid(g.x0 + np.arange(nx) * res, g.y0 + np.arange(ny) * res)
+    g.z = fn(gx, gy)
+    return g
+
+
+def test_dem_file_is_the_second_order_mesh():
+    assert dem_file("53392577") == "udx/dem/533925_dem_6697_op.gml"
+
+
+def test_height_field_interpolates_scattered_points_and_is_grid_aligned():
+    rng = np.random.default_rng(0)
+    xy = rng.uniform(-30, 30, (400, 2))
+    h = 1.0 + 0.1 * xy[:, 0] - 0.05 * xy[:, 1]                  # a plane: linear interpolation is exact
+    f = HeightField.from_points(xy, h, (-21.0, 21.0, -19.0, 19.0), 2.0)
+    assert f.x0 % 2.0 == 0.0 and f.y0 % 2.0 == 0.0
+    assert np.allclose(f.sample([0.0, 10.5], [0.0, -3.3]), [1.0, 1.0 + 1.05 + 0.165], atol=1e-9)
+
+
+def test_sampling_lies_on_the_mesh_triangles():
+    f = _field(lambda x, y: np.sin(x / 7.0) * np.cos(y / 5.0) * 3.0)
+    verts, tris = f.mesh(*f.cells(-20, 20, -20, 20))
+    rng = np.random.default_rng(1)
+    for t in tris[rng.choice(len(tris), 50, replace=False)]:
+        a, b, c = verts[t]
+        w = rng.dirichlet([1, 1, 1])
+        p = w[0] * a + w[1] * b + w[2] * c                          # a point on the triangle
+        assert f.sample(p[0], p[1]) == pytest.approx(p[2], abs=1e-9)
+        n = np.cross(b - a, c - a)
+        assert n[2] > 0                                              # counter-clockwise: faces up
+
+
+def test_drape_follows_the_terrain_and_keeps_the_area():
+    f = _field(lambda x, y: 0.2 * x + np.sin(y / 3.0))
+    poly = shapely.Polygon([(-9.3, -7.1), (12.2, -6.0), (10.0, 9.7), (-8.0, 8.2)], [[(0, 0), (3, 0), (3, 2)]])
+    v, t = drape(poly, f, offset=0.15)
+    assert np.allclose(v[:, 2], f.sample(v[:, 0], v[:, 1]) + 0.15)
+    tri = v[t]
+    e1, e2 = tri[:, 1, :2] - tri[:, 0, :2], tri[:, 2, :2] - tri[:, 0, :2]
+    area2 = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
+    assert np.all(area2 > 0) and area2.sum() / 2.0 == pytest.approx(poly.area, rel=1e-9)
+    # every piece is inside one terrain triangle: its centroid lies on the plane of its corners
+    c = tri.mean(axis=1)
+    assert np.allclose(c[:, 2], f.sample(c[:, 0], c[:, 1]) + 0.15, atol=1e-9)
+
+
+def test_paint_draws_classes_in_order():
+    road = shapely.box(0, 0, 10, 4)
+    walk = shapely.box(0, 3, 10, 5)
+    img = np.asarray(paint([((0.2, 0.2, 0.2), [road]), ((0.8, 0.8, 0.8), [walk])], (0.5, 0.4, 0.3),
+                           (0.0, 10.0, 0.0, 10.0), 0.5, grain=0.0))
+    assert img.shape == (20, 20, 3)
+    px = lambda x, y: img[int((10.0 - y) / 0.5), int(x / 0.5)]      # noqa: E731 (row 0 = north)
+    assert np.allclose(px(5, 1), 51, atol=1) and np.allclose(px(5, 4.2), 204, atol=1)   # walk over road
+    assert np.allclose(px(5, 8), [128, 102, 77], atol=1)
+
+
+def _roads(kinds_polys):
+    funcs = [fn for fn, _, _ in kinds_polys]
+    secs = [sec for _, sec, _ in kinds_polys]
+    return funcs, secs, [p for _, _, p in kinds_polys]
+
+
+def test_overpass_ramps_down_to_the_roads_it_joins_end_on():
+    flat = _field(lambda x, y: np.zeros_like(x), (-200.0, 200.0, -50.0, 50.0))
+    funcs, secs, polys = _roads([
+        ("3", "2", shapely.box(-100, -5, 100, 5)),            # viaduct
+        ("3", "1", shapely.box(-150, -5, -100, 5)),           # joins its west end
+        ("3", "1", shapely.box(-20, -40, -10, 40)),           # crosses under it
+        ("3", "1", shapely.box(-100, 5, 100, 12))])           # runs alongside: not an end
+    h = RoadHeights(funcs, secs, polys, flat, ElevationParams())
+    assert h.kinds() == [OVERPASS, GROUND, GROUND, GROUND]
+    z = h.z(0, np.array([[-99.0, 0.0], [-50.0, 0.0], [0.0, 0.0], [99.0, 0.0]]))
+    # 6 % from the joint (the contact reaches 1 m along the sides: a 1 m tolerance for gaps in the data)
+    assert z[0] == pytest.approx(0.06, abs=0.01) and 0.06 * 49.0 <= z[1] <= 0.06 * 50.0
+    assert 0.06 * 99.0 <= z[2] <= 0.06 * 100.0 and z[3] == pytest.approx(7.0)   # east end: no road, stays up
+
+
+def test_expressway_and_measured_heights():
+    slope = _field(lambda x, y: 0.01 * x)
+    funcs, secs, polys = _roads([("5", "1", shapely.box(-40, -5, 40, 5)), ("9020", "1", shapely.box(-5, -40, 5, 40)),
+                                 ("3", "1", shapely.box(-40, 10, 40, 20))])
+    deck = np.array([[x, y, 6.0 + 0.1 * x] for x in (-40.0, 40.0) for y in (10.0, 20.0)])
+    h = RoadHeights(funcs, secs, polys, slope, ElevationParams(), measured=[None, None, deck])
+    assert h.kinds() == [EXPRESSWAY, GROUND, MEASURED]
+    assert h.z(0, np.array([[20.0, 0.0]]))[0] == pytest.approx(12.2)
+    assert h.z(2, np.array([[20.0, 15.0]]))[0] == pytest.approx(8.0)
+    # measured roads at the terrain stay at grade
+    low = np.array([[x, y, 0.01 * x + 0.2] for x in (-40.0, 40.0) for y in (10.0, 20.0)])
+    assert RoadHeights(funcs, secs, polys, slope, ElevationParams(), measured=[None, None, low]).kinds()[2] == GROUND
+
+
+def _canal(x, y):
+    return 0.02 * x - 6.0 * np.exp(-((x - 50.0) / 4.0) ** 2)
+
+
+def test_bridge_spans_between_its_abutments_and_clears_a_road_it_crosses():
+    t = _field(_canal, (-20.0, 120.0, -40.0, 40.0))
+    funcs, secs, polys = _roads([("3", "3", shapely.box(40, -4, 60, 4)), ("3", "1", shapely.box(20, -4, 40, 4)),
+                                 ("3", "1", shapely.box(60, -4, 80, 4))])
+    h = RoadHeights(funcs, secs, polys, t, ElevationParams())
+    assert h.kinds() == [BRIDGE, GROUND, GROUND] and h.crossings() == 0
+    assert h.z(0, np.array([[50.0, 0.0]]))[0] == pytest.approx(1.0, abs=0.05)      # not the canal bed (-5)
+    # a road along the canal bank below the bridge (overlapping in plan): the bridge clears it
+    funcs.append("3")
+    secs.append("1")
+    polys.append(shapely.box(44, -30, 47, 30))
+    h = RoadHeights(funcs, secs, polys, t, ElevationParams())
+    assert h.crossings() == 1
+    below = float(t.sample(45.5, 0.0))
+    assert h.z(0, np.array([[45.5, 0.0]]))[0] - below >= ElevationParams().crossing_clearance - 1e-6
+
+
+def test_decks_have_barriers_except_where_they_continue_into_a_road():
+    t = _field(_canal, (-20.0, 120.0, -40.0, 40.0))
+    polys = [shapely.box(40, -4, 60, 4), shapely.box(20, -4, 40, 4), shapely.box(60, -4, 80, 4)]
+    h = RoadHeights(["3"] * 3, ["3", "1", "1"], polys, t, ElevationParams(), ids=["b", "w", "e"])
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
+    assert d.count == 1 and len(d.barriers) == 2                    # both sides of the bridge, not its ends
+    for b in d.barriers:
+        p, bottom, top = np.asarray(b["points"]), np.asarray(b["bottom"]), np.asarray(b["top"])
+        assert np.allclose(np.abs(p[:, 1]), 4.0) and p[:, 0].min() == pytest.approx(40) and p[:, 0].max() == 60
+        z = h.z(0, p)
+        assert np.allclose(top, z + PARAPET, atol=1e-3)
+        g = t.sample(p[:, 0], p[:, 1])
+        low = z - g < CLEARANCE                                    # near the banks: down to the terrain
+        assert np.all(bottom[low] <= g[low]) and np.allclose(bottom[~low], z[~low] - THICKNESS, atol=1e-3)
+    (top,) = d.tops["carriageway"]
+    assert np.allclose(top[0][:, 2], h.z(0, top[0][:, :2]))
+
+
+def test_piers_only_under_estimated_decks_and_never_on_a_road():
+    from doraware.worlds.plugins.plateau.decks import PIER_SIZE
+    t = _field(lambda x, y: np.zeros_like(x), (-120.0, 120.0, -60.0, 60.0))
+    polys = [shapely.box(-100, -8, 100, 8), shapely.box(-10, -50, 10, 50), shapely.box(-100, 20, 100, 30)]
+    h = RoadHeights(["5", "3", "3"], ["1", "1", "3"], polys, t, ElevationParams())
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
+
+    def piers(parts):
+        return [v for v, _ in parts if len(v) == 8 and np.ptp(v[:, 0]) == pytest.approx(PIER_SIZE)]
+    found = piers(d.concrete)
+    assert found                                                      # under the expressway
+    for v in found:
+        foot = shapely.box(*v[:, :2].min(0), *v[:, :2].max(0))
+        assert polys[0].contains(foot) and not foot.intersects(polys[1])   # not on the road below
+        assert v[:, 2].max() == pytest.approx(12.0 - THICKNESS)
+    assert not any(polys[2].intersects(shapely.Point(*v[0, :2])) for v in found)   # none under the bridge
