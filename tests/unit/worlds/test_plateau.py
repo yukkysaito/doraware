@@ -189,3 +189,4 @@ def test_a_vehicle_too_tall_for_the_decks_is_refused(prepared):
     assert check_spawn_points(d, out, m, VehicleParameters(vehicle_height=1.5)) == []
     problems = check_spawn_points(d, out, m, VehicleParameters(vehicle_height=1.6))
     assert any("under its decks" in p for p in problems)
+

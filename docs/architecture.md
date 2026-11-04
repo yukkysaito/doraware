@@ -114,7 +114,7 @@ Conventions:
   parameters live under its name in the component's config section, and external
   packages can add plugins through Python entry points (`core/registry.py`).
 * Configuration sections follow the packages: `planning`, `control`, `simulation`,
-  `evaluation`, `recording`, plus the system-wide `timing` and `vehicle`.
+  `evaluation`, `recording`, `teleop`, plus the system-wide `timing` and `vehicle`.
 
 | Extension | Registry / place | Selected by |
 |---|---|---|

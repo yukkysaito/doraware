@@ -300,7 +300,8 @@ class PlateauSource:
             origin_lon=self.p.origin[1], origin_height=round(self.datum, 3),
             bounds=(float(np.floor(lo[0])), float(np.ceil(hi[0])), float(np.floor(lo[1])), float(np.ceil(hi[1]))),
             layers=layers, collision="collision.json", surfaces="surfaces.json", ground="ground.bin",
-            flattened=False, estimated_heights=bool(set(kinds) & {BRIDGE, EXPRESSWAY, OVERPASS} or self.terrain_gaps),
+            flattened=False, estimated_heights=bool(set(kinds) & {BRIDGE, EXPRESSWAY, OVERPASS} or heights.blended
+                                   or self.terrain_gaps),
             deck_room=ROOM if decks.count else 0.0, attribution=self.p.attribution,
             sources=[{**self.p.dataset, "citygml_url": self.p.citygml_url, "mesh_codes": self.p.mesh_codes}],
             notes=notes)

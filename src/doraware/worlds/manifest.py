@@ -8,12 +8,14 @@ simulator loads; the manifest is the contract between the two:
 * ``layers``: display meshes (glTF binary), in the **Godot frame** (X = map x,
   Y = up, Z = -map y; docs/architecture.md §5), metres. GUI only.
 * ``collision``: JSON file of obstacle footprints in the **map frame**
-  (``{"polygons": [{"id", "kind", "points": [[x, y], ...], "holes": [...]}]}``,
+  (``{"frame": "map", "polygons": [{"id", "kind", "points": [[x, y], ...], "holes": [...]}]}``,
   counter-clockwise outer rings, holes such as courtyards). The simulator turns them into static walls
   (contacts count as collisions); other components may read them too.
 * ``surfaces``: JSON file of the ground surfaces in the **map frame**
-  (``{"polygons": [{"id", "class", "points", "holes"}]}``; classes
-  ``carriageway``, ``sidewalk``, ``median``, ``parking``, ``track``): where a
+  (``{"frame": "map", "polygons": [{"id", "class", "level", "points", "holes"}]}``;
+  classes ``carriageway``, ``sidewalk``, ``median``, ``parking``, ``track``; levels
+  ``ground``, ``bridge``, ``expressway``, ``overpass``, ``measured``, ``unplaced``;
+  no ``level`` = ``ground``): where a
   vehicle may start, and the raw material for lane maps later.
   Polygons may give ``base`` / ``top`` heights (map z, metres; walls span
   them); ``barriers`` are open wall polylines ``{"id", "points", "bottom",

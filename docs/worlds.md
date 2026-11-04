@@ -2,8 +2,9 @@
 
 A **world** is the static 3D environment of a scene beyond the scenario's own
 obstacles: a city model with buildings and roads. You can drive a world with the
-keyboard (`doraware drive`), and any scenario can be set in one through
-`SimulationScene.world`.
+keyboard (`doraware drive`), and a scenario can be set in one through
+`SimulationScene.world` (not yet one with obstacles or scripted actors in a world with a
+ground: they do not follow it, see [Known limitations](#known-limitations)).
 
 ```bash
 doraware world list                 # defined worlds and whether they are prepared
@@ -31,7 +32,7 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
 | World | Terrain (relative to the origin) | Bridges / decks |
 |---|---|---|
 | `kamata` | -6.8 .. 6.0 m (river channels below, the origin at 3.77 m T.P.) | 10 bridges |
-| `heiwajima` | -6.6 .. 7.5 m (canals) | 11 bridges, 4 of them raised over the roads they cross (estimate); 8 expressway roads at +12 m (estimate) |
+| `heiwajima` | -6.6 .. 7.5 m (canals) | 11 bridges, 8 bridge roads lifted over the roads they cross (estimate); 8 expressway roads at +12 m (estimate) |
 | `nishishinjuku` | -13.4 .. 4.6 m (the sunken lower streets) | 45 roads with measured heights (the upper-level streets) |
 
 ## Data and licences (read before using a world)
@@ -39,7 +40,7 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
 * **The data is not part of doraware.** The repository holds only *references*:
   the dataset URL, mesh codes, an origin and spawn points (`data/worlds/*.yaml`).
   `doraware world prepare` downloads the data and converts it on your machine into
-  the cache (`$DORAWARE_CACHE_DIR`, default `~/.cache/doraware`: `downloads/` and
+  the cache (`$DORAWARE_CACHE_DIR`, default `$XDG_CACHE_HOME/doraware` or `~/.cache/doraware`: `downloads/` and
   `worlds/<name>/`). Do not commit downloaded or converted data, or screenshots of
   it, without checking the terms below.
 * **PLATEAU** (国土交通省 / MLIT Japan, [Project PLATEAU](https://www.mlit.go.jp/plateau/)):
@@ -70,13 +71,16 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
   shows it whenever the world is loaded (top centre), `doraware world prepare` and
   `info` print it, and each run's `scenario.json` records it. Keep it with anything
   you publish from a world (screenshots, videos, recordings).
-* doraware's converter is its own code (Apache-2.0) and uses only numpy, shapely
-  and Pillow (see [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). The PLATEAU
+* doraware's converter is its own code (Apache-2.0) and uses only Python packages
+  from PyPI: numpy, scipy, shapely, Pillow and PyYAML (see
+  [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)). The PLATEAU
   SDK library (libplateau, MIT) and its Godot binding
   ([godot-plateau](https://github.com/shiena/godot-plateau), MIT) were evaluated as
   references but are not used: they need a native build, libplateau links libcitygml
   (LGPL-2.1), and its FBX export needs the proprietary FBX SDK. A pure-Python
-  converter keeps doraware free of native extensions and of LGPL code.
+  converter keeps doraware free of native extensions of its own and of statically
+  linked LGPL code (shapely's wheels ship GEOS, LGPL-2.1, as a separate shared
+  library: see the notices).
 
 ## How a PLATEAU world is made
 
@@ -127,7 +131,7 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
    surfaces without LOD1, with their base and top heights; buildings without either are
    counted in the notes; and the deck barriers; map frame) and `surfaces.json` (road
    surfaces by class and level: `ground`, `bridge`, `expressway`, `overpass`,
-   `measured`; map frame), then check that every spawn point's vehicle footprint is on a
+   `measured`, `unplaced`; map frame; both JSON files carry `"frame": "map"`), then check that every spawn point's vehicle footprint is on a
    drivable surface at grade (carriageway or parking) and at least 0.5 m from a building
    wall or a deck barrier (`worlds/check.py`). A world that fails the check is not marked as prepared, and
    the check runs again, with the run's vehicle, whenever a drive starts.
@@ -146,7 +150,7 @@ of the data's sidewalks lie a median 1 px from edges in the rendered image (496 
 of the shadows across the road). The metric was validated by displacing the data on purpose: 1 m
 across the road gives 11 px, a 1 deg / 3 deg rotation 17 / 38 px (shifts along this east-west road
 change little, 0.5 m / 2 m east give 2 / 3 px). Display and physics share the same frame; `tests/integration/test_prepared_worlds.py` checks the data side
-(mesh vertices within 5 cm of every wall corner, building bases on the ground, no barrier blocking a
+(mesh vertices within 5 cm of 99 % of the wall corners, building bases on the ground, no barrier blocking a
 road at grade). Building bases and the terrain come from different surveys and agree to a median
 0.04 m (95th percentile 0.21 m) in `kamata`, 0.03 / 0.16 m in `heiwajima` and 0.20 / 1.86 m in
 `nishishinjuku`, where buildings stand on plazas of the upper level (each world's notes give the
@@ -233,10 +237,10 @@ underpass is a pit. Roads at grade run over terrain steeper than 12 % / 25 % / 5
 grades.
 `max_grade` limits the ramps the converter makes (lifts, descents); interpolated bridge decks and
 measured surfaces can be steeper in places, and the notes give that area (`kamata` 158 m²,
-`heiwajima` 1,625 m², `nishishinjuku` 2,828 m²). A measured deck takes the heights of each of its
+`heiwajima` 1,312 m², `nishishinjuku` 977 m²). A measured deck takes the heights of each of its
 surfaces (a road's surfaces lie at different levels); surfaces listed twice in the data (23,743 in
 `nishishinjuku`) are read once. Deck parts more than 0.5 m below the terrain (measured underpasses and tunnels
-that the DEM does not show, decks beside embankments: 4,431 m² in `nishishinjuku`, 294 m² in
+that the DEM does not show, decks beside embankments: 4,594 m² in `nishishinjuku`, 310 m² in
 `heiwajima`) are left out, so the car stays on the
 terrain above them.
 
@@ -309,7 +313,7 @@ For a reproducible drive without a keyboard, use a scripted operator
   (`worlds/registry.py`, entry point `doraware.world_sources`) with
   `prepare(out_dir, log) -> WorldManifest`. Write layers as GLB in the Godot / glTF
   axes (`worlds.mesh.map_to_godot`), footprints and surfaces in the map frame, and
-  a non-empty attribution, and optionally a ground file (Godot frame) for terrain and
+  a non-empty attribution (the JSON files with `"frame": "map"`), and optionally a ground file (Godot frame) for terrain and
   decks. Nothing in the simulator changes.
 
 ## Towards autonomous driving in a world (not implemented)

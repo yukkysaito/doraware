@@ -39,7 +39,7 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
   `rewire` / `connect`) and renders it per run and appends the recorder (subscribed to every output).
   Node ids must equal the `NodeRuntime` names.
 * Worlds (city models, `docs/worlds.md`): definitions in `data/worlds/` hold only references.
-  Downloaded and converted data lives in `$DORAWARE_CACHE_DIR` (default `~/.cache/doraware`) and must
+  Downloaded and converted data lives in `$DORAWARE_CACHE_DIR` (default `$XDG_CACHE_HOME/doraware` or `~/.cache/doraware`) and must
   never be committed, nor screenshots of it without checking the data's terms (Survey Act notes in
   `docs/worlds.md`). Keep attributions, and update `THIRD_PARTY_NOTICES.md` when a dependency or data
   source changes. Tests use the hand-written CityGML of `tests/unit/worlds/plateau_fixture.py`, never

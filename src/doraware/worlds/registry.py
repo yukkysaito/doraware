@@ -8,7 +8,7 @@ plugin's parameters::
     source: plateau              # a name below or a `doraware.world_sources` entry point
     plateau: {...}               # the plugin's parameters
     spawn_points:                # map frame poses for driving in the world
-      - {name: station_east, x: 0.0, y: 0.0, yaw: 0.0}
+      - {name: east_exit, x: 0.0, y: 0.0, yaw: 0.0}
 
 A source is a factory ``(params, definition) -> WorldSource``. ``prepare``
 downloads and converts the data into a world directory (``world_dir(name)``,

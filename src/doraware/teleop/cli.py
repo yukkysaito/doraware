@@ -1,7 +1,7 @@
 """``doraware drive <world>``: drive a prepared world with the keyboard.
 
     doraware world prepare kamata
-    doraware drive kamata [--spawn station_east] [--set key=value ...]
+    doraware drive kamata [--spawn east_exit] [--set key=value ...]
 
 A shortcut for ``doraware run --config configs/drive.yaml --scenario <world>[/<spawn>] --gui``.
 """

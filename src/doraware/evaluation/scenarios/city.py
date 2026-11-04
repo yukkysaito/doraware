@@ -1,7 +1,7 @@
 """City scenario source: free driving in a prepared world (a city model).
 
 Scenario ids are world names (``data/worlds/<name>.yaml``), optionally with a
-spawn point: ``kamata`` (the first spawn point) or ``kamata/station_east``.
+spawn point: ``kamata`` (the first spawn point) or ``kamata/east_exit``.
 The scene loads the world (``SimulationScene.world``; prepare it first with
 ``doraware world prepare <name>``), the vehicle starts at the spawn point in
 PARK (checked to be on a carriageway and clear of buildings for the run's

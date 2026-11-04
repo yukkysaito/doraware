@@ -92,6 +92,8 @@ def test_layers_walls_surfaces_and_spawns_share_one_frame(name):
             if min(bottom[k], bottom[k + 1]) < ground + ROOM and max(top[k], top[k + 1]) > ground:
                 blocked += seg.length
     assert blocked == 0.0, blocked
+    # any estimate is shown with the credits (the GUI reads estimated_heights)
+    assert m.estimated_heights == any("ESTIMATED" in n for n in m.notes), m.notes
     # the converter's own check: no barrier closes a joint between a deck and a road at grade
     assert not [n for n in m.notes if n.startswith("CHECK:")]
     assert check_spawn_points(d, directory, m) == []
