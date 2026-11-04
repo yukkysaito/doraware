@@ -292,9 +292,10 @@ def test_a_junction_descends_at_a_drivable_grade_or_is_met_at_its_level():
     assert h.junctions == 1 and 0.12 < h.steep_junction <= 0.30
     z = h.z(0, np.array([[40.0, 0.0], [47.0, 0.0]]))                 # both joints met (within the slack)
     assert abs(z[0] - 2.0) <= JOINT_SLACK + 1e-6 and abs(z[1] - 1.0) <= JOINT_SLACK + 1e-6
-    x = np.linspace(40.0, 80.0, 161)                                  # and the deck no steeper than 12 %
-    zz = h.z(0, np.stack([x, np.zeros_like(x)], 1))
-    assert np.max(np.abs(np.diff(zz)) / np.diff(x)) <= 0.12 + 1e-3
+    x = np.linspace(40.0, 80.0, 161)                                  # the 1 m drop in 5 m needs more than
+    zz = h.z(0, np.stack([x, np.zeros_like(x)], 1))                   # 12 %: what is left is reported
+    steepest = np.max(np.abs(np.diff(zz)) / np.diff(x))
+    assert 0.12 < steepest <= h.steep_bridge + 1e-3 and h.steep_bridge <= DRIVABLE_GRADE
     polys[3] = shapely.box(42, -30, 44, 30)                           # 1 m from the abutment
     h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
     assert h.junctions == 0 and h.joined == 1

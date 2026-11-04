@@ -52,7 +52,7 @@ JOIN_TOLERANCE = 1.5      # [m] a measured road joins a road at grade only where
 DRIVABLE_GRADE = 0.30    # steeper is not drivable: a junction this steep is met at its height; a deck left
                          # this steep by the grade limit is a CHECK
 DECK_GRID = 1.0           # [m] grid of a bridge deck's grade limit
-JOINT_SLACK = 0.4         # [m] a deck may leave a joined road's height by this much (below STEP: the joint stays open)
+JOINT_SLACK = 0.1         # [m] a deck may leave a joined road's height by this much (a joint, not a step; < STEP)
 EXPRESSWAY_SMOOTHING = 40.0   # [m] an expressway follows the terrain smoothed over this (Gaussian sigma)
 MEASURED_BLEND = 10.0     # [m] least distance over which a measured road meets the terrain at its joints
 

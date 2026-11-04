@@ -13,15 +13,21 @@ from doraware.worlds.plugins.plateau.source import PlateauSource, road_surface
 import plateau_fixture as fx  # noqa: E402 (tests/unit/worlds is on sys.path)
 
 
-@pytest.fixture()
-def prepared(tmp_path, monkeypatch):
+def _prepare(tmp_path, monkeypatch, terrain=None):
     monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
     archive = fx.make_archive(tmp_path)
     d = fx.definition(archive)
+    if terrain is not None:
+        d["plateau"]["terrain"] = terrain
     out = tmp_path / "world"
     m = PlateauSource(d["plateau"], d).prepare(out, log=lambda s: None)
     m.save(out)
     return d, out, m
+
+
+@pytest.fixture()
+def prepared(tmp_path, monkeypatch):
+    return _prepare(tmp_path, monkeypatch)
 
 
 def test_reader_gets_lods_textures_and_functions(tmp_path):
@@ -106,22 +112,19 @@ def _ground(out, m, x, y):
 def test_ground_terrain_bridge_and_estimated_expressway(prepared):
     d, out, m = prepared
     h0 = m.origin_height
-    # terrain off the roads: the DEM (linear between the TIN vertices, 10 m apart here: exact on the plane)
+    # terrain off the roads: the DEM (linear between the TIN vertices, 10 m apart here: exact on the plane);
+    # under the roads it is smoothed, an estimate (noted; the DEM there: test_road_terrain_is_the_dem_...)
     assert np.allclose(_ground(out, m, 22.0, -20.0), fx.terrain(22.0, -20.0) - h0, atol=0.02)
-    # under the roads at grade it is smoothed (noted as an estimate); away from the canal, still the plane
-    # (within 0.1 m: the road area ends 24 m away, inside the smoothing's 12 m Gaussian reach)
-    assert np.allclose(_ground(out, m, 0.0, -1.0), fx.terrain(0.0, -1.0) - h0, atol=0.1)
     assert any("smoothed" in n and n.startswith("ESTIMATED") for n in m.notes)
     # the bridge spans the canal at the height of the roads at its ends, the canal bed is below it
     canal, deck = _ground(out, m, 50.0, 0.0)
     assert deck - canal > 3.0
     ends = (fx.terrain(40.0, 0.0) + fx.terrain(60.0, 0.0)) / 2.0 - h0
     assert abs(deck - ends) < 0.3
-    # the expressway (no heights in the data) is placed 12 m above the terrain's lie (smoothed over 40 m:
-    # not following the canal's dip below it): an estimate. Here only roughly, through the whole pipeline;
-    # the exact height is tested in test_terrain_elevation (expressway follows the lie of the land)
+    # the expressway (no heights in the data): 12 m above the terrain's lie (smoothed over 40 m, not
+    # following the canal's dip below it), an estimate; checked exactly in test_expressway_is_12_m_...
     ground, exp = _ground(out, m, 4.0, 35.0)
-    assert abs(ground - (fx.terrain(4.0, 35.0) - h0)) < 0.05 and abs(exp - ground - 12.0) < 0.5
+    assert abs(ground - (fx.terrain(4.0, 35.0) - h0)) < 0.05 and 10.0 < exp - ground < 12.0
     # barriers: along the bridge's sides, not across its ends (it joins the roads at grade there),
     # all around the expressway (its ramps are not in the data); none blocks the side road below
     col = json.loads((out / m.collision).read_text())
@@ -162,6 +165,33 @@ def test_spawn_points_are_checked(prepared):
     problems = check_spawn_points(bad, out, m)
     assert any("sidewalk" in p and "drivable" in p for p in problems)
     assert any("wall" in p and "building wall" in p for p in problems)
+
+
+def test_road_terrain_is_the_dem_without_road_smoothing(tmp_path, monkeypatch):
+    _, out, m = _prepare(tmp_path, monkeypatch, terrain={"road_smoothing": 0.0})
+    for x, y in ((22.0, -1.0), (0.0, -1.0)):                       # on the road at grade: the DEM, exact
+        assert np.allclose(_ground(out, m, x, y), fx.terrain(x, y) - m.origin_height, atol=0.02)
+    assert not any("under the other roads at grade is smoothed" in n for n in m.notes)
+
+
+def test_expressway_is_12_m_above_the_terrain_smoothed_over_40_m(tmp_path, monkeypatch):
+    """Through the whole pipeline, against the definition computed here (scipy on the
+    conditioned terrain the converter used)."""
+    from scipy.ndimage import gaussian_filter
+    from doraware.worlds.plugins.plateau import source as src_mod
+    from doraware.worlds.plugins.plateau.terrain import HeightField
+    seen = {}
+
+    class Capture(src_mod.RoadHeights):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            seen["t"] = self.t
+    monkeypatch.setattr(src_mod, "RoadHeights", Capture)
+    _, out, m = _prepare(tmp_path, monkeypatch)
+    t = seen["t"]
+    lie = HeightField(t.x0, t.y0, t.res, gaussian_filter(t.z, 40.0 / t.res, mode="nearest"))
+    _, exp = _ground(out, m, 4.0, 35.0)
+    assert exp == pytest.approx(float(lie.sample(4.0, 35.0)) + 12.0, abs=0.05)
 
 
 def test_parameters_are_validated(tmp_path):
