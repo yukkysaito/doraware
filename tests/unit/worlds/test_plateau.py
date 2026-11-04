@@ -194,6 +194,28 @@ def test_expressway_is_12_m_above_the_terrain_smoothed_over_40_m(tmp_path, monke
     assert exp == pytest.approx(float(lie.sample(4.0, 35.0)) + 12.0, abs=0.05)
 
 
+def test_prepare_classifies_measured_decks_on_the_dem_for_the_road_heights(tmp_path, monkeypatch):
+    """RoadHeights gets the deck classification made on the DEM before the terrain is
+    conditioned (not its own, on the conditioned terrain)."""
+    from doraware.worlds.plugins.plateau import source as src_mod
+    seen = {}
+    real_decks = src_mod.PlateauSource._measured_decks
+
+    def decks(self, terrain, raw):
+        seen["decks"] = real_decks(self, terrain, raw)
+        return seen["decks"]
+
+    class Capture(src_mod.RoadHeights):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            seen["passed"] = k.get("decks")
+    monkeypatch.setattr(src_mod.PlateauSource, "_measured_decks", decks)
+    monkeypatch.setattr(src_mod, "RoadHeights", Capture)
+    _prepare(tmp_path, monkeypatch)
+    assert seen["passed"] is not None
+    assert [i for i, d in enumerate(seen["passed"]) if d] == sorted(seen["decks"])
+
+
 def test_parameters_are_validated(tmp_path):
     d = fx.definition(tmp_path / "x.zip")
     with pytest.raises(ValueError, match="unknown parameters"):

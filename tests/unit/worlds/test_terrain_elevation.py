@@ -777,7 +777,7 @@ def test_tunnels_end_only_at_roads_at_grade_and_expressway_tunnels_are_not_carve
     src = _source(tmp_path, monkeypatch)
 
     def dem(x, y):                                                   # an embankment, a canal east of it
-        return np.where(np.abs(x) < 10.0, 5.0, np.where(x > 20.0, -4.0, 0.0))
+        return np.where(np.abs(x) < 10.0, 5.0, np.where(x > 15.5, -4.0, 0.0))   # (the bed from the bridge on)
     t = _field(dem, (-60.0, 60.0, -30.0, 30.0), res=1.0)
     owners = [SimpleNamespace(section="6", function="3"), SimpleNamespace(section="1", function="3"),
               SimpleNamespace(section="3", function="3")]
@@ -862,3 +862,17 @@ def test_a_measured_road_is_blended_towards_the_height_at_its_joint():
     assert h.kinds()[0] == MEASURED and h.blended == 1
     measured = 0.5 + 1.5 * 5.0 / 40.0                                 # the data at x = 5
     assert h.z(0, np.array([[5.0, 0.0]]))[0] == pytest.approx(0.5 * measured + 0.5 * float(t.sample(0.0, 0.0)))
+
+
+def test_heights_just_beyond_a_bridge_outline_are_the_grade_limited_decks():
+    """Barrier probes reach past a deck's edge (data gaps): there too the heights are the
+    grade-limited deck's, not the raw interpolation."""
+    t = _field(lambda x, y: np.where(x >= 80.0, 9.0, 0.0), (0.0, 120.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 80, 4), shapely.box(20, -4, 40, 4), shapely.box(80, -4, 100, 4)]
+    h = RoadHeights(["3"] * 3, ["3", "1", "1"], polys, t, ElevationParams())
+    lv = h.levels[0]
+    raw = float(h._bridge_raw(lv, np.array([[60.0, 5.0]]))[0])     # 1 m beyond its side: the deck's,
+    assert abs(float(h.z(0, np.array([[60.0, 5.0]]))[0]) - raw) > 0.05   # not the raw height
+    for x in (45.0, 60.0, 75.0):                                     # 1.0 -> 1.4 m beyond (grid cells past
+        z = h.z(0, np.array([[x, 5.0], [x, 5.4]]))                  # the grade-limited ones): no jump
+        assert abs(z[1] - z[0]) <= 0.12 * 0.4 + 1e-6
