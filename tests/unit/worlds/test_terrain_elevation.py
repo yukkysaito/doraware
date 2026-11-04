@@ -682,14 +682,24 @@ def test_a_dead_end_tunnel_is_not_carved_even_with_its_end_road_split_into_lanes
     src._carve_passages(t, roads, owners, notes)
     assert float(t.sample(0.0, 0.0)) == pytest.approx(5.0)                         # nothing cut
     assert any("one end only" in n for n in notes)
+    assert not any(n.startswith("ESTIMATED") and "carved through" in n for n in notes)
     # carriageways side by side at that end (a 4 m median between them) are still one end
     t = _field(lambda x, y: np.where(np.abs(x) < 10.0, 5.0, 0.0), (-60.0, 60.0, -30.0, 30.0), res=1.0)
     divided = [_Road(0, "carriageway", shapely.box(-15, -6, 5, 6), "tunnel"),
                _Road(1, "carriageway", shapely.box(-40, -6, -15, -2), "carriageway a"),
                _Road(2, "carriageway", shapely.box(-40, 2, -15, 6), "carriageway b")]
-    src._carve_passages(t, divided, owners, [])
-    assert float(t.sample(0.0, 0.0)) == pytest.approx(5.0)
-    assert not any(n.startswith("ESTIMATED") and "carved through" in n for n in notes)
+    notes = []
+    src._carve_passages(t, divided, owners, notes)
+    assert float(t.sample(0.0, 0.0)) == pytest.approx(5.0) and any("one end only" in n for n in notes)
+    # one road object at both ends (PLATEAU: one road, two surfaces): a through passage, carved
+    t = _field(lambda x, y: np.where(np.abs(x) < 10.0, 5.0, 0.0), (-60.0, 60.0, -30.0, 30.0), res=1.0)
+    through = [_Road(0, "carriageway", shapely.box(-10, -3, 10, 3), "tunnel"),
+               _Road(1, "carriageway", shapely.box(-40, -3, -10, 3), "west part"),
+               _Road(1, "carriageway", shapely.box(10, -3, 40, 3), "east part")]
+    notes = []
+    src._carve_passages(t, through, owners, notes)
+    assert float(t.sample(0.0, 0.0)) == pytest.approx(0.0, abs=0.05)
+    assert any(n.startswith("ESTIMATED") and "carved through" in n for n in notes)
     # a short underpass (4 m) through a narrow embankment has two ends: carved
     t = _field(lambda x, y: np.where(np.abs(x) < 2.0, 5.0, 0.0), (-60.0, 60.0, -30.0, 30.0), res=1.0)
     short = [_Road(0, "carriageway", shapely.box(-2, -3, 2, 3), "underpass"),

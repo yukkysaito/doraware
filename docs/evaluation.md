@@ -24,7 +24,7 @@ criteria are defined in [testing.md](testing.md).
 | closed-loop regression vs. baseline | passed |
 
 Latest check (2026-11-05, final code `a754571`: decks take exactly the height of a road they overlap at
-its level; 8 parallel workers; an independent review then found that two test tolerances were still looser than before the round and that some new tests could not fail: fixed in the next commits, see below): ruff; 357 unit +
+its level; 8 parallel workers; an independent review then found that two test tolerances were still looser than before the round and that some new tests could not fail: fixed in 4aca534 and later, checked in the check above this one): ruff; 357 unit +
 integration tests (prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests;
 regression passed; 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest
 lockstep wait 0.12 s) and **8 / 8** road scenarios. A fresh clone of `a754571` set up with

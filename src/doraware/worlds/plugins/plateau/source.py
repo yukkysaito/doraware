@@ -534,7 +534,8 @@ class PlateauSource:
                 ends += [(x, y, float(z)) for (x, y), z in zip(pts, terrain.sample(q[:, 0], q[:, 1]))]
                 contacts.append(contact)
             mid = np.asarray(g.centroid.coords[0])         # its ends: two joints on opposite sides of it
-            v = [np.asarray(c.centroid.coords[0]) - mid for c in contacts]   # (more than 90 degrees apart
+            v = [np.asarray(p.centroid.coords[0]) - mid for c in contacts   # (more than 90 degrees apart;
+                 for p in shapely.get_parts(c)]           # each part: one road may touch both ends)
             if not any(float(np.dot(p, q)) < 0.0 for k, p in enumerate(v) for q in v[k + 1:]):   # seen from
                 one_end += len(members)                   # its centre; lanes or carriageways side by side at
                 continue                                  # one end are on one side): a dead end, no cut
