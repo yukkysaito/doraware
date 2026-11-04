@@ -23,7 +23,13 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-05, final code `779eac2`, after a review of the whole round and of its fixes
+Latest check (2026-11-05, final code `e60af92`: the code of `779eac2` with one test made able to fail;
+an independent check confirmed the test and the record of the check below; 8 parallel workers): ruff;
+369 unit + integration tests; 30 end-to-end tests; regression passed; 301 planner tests; **207 / 207**
+parking scenarios (no command timeouts, longest lockstep wait 0.10 s) and **8 / 8** road scenarios.
+The fresh-clone setup, screenshots and drives below were made on `779eac2`, whose code is the same.
+
+Check on `779eac2` (2026-11-05, after a review of the whole round and of its fixes
 with nothing blocking left; 8 parallel workers): ruff; 369 unit + integration tests (prepared-world
 checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner
 tests; **207 / 207** parking scenarios (no command timeouts, longest lockstep wait 0.07 s) and
