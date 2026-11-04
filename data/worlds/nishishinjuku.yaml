@@ -20,7 +20,7 @@ plateau:
   chunk_size: 200.0
   attribution:
     - 出典：「3D都市モデル（Project PLATEAU）新宿区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023）を加工して作成
-    - "Source: PLATEAU 3D city model of Shinjuku City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled, road heights placed, partly estimated)"
+    - "Source: PLATEAU 3D city model of Shinjuku City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled and levelled under roads, road heights placed, partly estimated)"
 spawn_points:
   - {name: tocho_west, x: -48.0, y: -105.0, yaw: 4.887}    # beside the Tokyo Metropolitan Government Building, heading south
   - {name: under_deck, x: -26.5, y: -251.0, yaw: 4.756}    # a lower-level street, heading south under the upper-level deck

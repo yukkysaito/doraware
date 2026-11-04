@@ -92,15 +92,15 @@ placed and partly estimated; the estimates are labelled) and the licence terms: 
 The worlds are built from these PLATEAU datasets (国土交通省 / MLIT Japan; copyright of the local
 governments), open data under the [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/):
 the 公共データ利用規約 第1.0版 (PDL1.0), compatible with CC BY 4.0. Source and modification must be
-stated; doraware converts the data (triangulated, textures re-packed, terrain resampled, road heights
-placed, partly estimated), so the attribution says 「…を加工して作成」:
+stated; doraware converts the data (triangulated, textures re-packed, terrain resampled and levelled
+under roads, road heights placed, partly estimated), so the attribution says 「…を加工して作成」:
 
 * [3D都市モデル（Project PLATEAU）大田区（2023年度）](https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023) (worlds `heiwajima`, `kamata`):
   * 出典：「3D都市モデル（Project PLATEAU）大田区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023）を加工して作成
-  * Source: PLATEAU 3D city model of Ota City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled, road heights placed, partly estimated)
+  * Source: PLATEAU 3D city model of Ota City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled and levelled under roads, road heights placed, partly estimated)
 * [3D都市モデル（Project PLATEAU）新宿区（2023年度）](https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023) (worlds `nishishinjuku`):
   * 出典：「3D都市モデル（Project PLATEAU）新宿区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13104-shinjuku-ku-2023）を加工して作成
-  * Source: PLATEAU 3D city model of Shinjuku City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled, road heights placed, partly estimated)
+  * Source: PLATEAU 3D city model of Shinjuku City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled and levelled under roads, road heights placed, partly estimated)
 
 The data and the converted worlds stay in your cache and are not part of this repository. doraware
 publishes no images of the worlds: the site policy points to the Survey Act (測量法) for public survey
