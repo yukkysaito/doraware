@@ -124,7 +124,7 @@ def test_ground_terrain_bridge_and_estimated_expressway(prepared):
     # the expressway (no heights in the data): 12 m above the terrain's lie (smoothed over 40 m, not
     # following the canal's dip below it), an estimate; checked exactly in test_expressway_is_12_m_...
     ground, exp = _ground(out, m, 4.0, 35.0)
-    assert abs(ground - (fx.terrain(4.0, 35.0) - h0)) < 0.05 and 10.0 < exp - ground < 12.0
+    assert abs(ground - (fx.terrain(4.0, 35.0) - h0)) < 0.05 and exp > ground
     # barriers: along the bridge's sides, not across its ends (it joins the roads at grade there),
     # all around the expressway (its ramps are not in the data); none blocks the side road below
     col = json.loads((out / m.collision).read_text())

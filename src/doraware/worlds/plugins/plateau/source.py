@@ -383,8 +383,8 @@ class PlateauSource:
                          "more than 1.5 m: not blended, a barrier stands there (a drop between levels).")
         if heights.steep_bridge:
             notes.append(f"{'CHECK' if heights.steep_bridge > DRIVABLE_GRADE else 'ESTIMATED'}: a bridge deck keeps a "
-                         f"grade of up to {heights.steep_bridge:.0%} (its fixed joints and clearance leave no room for "
-                         f"{e.max_grade:.0%}).")
+                         f"grade of up to {heights.steep_bridge:.0%} (its joints, its clearance or a road it meets at its "
+                         f"level steeper than {e.max_grade:.0%} leave no room for less).")
         if heights.joined:
             notes.append(f"ESTIMATED: {heights.joined} bridge roads would come down to a road they cross at more than "
                          f"{DRIVABLE_GRADE:.0%} (it is that close to their end): it is met at its height (a level "
@@ -488,8 +488,8 @@ class PlateauSource:
         is the surface above them (a railway embankment), so a road there would climb over
         it. The terrain along them is lowered to the heights of the roads at their ends
         (inverse distance; only lowered), an open cut where the data has no tunnel. Touching
-        passage roads are one passage (PLATEAU splits roads); one that meets roads at grade
-        in fewer than two places (joints more than 1 m apart; lanes of one road touch) is not carved. An estimate: noted."""
+        passage roads are one passage (PLATEAU splits roads); one that does not meet roads at
+        grade at both of its ends (two joints on opposite sides of its centre) is not carved. An estimate: noted."""
         sections = self.p.elevation.passage_sections
         carved = 0
         footprints = {}
@@ -533,11 +533,11 @@ class PlateauSource:
                 q = inside_road(h, pts)
                 ends += [(x, y, float(z)) for (x, y), z in zip(pts, terrain.sample(q[:, 0], q[:, 1]))]
                 contacts.append(contact)
-            places = shapely.get_parts(shapely.union_all(contacts).buffer(0.5)) if contacts else []   # (lanes
-            # of one end road touch; the two ends of even a short passage do not)
-            if len(places) < 2:                           # a dead end (one place, maybe several lanes): no cut
-                one_end += len(members)
-                continue
+            mid = np.asarray(g.centroid.coords[0])         # its ends: two joints on opposite sides of it
+            v = [np.asarray(c.centroid.coords[0]) - mid for c in contacts]   # (more than 90 degrees apart
+            if not any(float(np.dot(p, q)) < 0.0 for k, p in enumerate(v) for q in v[k + 1:]):   # seen from
+                one_end += len(members)                   # its centre; lanes or carriageways side by side at
+                continue                                  # one end are on one side): a dead end, no cut
             a = np.asarray(ends)
             area = g.buffer(terrain.res)
             if over:                                      # the passage stays under it (drawn over it, noted)
@@ -565,7 +565,7 @@ class PlateauSource:
             notes.append(f"{under} of them pass under a road at grade, which is kept: there they run over the terrain "
                          "(no tunnel geometry).")
         if one_end:
-            notes.append(f"{one_end} tunnel / underpass roads meet roads at grade in fewer than two places: not carved "
+            notes.append(f"{one_end} tunnel / underpass roads meet roads at grade at one end only: not carved "
                          "(they run over the terrain).")
 
     def _condition_terrain(self, terrain: HeightField, roads: List[_Road], owners: List[CityObject],

@@ -292,7 +292,7 @@ class RoadHeights:
         members = set(group)
         self._joined = []                                 # its ends, and roads alongside at its height (merging
         self._contacts(g, members, end_on=False)          # lanes), not a road alongside at another height (on an
-        axis = _long_axis(g)                              # embankment): a long contact parallel to it and more
+        axis = long_axis(g)                              # embankment): a long contact parallel to it and more
         along = [c.length >= self.p.end_contact and abs(float(np.dot(_direction(c), axis))) >= np.cos(np.radians(30))
                  for c, _ in self._joined]                # than JOIN_TOLERANCE from the height of its ends
         heights = [self._joint_height(c, h) for c, h in self._joined]
@@ -527,8 +527,9 @@ class RoadHeights:
         (8.5 % along each axis, 12 % on a diagonal); where that leaves the bounds in conflict
         it is tilted towards the bridge's long axis (a straight bridge along a grid axis can
         then rise at up to 11.8 %), with the heights where it meets
-        roads kept within JOINT_SLACK of those roads' own heights (abutments, level junctions,
-        junctions) and its lift over crossed roads as a lower bound, lowered where a ramp
+        roads kept within JOINT_SLACK of those roads' own heights at the abutments and exactly at
+        them on roads it overlaps at their level (level junctions, junctions; at the grid
+        nodes) and its lift over crossed roads as a lower bound, lowered where a ramp
         from the joints cannot reach it (counted as less clearance). Where
         those cannot all hold, the steepest cell grade left is reported (``steep_bridge``).
         Returns whether the lift was lowered (less clearance than planned)."""
@@ -554,14 +555,14 @@ class RoadHeights:
             fixed |= m
         if lv.junction is not None:
             m = shapely.contains_xy(lv.junction.buffer(DECK_GRID / 2.0), pts[:, 0], pts[:, 1]).reshape(gx.shape)
-            joint[m] = lv.junction_z
+            joint[m] = self.t.sample(gx[m], gy[m])        # that road's own height (it may slope)
             slack[m] = 0.0
             fixed |= m
         floor = np.full(gx.shape, -np.inf)
         if lv.crossing is not None:
             over = shapely.contains_xy(lv.crossing, pts[:, 0], pts[:, 1]).reshape(gx.shape)
             floor[over] = z[over]
-        free = inside.copy()                              # joint cells may move by JOINT_SLACK (< STEP: still open)
+        free = inside.copy()                              # abutment cells may move by JOINT_SLACK (< STEP: open)
         lo_bound = np.where(fixed, joint - slack, -np.inf)
         hi_bound = np.where(fixed, joint + slack, np.inf)
         z = np.where(fixed, np.clip(z, lo_bound, hi_bound), z)
@@ -615,7 +616,7 @@ class RoadHeights:
 
         z, conflict, cut, left = solve(np.pi / 4.0)       # 8.5 % along each axis (12 % on a diagonal)
         if conflict:                                      # more along the bridge's long axis (up to 11.8 % along
-            ax = _long_axis(footprint)                    # a grid axis, less across it): any split keeps every
+            ax = long_axis(footprint)                    # a grid axis, less across it): any split keeps every
             phi = float(np.clip(np.arctan2(abs(ax[1]), abs(ax[0])), np.radians(10.0), np.radians(80.0)))
             other = solve(phi)                            # triangle within max_grade
             if not other[1] or other[3] < left:
@@ -686,7 +687,7 @@ def inside_road(road: shapely.Geometry, pts: np.ndarray, depth: float = 1.5) -> 
     return out
 
 
-def _long_axis(g: shapely.Geometry) -> np.ndarray:
+def long_axis(g: shapely.Geometry) -> np.ndarray:
     """Unit direction of the longer side of the minimum rotated rectangle of ``g``."""
     c = np.asarray(shapely.minimum_rotated_rectangle(g).exterior.coords)[:4]
     e = [c[1] - c[0], c[2] - c[1]]
