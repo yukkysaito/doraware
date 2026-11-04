@@ -161,7 +161,8 @@ class Bridge:
         self.rt.send("sim_status", SimulationStatus(
             header=self.rt.header(t, "sim_status"), state=SimulationState.RUNNING, step_count=self.step,
             physics_dt=self.coord.dt, collision_count=f.contacts, collision_objects=",".join(f.contact_names),
-            step_wall_time=f.step_wall_time, command_timeouts=self.timeouts, max_lockstep_wait=self.max_wait))
+            step_wall_time=f.step_wall_time, command_timeouts=self.timeouts, max_lockstep_wait=self.max_wait,
+            ground_misses=f.ground_misses))
 
     def select_command(self) -> ControlCommand:
         t = self.coord.time_ns(self.step)
@@ -257,7 +258,7 @@ class Bridge:
             header=self.rt.header(t, "sim_status"), state=SimulationState.STOPPED, step_count=self.step,
             physics_dt=self.coord.dt, collision_count=self.frame.contacts,
             collision_objects=",".join(self.frame.contact_names), command_timeouts=self.timeouts,
-            max_lockstep_wait=self.max_wait))
+            max_lockstep_wait=self.max_wait, ground_misses=self.frame.ground_misses))
         self.rt.diagnose(t, DiagnosticLevel.OK, "simulator window closed by the user")
         # keep serving inputs until the evaluator has answered (Dora shared-memory payloads)
         self.pump(lambda: False, 30.0)

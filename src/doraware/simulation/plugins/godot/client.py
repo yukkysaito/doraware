@@ -133,8 +133,11 @@ class GodotSimulator:
         :func:`frame.world_request` of the scene's world; ``keyboard_operator``:
         the GUI reports the keyboard's controls with every state."""
         self.physics_dt = 1.0 / float(physics_hz)
-        return self.request(gf.reset_request(scene, actuator, physics_hz, seed, initial_gear, world,
-                                             keyboard_operator))
+        state = self.request(gf.reset_request(scene, actuator, physics_hz, seed, initial_gear, world,
+                                              keyboard_operator))
+        if state.get("error"):
+            raise RuntimeError(f"simulator reset failed: {state['error']}")
+        return state
 
     def step(self, n: int, accel: float, steer: float, gear: int, emergency: bool = False,
              signals: Optional[VehicleSignalCommand] = None) -> Dict:

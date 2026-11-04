@@ -19,6 +19,7 @@ def to_frame(state: Dict[str, Any]) -> SimFrame:
                     signal_status=gf.state_to_signal_status(state), contacts=int(state.get("contacts", 0)),
                     contact_names=list(state.get("contact_names", [])),
                     step_wall_time=float(state.get("step_wall_time", 0.0)),
+                    ground_misses=int(state.get("ground_misses", 0)),
                     operator=gf.state_to_operator(state))
 
 

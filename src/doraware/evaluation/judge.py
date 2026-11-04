@@ -183,6 +183,8 @@ class ScenarioJudge:
             r.append(f"footprint overlapped the map {m.geometric_collisions} times")
         if self.cfg.get("out_of_bounds_check", True) and m.out_of_bounds:
             r.append(f"out of map bounds {m.out_of_bounds} times")
+        if m.ground_misses:                      # the height and grade froze: the motion is not trustworthy
+            r.append(f"lost the world's ground on {m.ground_misses} steps")
         return r
 
     def _planned_reasons(self, outcome: str) -> List[str]:

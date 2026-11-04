@@ -193,6 +193,13 @@ def test_free_drive_ends_with_the_operator_and_is_judged_on_safety_and_commands(
     j.on_simulator_stopped(4.0)
     v = j.update(4.0)
     assert v.done and not v.passed and any("command timeouts" in r for r in v.reasons), v.reasons
+    j, m = _judge({"scenario_class": "free_drive", "plan_expected": None})   # the world's ground was lost
+    _free_drive(j, m)
+    m.on_sim_status(SimulationStatus(header=Header(stamp=to_ns(3.0)), ground_misses=2))
+    j.on_simulator_stopped(4.0)
+    v = j.update(4.0)
+    assert v.done and not v.passed and any("lost the world's ground on 2 steps" in r for r in v.reasons), v.reasons
+    assert m.summary()["ground_misses"] == 2
 
 
 def test_a_stopped_simulator_aborts_other_scenarios():

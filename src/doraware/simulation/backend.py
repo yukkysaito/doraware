@@ -39,6 +39,7 @@ class SimFrame:
     contacts: int = 0                        # cumulative contacts with obstacles
     contact_names: List[str] = field(default_factory=list)
     step_wall_time: float = 0.0              # [s, wall] of the last request
+    ground_misses: int = 0                   # cumulative steps on which an axle found no world ground
     operator: Optional[OperatorInput] = None # controls of a GUI input device (keyboard_operator), else None
 
 

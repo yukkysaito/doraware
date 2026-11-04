@@ -29,6 +29,7 @@ class SimulationStatus:
     step_wall_time: float = 0.0             # wall time of the last physics chunk [s]
     command_timeouts: int = 0               # cumulative expired-command events
     max_lockstep_wait: float = 0.0          # [s, wall] longest wait for a producer so far (stall indicator)
+    ground_misses: int = 0                  # cumulative physics steps on which an axle found no world ground
 
 
 @dataclass

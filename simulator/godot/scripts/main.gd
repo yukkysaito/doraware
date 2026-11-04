@@ -38,6 +38,7 @@ var _chunk_t0 := 0
 var last_state: Dictionary = {}
 var world_walls: Node = null           # static walls of the scene's world (buildings, deck barriers)
 var world_ground: Node = null          # drivable ground of the scene's world (terrain, decks)
+var reset_error := ""                  # why the last reset could not build the scene ("" = fine)
 var keyboard_operator := false         # report the GUI keyboard's controls with each state
 
 
@@ -146,6 +147,8 @@ func _send_state() -> void:
 	s["time"] = step_count * dt
 	s["contacts"] = contacts
 	s["contact_names"] = contact_names
+	if reset_error != "":
+		s["error"] = reset_error        # the scene is not what was requested: the client refuses it
 	var poses := []
 	for a in actors:
 		poses.append([a.actor_id, a.position.x, a.position.z, a.rotation.y])
@@ -186,6 +189,7 @@ func _reset(msg: Dictionary) -> void:
 	if world_ground != null:
 		world_ground.free()
 		world_ground = null
+	reset_error = ""
 	var scene: Dictionary = msg.get("scene", {})
 	var world: Dictionary = scene.get("world", {})
 	if not world.is_empty():
@@ -194,7 +198,8 @@ func _reset(msg: Dictionary) -> void:
 		add_child(world_walls)
 		if str(world.get("ground", "")) != "":
 			world_ground = WorldGround.new()
-			world_ground.setup(str(world.ground))
+			if world_ground.setup(str(world.ground)) == 0:
+				reset_error = "world ground %s could not be read" % str(world.ground)
 			add_child(world_ground)
 	keyboard_operator = bool(msg.get("keyboard_operator", false)) and gui != null
 	var i := 0
@@ -213,8 +218,10 @@ func _reset(msg: Dictionary) -> void:
 		float(init.get("x", 0.0)), float(init.get("z", 0.0)), float(init.get("rot_y", 0.0)),
 		int(init.get("gear", Vehicle.GEAR_PARK)), world_ground != null)
 	add_child(vehicle)
-	if world_ground != null and not vehicle.follow_ground():
-		push_error("doraware_sim: no world ground below the start pose; the vehicle stays at height 0")
+	if world_ground != null and reset_error == "" and not vehicle.follow_ground():
+		reset_error = "no world ground below the start pose"
+	if reset_error != "":
+		push_error("doraware_sim: " + reset_error)
 	vehicle.body_entered.connect(_on_body_entered)
 	if gui != null:
 		gui.build_scene(scene, msg.get("vehicle", {}), vehicle, actors, keyboard_operator)

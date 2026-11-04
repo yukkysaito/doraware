@@ -348,6 +348,24 @@ def test_vehicle_follows_the_ground_holds_on_a_grade_and_rolls_down_in_neutral(s
     assert s["contacts"] == 0
 
 
+def test_a_world_without_ground_under_the_start_or_an_unreadable_ground_fails_the_reset(ramp_world, tmp_path):
+    with make_sim("test_godot_ground_errors") as sim:                 # its own log: these errors are expected
+        _ground_errors(sim, ramp_world, tmp_path)
+    log = (LOG_DIR / "test_godot_ground_errors.log").read_text(errors="ignore")
+    assert "SCRIPT ERROR" not in log
+
+
+def _ground_errors(sim, ramp_world, tmp_path):
+    with pytest.raises(RuntimeError, match="no world ground below the start pose"):
+        sim.reset(scene(200.0, 0.0, 0.0), actuator(), HZ, 0, world=ramp_world)
+    bad = tmp_path / "ground.bin"
+    bad.write_bytes(b"\0" * 10)
+    with pytest.raises(RuntimeError, match="could not be read"):
+        sim.reset(scene(), actuator(), HZ, 0, world=dict(ramp_world, ground=str(bad)))
+    s = sim.reset(scene(), actuator(), HZ, 0, world=ramp_world)          # and the next reset is clean
+    assert "error" not in s and s["y"] == pytest.approx(0.0, abs=1e-3)
+
+
 def test_vehicle_drives_up_under_a_high_deck_edge_and_stops_at_a_low_one(sim, ramp_world):
     s = sim.request(gf.reset_request(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, Gear.DRIVE, world=ramp_world))
     assert s["y"] == pytest.approx(0.0, abs=1e-3)

@@ -159,6 +159,7 @@ class ClosedLoopMetrics:
         self.geometric_collisions = 0
         self.out_of_bounds = 0
         self.physics_contacts = 0
+        self.ground_misses = 0                   # steps on which the vehicle lost a world's ground
         self.contact_objects: set = set()
         self.command_timeouts = 0
         self.max_lockstep_wait = 0.0
@@ -265,6 +266,7 @@ class ClosedLoopMetrics:
             self.contact_objects.update(x for x in s.collision_objects.split(",") if x)
         self.command_timeouts = max(self.command_timeouts, s.command_timeouts)
         self.max_lockstep_wait = max(self.max_lockstep_wait, s.max_lockstep_wait)
+        self.ground_misses = max(self.ground_misses, s.ground_misses)
 
     def on_signal_status(self, s: VehicleSignalStatus) -> None:
         self.signals.add(s)
@@ -357,6 +359,7 @@ class ClosedLoopMetrics:
         out["safety_margin_violations"] = self.margin_violations
         out["geometric_collisions"] = self.geometric_collisions
         out["physics_contacts"] = self.physics_contacts
+        out["ground_misses"] = self.ground_misses
         out["collision_count"] = int(self.collided)
         out["initial_overlap"] = bool(self.initial_overlap)
         out["contact_objects"] = ",".join(sorted(self.contact_objects))
