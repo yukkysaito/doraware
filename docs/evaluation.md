@@ -23,7 +23,17 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-05, final code `2940b83`: the drivable-slopes change after a third, final
+Latest check (2026-11-05, final code `903b7bc`, after the fourth review round's findings were
+fixed and re-reviewed with nothing left; 8 parallel workers): ruff; 355 unit + integration tests
+(prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression
+passed; 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest lockstep wait
+0.08 s) and **8 / 8** road scenarios. A fresh clone of `903b7bc` set up with `scripts/setup.sh`
+prepares kamata and heiwajima from an empty cache (310 MB; manifests identical to the long-lived
+cache), passes the prepared-world test, and its screenshots (top, overview, chase) align with the
+data at 0 px. Scripted drives from all five spawn points (97-132 m) and keyboard drives with real key
+events (kamata 59 m, heiwajima 48 m) are collision-free, without command timeouts or script errors.
+
+Check on `2940b83` (2026-11-05: the drivable-slopes change after a third, final
 review round whose findings were all fixed; 8 parallel workers): ruff; 352 unit + integration tests
 (prepared-world checks on the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests;
 regression passed; 301 planner tests; **8 / 8** road scenarios. Parking: the first run passed
