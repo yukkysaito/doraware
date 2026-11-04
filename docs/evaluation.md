@@ -29,7 +29,12 @@ fixed; 8 parallel workers): ruff; 348 unit + integration tests (including the pr
 the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner
 tests; **207 / 207** parking scenarios and **8 / 8** road scenarios pass. Scripted drives from all five
 spawn points cover 97-132 m without collision; screenshots (top, overview, chase) still align with the
-data at 0 px (docs/worlds.md).
+data at 0 px (docs/worlds.md). A fresh clone of `692184d` set up with `scripts/setup.sh` prepares kamata and
+heiwajima from an empty cache (310 MB; manifests identical to the long-lived cache), passes the
+prepared-world test and renders in the GUI. `doraware drive kamata` and `doraware drive heiwajima` were
+driven with real key events (X11, `xdotool`: D, Up, Down, Space): 59 m and 48 m, collision-free, no
+command timeouts. A first try that steered hard right at 13.7 m/s hit a building and was judged a
+failed free drive, as it should be.
 
 Check on `a586ba0` (2026-11-04, after seven review rounds and an independent
 documentation cross-check; 8 parallel workers; clean tree): ruff; 332 unit + integration tests
