@@ -23,7 +23,18 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-04, final code `b5e467f`: worlds (PLATEAU city models: kamata, heiwajima,
+Latest check (2026-11-04, code `5dbb5bc`: 3D city worlds (terrain from the PLATEAU DEM, buildings
+at their surveyed heights, bridges, measured and estimated elevated roads, deck barriers), the vehicle
+following a world's ground (height, grade force), after seven review rounds; 8 parallel workers; clean
+tree): ruff; 331 unit + integration tests (including the prepared-world checks on the three real
+worlds: no `CHECK` notes, no barrier inside a road at grade); 30 end-to-end tests; regression passed
+(the vehicle model is unchanged without a world ground); 301 planner tests; **207 / 207** parking
+scenarios and **8 / 8** road scenarios pass. A fresh clone of `5dbb5bc` set up with
+`scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB of cache; manifests
+identical to the long-lived cache) and passes the prepared-world test; scripted GUI drives in all three
+worlds pass as free drives (screenshots from the chase, overview and top cameras checked).
+
+Earlier check (2026-11-04, final code `b5e467f`: worlds (PLATEAU city models: kamata, heiwajima,
 nishishinjuku), manual driving (teleop, `OperatorInput`), evaluator / bridge robustness, after four
 review rounds; 8 parallel workers; all on the same commit with a clean tree): ruff; 293 unit +
 integration tests (including the prepared-world consistency test on 3 real worlds); 30 end-to-end
