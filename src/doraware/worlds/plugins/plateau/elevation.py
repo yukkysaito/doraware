@@ -48,6 +48,7 @@ MIN_SLAB = 0.3            # [m] thinnest deck slab (decks.py thins the 1 m slab 
 STEP = 0.5                # [m] largest height difference across an open (drivable) deck edge (decks.py)
 CLEARANCE = ROOM + MIN_SLAB + 0.1   # [m] least deck height over a road for a car below (+ decks.SAG) (above the vehicle's 1 m
                               # ground ray); decks.py walls lower decks off down to the ground
+DRIVABLE_GRADE = 0.30    # a junction descent steeper than this is not drivable: a CHECK
 MEASURED_BLEND = 10.0     # [m] least distance over which a measured road meets the terrain at its joints
 
 

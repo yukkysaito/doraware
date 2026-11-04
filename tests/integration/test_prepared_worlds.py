@@ -75,22 +75,23 @@ def test_layers_walls_surfaces_and_spawns_share_one_frame(name):
         c = walls[k].representative_point()
         off.append(col["polygons"][k]["base"] - _ground_heights(g, c.x, c.y).min())
     assert np.quantile(np.abs(off), 0.9) < 1.0, np.quantile(np.abs(off), [0.5, 0.9, 1.0])
-    # no barrier stands across a road at grade (road at grade on both sides of it, 0.6 m away, and the
-    # wall spans the ROOM above the ground there: a car could not pass); barriers along the outer edge
-    # of the roads are what they are for, and walls high above or below the ground are no obstacle
-    road = shapely.STRtree([shapely.Polygon(p["points"], p.get("holes") or []).buffer(0) for p in surfaces
-                            if p["level"] == "ground" and p["class"] in ("carriageway", "parking")])
+    # no low barrier stands inside a road at grade (where it reaches below ROOM above the ground there):
+    # measured as barrier length inside the roads' interiors (0.3 m in from their edges, so barriers
+    # along a road's edge are not counted; joints on a road's edge are the converter's CHECK below)
+    road = shapely.union_all([shapely.Polygon(p["points"], p.get("holes") or []).buffer(0) for p in surfaces
+                              if p["level"] == "ground" and p["class"] in ("carriageway", "parking")]).buffer(-0.3)
+    blocked = 0.0
     for b in col.get("barriers", []):
-        p, bottom = np.asarray(b["points"]), np.asarray(b["bottom"])
+        p, bottom, top = np.asarray(b["points"]), np.asarray(b["bottom"]), np.asarray(b["top"])
         for k in range(len(p) - 1):
-            mid, dv = (p[k] + p[k + 1]) / 2.0, p[k + 1] - p[k]
-            n = np.array([dv[1], -dv[0]]) / max(float(np.hypot(*dv)), 1e-9)
-            sides = [len(road.query(shapely.Point(*(mid + s * 0.6 * n)), predicate="within")) for s in (1, -1)]
-            if all(sides):                       # the wall spans the car on the ground there: a block
-                ground = _ground_heights(g, *mid).min()
-                top = np.asarray(b["top"])
-                blocks = min(bottom[k], bottom[k + 1]) < ground + ROOM and max(top[k], top[k + 1]) > ground
-                assert not blocks, (b["id"], mid, ground)
+            seg = shapely.LineString(p[k:k + 2]).intersection(road)
+            if seg.is_empty:
+                continue
+            mid = np.asarray(seg.interpolate(0.5, normalized=True).coords[0])
+            ground = _ground_heights(g, *mid).min()
+            if min(bottom[k], bottom[k + 1]) < ground + ROOM and max(top[k], top[k + 1]) > ground:
+                blocked += seg.length
+    assert blocked == 0.0, blocked
     # the converter's own check: no barrier closes a joint between a deck and a road at grade
     assert not [n for n in m.notes if n.startswith("CHECK:")]
     assert check_spawn_points(d, directory, m) == []

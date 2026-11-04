@@ -194,9 +194,18 @@ between barrier points): the data's roads pass under decks that a 1 m slab would
 deck is less than `CLEARANCE` (2.1 m) above the terrain the barrier reaches down to the ground (a
 car would not fit below); higher up, roads below pass under it. The converter checks itself
 and writes `CHECK:` notes (the prepared-world test fails on any): barriers on a joint where a deck is
-meant to meet a road at grade (its ends, level junctions, junctions), and decks less than
-`CLEARANCE` above a road at grade they overlap (overlaps at least 1.5 m wide: the data's polygon
-edges overlap by slivers). The test also checks that no wall stands across a road at grade.
+meant to meet a road at grade (its ends, level junctions, junctions), decks less than
+`CLEARANCE` above another road surface they overlap (at grade or a deck; overlaps at least 1.5 m
+wide: the data's polygon edges overlap by slivers), and junction descents steeper than 30 % (not
+drivable). Barriers are cut where they would stand, low, inside a road at grade (deck edges are
+judged in 2 m pieces, which would otherwise reach up to 1 m into a road they straddle), and the
+test measures any low barrier length inside the roads at grade.
+
+The terrain is the DEM on a 4 m grid: kerbs, retaining walls and banks become slopes, and an
+underpass is a pit. Roads at grade run over terrain steeper than 12 % / 25 % / 50 % on
+8,892 / 4,816 / 1,812 m² in `kamata`, 10,692 / 4,072 / 1,192 m² in `heiwajima` and
+3,936 / 1,524 / 340 m² in `nishishinjuku` (the notes give the figures); the car feels those
+grades.
 `max_grade` limits the ramps the converter makes (lifts, descents); interpolated bridge decks and
 measured surfaces can be steeper in places, and the notes give that area (`kamata` 158 m²,
 `heiwajima` 1,625 m², `nishishinjuku` 2,828 m²). A measured deck takes the heights of each of its

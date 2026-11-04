@@ -51,8 +51,8 @@ from doraware.worlds.manifest import WorldLayer, WorldManifest
 from doraware.worlds.mesh import map_to_godot, triangulate
 from doraware.worlds.plugins.plateau.citygml import CityObject, TextureCoords, read_citygml
 from doraware.worlds.plugins.plateau.decks import build_decks
-from doraware.worlds.plugins.plateau.elevation import (BRIDGE, CLEARANCE, EXPRESSWAY, GROUND, MEASURED, OVERPASS,
-                                                       ElevationParams, RoadHeights)
+from doraware.worlds.plugins.plateau.elevation import (BRIDGE, CLEARANCE, DRIVABLE_GRADE, EXPRESSWAY, GROUND,
+                                                       MEASURED, OVERPASS, ElevationParams, RoadHeights)
 from doraware.worlds.plugins.plateau.fetch import RemoteZip
 from doraware.worlds.plugins.plateau.ground import densify, drape, merge, paint, rings_out, side_faces
 from doraware.worlds.plugins.plateau.terrain import HeightField, dem_file, flat_field, read_tin, terrain_field
@@ -293,7 +293,8 @@ class PlateauSource:
                                                           separators=(",", ":")), encoding="utf-8")
         if archive.requests:
             log(f"  downloaded with {archive.requests} range requests")
-        notes += self._notes(heights, decks, stats, base_offsets)
+        steep = _steep_ground(terrain, [r.poly for r in at_grade if r.cls in ("carriageway", "parking")])
+        notes += self._notes(heights, decks, stats, base_offsets, steep)
         return WorldManifest(
             name=self.definition["name"], title=self.definition["title"], origin_lat=self.p.origin[0],
             origin_lon=self.p.origin[1], origin_height=round(self.datum, 3),
@@ -304,7 +305,7 @@ class PlateauSource:
             sources=[{**self.p.dataset, "citygml_url": self.p.citygml_url, "mesh_codes": self.p.mesh_codes}],
             notes=notes)
 
-    def _notes(self, heights: RoadHeights, decks, stats, base_offsets: List[float]) -> List[str]:
+    def _notes(self, heights: RoadHeights, decks, stats, base_offsets: List[float], steep) -> List[str]:
         n = heights.summary()
         e = self.p.elevation
         notes = [
@@ -359,8 +360,12 @@ class PlateauSource:
             notes.append(f"ESTIMATED: {heights.joined} bridge roads overlap a lower road right at their end: it is "
                          "met at its height (a level junction).")
         if heights.steep_junction:
-            notes.append(f"ESTIMATED: a junction deck comes down at up to {heights.steep_junction:.0%} (its abutment "
-                         "is that close to the road it meets).")
+            notes.append(f"{'CHECK' if heights.steep_junction > DRIVABLE_GRADE else 'ESTIMATED'}: a junction deck "
+                         f"comes down at up to {heights.steep_junction:.0%} (its abutment is that close to the road it "
+                         "meets).")
+        notes.append(f"Roads at grade over terrain steeper than 12 % / 25 % / 50 %: {steep[0]:.0f} / {steep[1]:.0f} / "
+                     f"{steep[2]:.0f} m2 (the {self.p.terrain_resolution:g} m DEM grid smooths kerbs, retaining walls and banks into "
+                     "slopes; underpasses are pits).")
         if decks.barriers:
             notes.append(f"{len(decks.barriers)} barriers along deck edges that do not continue into a road at the "
                          "same height.")
@@ -730,6 +735,23 @@ class PlateauSource:
         name = f"buildings_{code}.glb"
         w.write(out_dir / name, extras={"source": "PLATEAU", "mesh_code": code})
         return WorldLayer(f"buildings_{code}", "buildings", name, triangles), fps, (lo, hi)
+
+
+def _steep_ground(terrain: HeightField, polys: List[shapely.Polygon]) -> Tuple[float, float, float]:
+    """Area [m2] (2 m lattice) of the given surfaces over terrain steeper than 12 / 25 / 50 %."""
+    counts = np.zeros(3)
+    for poly in polys:
+        x0, y0, x1, y1 = poly.bounds
+        gx, gy = np.meshgrid(np.arange(np.floor(x0) + 1.0, x1, 2.0), np.arange(np.floor(y0) + 1.0, y1, 2.0))
+        p = np.stack([gx.ravel(), gy.ravel()], axis=1)
+        p = p[shapely.contains_xy(poly, p[:, 0], p[:, 1])]
+        if not len(p):
+            continue
+        dx = terrain.sample(p[:, 0] + 0.5, p[:, 1]) - terrain.sample(p[:, 0] - 0.5, p[:, 1])
+        dy = terrain.sample(p[:, 0], p[:, 1] + 0.5) - terrain.sample(p[:, 0], p[:, 1] - 0.5)
+        grade = np.hypot(dx, dy)
+        counts += [np.sum(grade > 0.12), np.sum(grade > 0.25), np.sum(grade > 0.50)]
+    return tuple(float(c) * 4.0 for c in counts)
 
 
 def _is_roof(kind: str, ring: np.ndarray, base: float) -> bool:

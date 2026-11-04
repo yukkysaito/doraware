@@ -77,7 +77,7 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
         def z_of(xy: np.ndarray, n: int = n) -> np.ndarray:
             return zpoly(n, xy)
 
-        out.low_area += _low_over_roads(poly, z_of, terrain, tree, owner, kinds, polys)
+        out.low_area += _low_over_roads(n, poly, zpoly, terrain, tree, owner, kinds, polys)
 
         top = drape(poly, terrain, z=z_of)
         if top is None:
@@ -109,7 +109,8 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
             for closed in _barrier_runs(pts, zt, n, tree, zpoly):
                 out.closed_joints += _on_joints(pts[closed], heights.joints(i), tree, owner, kinds)
                 for run in _above_ground(closed, pts, zt, terrain):
-                    _barrier(out, heights.ids[i] if heights.ids else str(i), pts[run], zt[run], terrain)
+                    for bp, bz in _off_roads(pts[run], z_of, terrain, tree, owner, kinds, polys):
+                        _barrier(out, heights.ids[i] if heights.ids else str(i), bp, bz, terrain)
         if kinds[i] in (EXPRESSWAY, OVERPASS):
             out.concrete += _piers(poly, z_of, terrain, tree, owner, kinds)
     return out
@@ -132,17 +133,43 @@ def _barrier(out: "Decks", rid: str, p: np.ndarray, zp: np.ndarray, terrain: Hei
                          "bottom": (np.ceil(bottom * 1000.0 - 1e-6) / 1000.0).tolist(), "top": np.round(top_z, 3).tolist()})
 
 
-def _low_over_roads(poly: shapely.Polygon, z_of, terrain: HeightField, tree: STRtree, owner: np.ndarray,
+def _off_roads(p: np.ndarray, z_of, terrain: HeightField, tree: STRtree, owner: np.ndarray, kinds: List[str],
+               polys: List[shapely.Polygon]) -> List[Tuple[np.ndarray, np.ndarray]]:
+    """A barrier polyline cut where it would stand, low (reaching the ground), inside a road
+    at grade: the 2 m edge segments are judged at their midpoints, so a closed segment can
+    reach up to 1 m into the road it straddles. Returns (points, deck heights) pieces."""
+    line = shapely.LineString(p)
+    near = [polys[j] for j in tree.query(line, predicate="intersects") if kinds[owner[j]] == GROUND]
+    if not near:
+        return [(p, z_of(p))]
+    inside = shapely.union_all(near).buffer(-0.05)       # the road's interior, not its edge
+    q = densify(p, 0.25, closed=False)
+    zq = z_of(q)
+    low = zq - terrain.sample(q[:, 0], q[:, 1]) < CLEARANCE
+    keep = ~(low & shapely.contains_xy(inside, q[:, 0], q[:, 1]))
+    out, cur = [], []
+    for k in range(len(q)):
+        if keep[k]:
+            cur.append(k)
+        elif cur:
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return [(q[c], zq[c]) for c in out if len(c) >= 2]
+
+
+def _low_over_roads(n: int, poly: shapely.Polygon, zpoly, terrain: HeightField, tree: STRtree, owner: np.ndarray,
                     kinds: List[str], polys: List[shapely.Polygon]) -> float:
     """Area [m2] (on a 1 m lattice, inside overlaps at least 1.5 m wide: polygon edges of the
-    data overlap by slivers) where the deck is above a road at grade it overlaps by more
-    than STEP (not at its level) but less than CLEARANCE: a car on that road
-    would hit the slab, or be lifted onto the deck. A self-check: 0."""
+    data overlap by slivers) where deck ``n`` is above another road surface it overlaps (at
+    grade: the terrain; a deck: its own height) by more than STEP but less than CLEARANCE:
+    a car on that surface would hit the slab, or be lifted onto the deck. A self-check: 0."""
     area = 0.0
     for j in tree.query(poly, predicate="intersects"):
-        if kinds[owner[j]] != GROUND:
+        if j == n:
             continue
-        x = poly.intersection(polys[j]).buffer(-0.75)     # a road passing under, not a sliver where edges meet
+        x = poly.intersection(polys[j]).buffer(-0.75)     # a surface passing under, not a sliver where edges meet
         if x.is_empty:
             continue
         x0, y0, x1, y1 = x.bounds
@@ -151,7 +178,8 @@ def _low_over_roads(poly: shapely.Polygon, z_of, terrain: HeightField, tree: STR
         p = p[shapely.contains_xy(x, p[:, 0], p[:, 1])]
         if not len(p):
             continue
-        dz = z_of(p) - terrain.sample(p[:, 0], p[:, 1])
+        below = terrain.sample(p[:, 0], p[:, 1]) if kinds[owner[j]] == GROUND else zpoly(int(j), p)
+        dz = zpoly(n, p) - below
         area += float(np.sum((dz > STEP) & (dz < CLEARANCE)))
     return area
 

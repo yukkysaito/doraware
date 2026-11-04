@@ -316,3 +316,32 @@ def test_measured_surfaces_use_their_own_heights():
                     measured=[np.concatenate([upper, lower])])
     assert h.surface_z(0, upper, np.array([[0.0, 4.0]]))[0] == pytest.approx(6.0)
     assert h.surface_z(0, lower, np.array([[0.0, -4.0]]))[0] == pytest.approx(1.5)
+
+
+def test_low_barriers_never_reach_into_a_road_at_grade():
+    # a 4 m road at grade crossing a 10 m bridge, its edges off the 2 m segment grid: lifted over it
+    # (15 m from the abutment) or a junction (4 m from it)
+    def ground(x, y):
+        return np.where(x <= 41.0, 2.0, np.where(x < 78.0, 0.5, 2.0))
+    t = _field(ground, (0.0, 120.0, -40.0, 40.0), res=1.0)
+    for x0, kind in ((55.3, "crossing"), (44.3, "junction")):
+        road = shapely.box(x0, -30, x0 + 4.0, 30)
+        polys = [shapely.box(40, -5, 80, 5), shapely.box(20, -5, 40, 5), shapely.box(80, -5, 100, 5), road]
+        h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+        assert (h.crossings(), h.junctions) == ((1, 0) if kind == "crossing" else (0, 1))
+        d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
+        inside = road.buffer(-0.05)
+        for b in d.barriers:
+            p, bottom = np.asarray(b["points"]), np.asarray(b["bottom"])
+            low = bottom < t.sample(p[:, 0], p[:, 1]) + ROOM
+            assert not np.any(low & shapely.contains_xy(inside, p[:, 0], p[:, 1])), (kind, b["id"])
+
+
+def test_a_measured_surface_too_low_over_another_is_a_check_failure():
+    t = _field(lambda x, y: np.zeros_like(x), (-60.0, 60.0, -40.0, 40.0))
+    lower = np.array([[x, y, 3.0] for x in (-5.0, 5.0) for y in (-30.0, 30.0)])      # a measured street, 3 m up
+    upper = np.array([[x, y, 4.5] for x in (-40.0, 40.0) for y in (-4.0, 4.0)])      # 1.5 m above it
+    polys = [shapely.box(-40, -4, 40, 4), shapely.box(-5, -30, 5, 30)]
+    h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[upper, lower])
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t, [upper, lower])
+    assert d.low_area > 40.0
