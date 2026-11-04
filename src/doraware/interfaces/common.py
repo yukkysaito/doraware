@@ -69,6 +69,14 @@ class Quaternion:
     def from_yaw(yaw: float) -> "Quaternion":
         return Quaternion(0.0, 0.0, math.sin(yaw / 2.0), math.cos(yaw / 2.0))
 
+    @staticmethod
+    def from_yaw_pitch(yaw: float, pitch: float) -> "Quaternion":
+        """Rotation by ``yaw`` about z, then ``pitch`` about the rotated y axis (REP 103:
+        a positive pitch tilts the nose *down*)."""
+        sz, cz = math.sin(yaw / 2.0), math.cos(yaw / 2.0)
+        sp, cp = math.sin(pitch / 2.0), math.cos(pitch / 2.0)
+        return Quaternion(-sz * sp, cz * sp, sz * cp, cz * cp)
+
     @property
     def yaw(self) -> float:
         # general formula (valid for any rotation, returns the heading)

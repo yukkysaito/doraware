@@ -24,7 +24,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from doraware.core.geometry import wrap_angle
-from doraware.interfaces import (Gear, Header, LaneMap, OperatorInput, PerceivedObjects, Pose, SimulationScene,
+from doraware.interfaces import (Gear, Header, LaneMap, OperatorInput, PerceivedObjects, Pose, Quaternion,
+                                 SimulationScene,
                                  TurnIndicator, Twist,
                                  Vector3,
                                  VehicleParameters, VehicleSignalCommand, VehicleSignalStatus, VehicleState,
@@ -143,11 +144,17 @@ def actuator_dict(actuator: Dict, vp: VehicleParameters) -> Dict:
     return out
 
 
+WALL_BELOW = 1.0      # [m] building walls reach this far below the building's base (survey differences)
+WALL_MIN_HEIGHT = 3.0  # [m] at least this tall above the base (taller than the vehicle)
+
+
 def world_request(directory, manifest) -> Dict:
     """A prepared world (``worlds.manifest.WorldManifest`` in ``directory``) ->
     the ``world`` of a reset request: absolute GLB paths (already in the Godot
-    frame), building footprint rings (outer rings and holes) as Godot ``[[X, Z], ...]``
-    wall loops, credits."""
+    frame), the ground file, and the walls as Godot ``{"points": [[X, Z], ...],
+    "bottom": [Y, ...], "top": [Y, ...], "closed"}``: building footprint rings
+    (outer rings and holes) from below their base to their top, and the deck
+    barriers; credits and whether the world contains estimated heights."""
     import json
     from pathlib import Path
     directory = Path(directory)
@@ -156,11 +163,21 @@ def world_request(directory, manifest) -> Dict:
         data = json.loads((directory / manifest.collision).read_text(encoding="utf-8"))
         if data.get("frame") != "map":
             raise ValueError(f"world {manifest.name!r}: collision polygons must be in the map frame")
-        walls = [map_to_godot_polyline(ring) for p in data["polygons"] for ring in [p["points"], *p.get("holes", [])]]
+        for p in data["polygons"]:
+            base = float(p.get("base", 0.0))
+            top = max(float(p.get("top", base)), base + WALL_MIN_HEIGHT)
+            for ring in [p["points"], *p.get("holes", [])]:
+                walls.append({"points": map_to_godot_polyline(ring), "bottom": [base - WALL_BELOW] * len(ring),
+                              "top": [top] * len(ring), "closed": True})
+        for b in data.get("barriers", []):
+            walls.append({"points": map_to_godot_polyline(b["points"]), "bottom": [float(v) for v in b["bottom"]],
+                          "top": [float(v) for v in b["top"]], "closed": False})
     return {"name": manifest.name, "title": manifest.title,
             "layers": [{"kind": layer.kind, "file": str((directory / layer.file).resolve())}
                        for layer in manifest.layers],
-            "walls": walls, "attribution": list(manifest.attribution)}
+            "ground": str((directory / manifest.ground).resolve()) if manifest.ground else "",
+            "walls": walls, "attribution": list(manifest.attribution),
+            "estimated": bool(manifest.estimated_heights)}
 
 
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
@@ -227,9 +244,11 @@ def state_to_vehicle_state(state: Dict, header: Optional[Header] = None) -> Vehi
     x, y, yaw = state_pose_map(state)
     v = godot_local_to_base_link(state["v_local"])
     a = godot_local_to_base_link(state["accel_local"])
+    # height of the rear axle point on the ground and the grade (Godot: nose-up angle; REP 103: nose down)
+    pose = Pose(Vector3(x, y, float(state.get("y", 0.0))), Quaternion.from_yaw_pitch(yaw, -float(state.get("pitch", 0.0))))
     return VehicleState(
         header=header,
-        pose=Pose.from_xyyaw(x, y, yaw),
+        pose=pose,
         twist=Twist(linear=Vector3(*v), angular=Vector3(0.0, 0.0, float(state["ang_vel_y"]))),
         acceleration=Vector3(*a),
         steering_angle=float(state["steer"]),

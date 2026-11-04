@@ -3,8 +3,8 @@ their data is downloaded by the user, `doraware world prepare <name>`).
 
 For each prepared world: the display meshes (Godot frame), the collision footprints and
 the road surfaces (map frame) occupy the same area, building meshes and footprints line
-up building by building, the spawn points pass the checks, and the origin landmark is
-at the origin."""
+up building by building, buildings stand on the ground, no deck barrier blocks a road at
+grade, the spawn points pass the checks, and the origin landmark is at the origin."""
 import json
 import struct
 
@@ -32,30 +32,56 @@ def _positions(path):
     return np.concatenate(out)
 
 
+def _ground_heights(tri_map, x, y):
+    """Heights of all ground triangles (map frame, (n, 3, 3)) above map (x, y)."""
+    a, v0, v1 = tri_map[:, 0], tri_map[:, 1] - tri_map[:, 0], tri_map[:, 2] - tri_map[:, 0]
+    den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+    ok = np.abs(den) > 1e-12
+    u = ((x - a[:, 0]) * v1[:, 1] - v1[:, 0] * (y - a[:, 1])) / np.where(ok, den, 1)
+    v = (v0[:, 0] * (y - a[:, 1]) - (x - a[:, 0]) * v0[:, 1]) / np.where(ok, den, 1)
+    hit = ok & (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)
+    return a[hit, 2] + u[hit] * v0[hit, 2] + v[hit] * v1[hit, 2]
+
+
 @pytest.mark.skipif(not WORLDS, reason="no world prepared (doraware world prepare <name>)")
 @pytest.mark.parametrize("name", WORLDS)
 def test_layers_walls_surfaces_and_spawns_share_one_frame(name):
     d, directory, m = load_definition(name), world_dir(name), prepared_world(name)
-    walls = [shapely.Polygon(p["points"], p.get("holes") or [])
-             for p in json.loads((directory / m.collision).read_text())["polygons"]]
+    col = json.loads((directory / m.collision).read_text())
+    walls = [shapely.Polygon(p["points"], p.get("holes") or []) for p in col["polygons"]]
     surfaces = json.loads((directory / m.surfaces).read_text())["polygons"]
     bpos = np.concatenate([_positions(directory / layer.file) for layer in m.layers if layer.kind == "buildings"])
-    rpos = np.concatenate([_positions(directory / layer.file) for layer in m.layers if layer.kind == "roads"])
+    tpos = np.concatenate([_positions(directory / layer.file) for layer in m.layers if layer.kind == "terrain"])
     # Godot (X, Z) -> map (x, y)
-    bxy, rxy = np.stack([bpos[:, 0], -bpos[:, 2]], 1), np.stack([rpos[:, 0], -rpos[:, 2]], 1)
+    bxy, txy = np.stack([bpos[:, 0], -bpos[:, 2]], 1), np.stack([tpos[:, 0], -tpos[:, 2]], 1)
     wb = np.array(shapely.MultiPolygon(walls).bounds)
     sb = np.array(shapely.MultiPolygon([shapely.Polygon(p["points"]) for p in surfaces]).bounds)
     # the meshes may extend beyond the walls (wall-less canopies), never the other way round
     assert np.all(wb[:2] >= bxy.min(0) - 0.05) and np.all(wb[2:] <= bxy.max(0) + 0.05), (wb, bxy.min(0), bxy.max(0))
-    assert np.allclose(sb, np.r_[rxy.min(0), rxy.max(0)], atol=0.05)
+    assert np.all(sb[:2] >= txy.min(0)) and np.all(sb[2:] <= txy.max(0))     # the terrain under every road
     # building by building: every wall corner has a mesh vertex within 0.05 m (same projection)
     from scipy.spatial import cKDTree
     tree = cKDTree(bxy)
     corners = np.concatenate([np.asarray(w.exterior.coords) for w in walls])
     dist, _ = tree.query(corners)
     assert np.quantile(dist, 0.99) < 0.05, np.quantile(dist, [0.5, 0.99, 1.0])
-    # buildings stand on the ground and the world is flat
-    assert abs(float(bpos[:, 1].min())) < 1e-3 and float(rpos[:, 1].min()) >= -1e-3
+    # buildings stand on the ground (the terrain and the buildings come from different surveys)
+    g = np.fromfile(directory / m.ground, "<f4").reshape(-1, 3, 3).astype(float)
+    g = np.stack([g[..., 0], -g[..., 2], g[..., 1]], -1)                     # Godot -> map
+    rng = np.random.default_rng(0)
+    off = []
+    for k in rng.choice(len(walls), min(150, len(walls)), replace=False):
+        c = walls[k].representative_point()
+        off.append(col["polygons"][k]["base"] - _ground_heights(g, c.x, c.y).min())
+    assert np.quantile(np.abs(off), 0.9) < 1.0, np.quantile(np.abs(off), [0.5, 0.9, 1.0])
+    # no barrier reaches down onto a road at grade (a car fits below or it is not there)
+    road = shapely.STRtree([shapely.Polygon(p["points"], p.get("holes") or []).buffer(-0.3) for p in surfaces
+                            if p["level"] == "ground" and p["class"] == "carriageway"])
+    for b in col.get("barriers", []):
+        p, bottom = np.asarray(b["points"]), np.asarray(b["bottom"])
+        for k in range(len(p) - 1):
+            if len(road.query(shapely.LineString(p[k:k + 2]), predicate="intersects")):
+                assert min(bottom[k], bottom[k + 1]) - _ground_heights(g, *p[k]).min() >= 2.0, (b["id"], p[k])
     assert check_spawn_points(d, directory, m) == []
     # the origin is the landmark building of the definition (a station, an office): it is there
     assert min(w.distance(shapely.Point(0.0, 0.0)) for w in walls) < 5.0

@@ -18,6 +18,6 @@ plateau:
   chunk_size: 200.0
   attribution:
     - 出典：「3D都市モデル（Project PLATEAU）大田区（2023年度）」（国土交通省）（https://www.geospatial.jp/ckan/dataset/plateau-13111-ota-ku-2023）を加工して作成
-    - "Source: PLATEAU 3D city model of Ota City (FY2023), MLIT Japan; modified by doraware (flattened, triangulated, textures re-packed)"
+    - "Source: PLATEAU 3D city model of Ota City (FY2023), MLIT Japan; modified by doraware (triangulated, textures re-packed, terrain resampled, road heights placed, partly estimated)"
 spawn_points:
   - {name: trc_north, x: 27.0, y: 138.0, yaw: 3.752}    # road north of TRC, heading south-west

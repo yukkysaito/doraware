@@ -127,6 +127,7 @@ func build(vp: Dictionary, paint_color: Color = PAINT) -> void:
 
 ## Called every rendered frame with the latest state reply.
 func update_from(vehicle: Node, s: Dictionary, delta: float) -> void:
+	rotation.z = float(s.get("pitch", 0.0))     # nose up on a grade (the body itself stays level)
 	if _front_pivots.size() == 2:
 		_front_pivots[0].rotation.y = vehicle.wheel_angles[0]
 		_front_pivots[1].rotation.y = vehicle.wheel_angles[1]

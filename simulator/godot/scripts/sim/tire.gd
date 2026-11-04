@@ -19,6 +19,9 @@
 ##   (small active-set iteration). => brakes oppose motion and hold at standstill
 ##   but never push the vehicle the other way.
 ## Finally each wheel's (lon, lat) force is limited by the friction circle mu*Fz.
+## `ext`: other forces on the body this step (fx, fy, mz at the CoG: the slope
+##   force), part of the implicit solve so the brakes hold against them; not
+##   included in the returned (tire) forces.
 extends RefCounted
 
 const V_MIN := 0.1            # [m/s] slip angle regularisation speed
@@ -55,7 +58,8 @@ static func _solve3(a: Array, b: Array) -> Array:
 ## wheels: Array of Dictionary {px, py, angle, fz, drive, brake}
 ## Returns {fx, fy, mz, wheel_forces: [[f_lon, f_lat], ...]} in the CoG frame.
 static func solve(u: Array, wheels: Array, mass: float, iz: float, mu: float,
-		cornering: float, dt: float) -> Dictionary:
+		cornering: float, dt: float, ext: Array = [0.0, 0.0, 0.0]) -> Dictionary:
+	var has_ext: bool = ext[0] != 0.0 or ext[1] != 0.0 or ext[2] != 0.0
 	var n := wheels.size()
 	var jl := []   # J_lon rows
 	var jt := []   # J_lat rows
@@ -81,6 +85,9 @@ static func solve(u: Array, wheels: Array, mass: float, iz: float, mu: float,
 	for _iter in n + 1:
 		var a := [[mass, 0.0, 0.0], [0.0, mass, 0.0], [0.0, 0.0, iz]]
 		var b := [mass * u[0], mass * u[1], iz * u[2]]
+		if has_ext:
+			for r in 3:
+				b[r] += dt * float(ext[r])
 		for i in n:
 			var w: Dictionary = wheels[i]
 			var f_lon_explicit: float = w.drive + (f_brake[i] if saturated[i] else 0.0)

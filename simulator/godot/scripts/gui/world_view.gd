@@ -89,20 +89,26 @@ func build(scene: Dictionary, vp: Dictionary, start: Transform3D) -> void:
 	_build_obstacles_and_markers(scene, vp, start)
 
 
-## City model: urban ground below the world's meshes, longer shadows, no grid.
+## City model: urban ground below the world's meshes (below the lowest terrain,
+## if the world has terrain), longer shadows, no grid.
 func _build_world(world: Dictionary, b: Vector4) -> void:
 	grid = null
 	var ground := D.box(Vector3(b.y - b.x + 600.0, 0.02, b.w - b.z + 600.0), _ground_mat(CITY_GROUND))
-	ground.position = Vector3((b.x + b.y) / 2.0, -0.03, (b.z + b.w) / 2.0)
-	_root.add_child(ground)
+	var ground_y := -0.03
 	failed_layers.clear()
 	for layer in world.get("layers", []):
 		var node := _load_gltf(str(layer.get("file", "")))
 		if node != null:
 			node.name = str(layer.get("kind", "layer"))
 			_root.add_child(node)
+			if str(layer.get("kind", "")) == "terrain":
+				for mi in node.find_children("*", "MeshInstance3D", true, false):
+					var box: AABB = (mi as MeshInstance3D).global_transform * (mi as MeshInstance3D).get_aabb()
+					ground_y = minf(ground_y, box.position.y - 0.05)
 		else:
 			failed_layers.append(str(layer.get("file", "")).get_file())
+	ground.position = Vector3((b.x + b.y) / 2.0, ground_y, (b.z + b.w) / 2.0)
+	_root.add_child(ground)
 	_city_look()
 
 
@@ -190,8 +196,10 @@ static func _load_gltf(path: String) -> Node3D:
 				_sharpen(m)
 				if m.resource_name.begins_with("wall_"):
 					done[m] = _facade(m)
-				elif m.resource_name.begins_with("road_"):
+				elif m.resource_name.begins_with("road_") or m.resource_name.begins_with("deck_"):
 					done[m] = _surface(m)
+				elif m.resource_name.begins_with("terrain_"):
+					done[m] = _terrain(m)
 				else:
 					done[m] = m
 			mesh.surface_set_material(i, done[m])
@@ -204,6 +212,23 @@ static func _surface(m: BaseMaterial3D) -> Material:
 	g.resource_name = m.resource_name
 	g.cull_mode = m.cull_mode           # kerbs are double sided, like the converter's material
 	g.roughness = 0.9 if m.resource_name != "road_carriageway" else 0.82
+	return g
+
+
+## Terrain with the painted road surfaces: the same fine grain as the other
+## ground surfaces as a detail layer (triplanar on UV2, so the painted texture
+## keeps its own UV).
+static func _terrain(m: BaseMaterial3D) -> Material:
+	var g := _ground_mat(Color.WHITE)
+	g.resource_name = m.resource_name
+	g.albedo_texture = m.albedo_texture
+	g.texture_filter = m.texture_filter
+	g.uv1_triplanar = false
+	g.uv1_scale = Vector3.ONE
+	g.detail_uv_layer = BaseMaterial3D.DETAIL_UV_2
+	g.uv2_triplanar = true
+	g.uv2_scale = Vector3(0.5, 0.5, 0.5)
+	g.roughness = 0.88
 	return g
 
 

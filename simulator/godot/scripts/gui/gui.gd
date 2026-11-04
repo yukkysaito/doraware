@@ -39,7 +39,7 @@ var _trail_mesh := ArrayMesh.new()
 var _objects_mesh := ArrayMesh.new()
 var _lanes_mesh := ArrayMesh.new()
 var _object_labels := Node3D.new()
-var _trail: Array[Vector2] = []
+var _trail: Array[Vector3] = []           # world points of the rear axle
 var _overlay_mat := D.vertex_color_mat()
 var _shots: Array = []        # pending screenshots: [path, camera]
 var _shot_frames := 0
@@ -78,6 +78,8 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	hud.set_manual(keyboard_operator)
 	var w: Dictionary = scene.get("world", {})
 	var credits: Array = w.get("attribution", []).duplicate()
+	if bool(w.get("estimated", false)):
+		credits.append("一部の高架・橋の高さと橋脚は推定 / Some elevated road and bridge heights and the piers are estimated (not in the data)")
 	if not world.failed_layers.is_empty():   # never show a partial city silently
 		credits.append("WARNING: world layers failed to load (see simulator.log): %s"
 			% ", ".join(PackedStringArray(world.failed_layers)))
@@ -122,9 +124,10 @@ func update_overlay(msg: Dictionary) -> void:
 	info = msg.get("info", {})
 
 
-func add_trail_point(x: float, z: float) -> void:
-	var v := Vector2(x, z)
-	if _trail.is_empty() or _trail[_trail.size() - 1].distance_to(v) > 0.05:
+## Trail of the rear axle point; `y`: its height (on a world's ground).
+func add_trail_point(x: float, z: float, y: float = 0.0) -> void:
+	var v := Vector3(x, y, z)
+	if _trail.is_empty() or D.to_xz(_trail[_trail.size() - 1]).distance_to(Vector2(x, z)) > 0.05:
 		_trail.append(v)
 		_set_ribbon(_trail_mesh, _trail, 0.05, 0.02, TRAIL)
 

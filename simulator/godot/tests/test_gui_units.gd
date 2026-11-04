@@ -117,3 +117,23 @@ func _test_gltf() -> void:
 				check(m.detail_enabled, "road surfaces get their grain")
 	check(kerbs > 0, "the sidewalk layer is loaded")
 	roads.free()
+	var terrain_path := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--terrain="):
+			terrain_path = a.substr(10)
+	if terrain_path == "":
+		return
+	var terrain: Node3D = WorldView._load_gltf(terrain_path)
+	var painted := 0
+	for mi in terrain.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		for i in mesh.get_surface_count():
+			var m := mesh.surface_get_material(i) as BaseMaterial3D
+			if m != null and m.resource_name.begins_with("terrain_"):
+				painted += 1
+				check(m.albedo_texture != null and m.albedo_texture.get_image().has_mipmaps(),
+					"the painted terrain keeps its texture, with mipmaps")
+				check(m.detail_enabled and m.detail_uv_layer == BaseMaterial3D.DETAIL_UV_2 and m.uv2_triplanar
+					and not m.uv1_triplanar, "the terrain grain is a detail layer on UV2, the paint on UV1")
+	check(painted > 0, "the terrain layer is loaded")
+	terrain.free()

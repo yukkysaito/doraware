@@ -288,7 +288,8 @@ def test_world_walls_are_static_obstacles_and_reset_cleanly(sim):
     # a world with one 4 m x 6 m building footprint whose wall is 8 m ahead (map frame -> Godot)
     fp = [[8.0, -3.0], [12.0, -3.0], [12.0, 3.0], [8.0, 3.0]]
     world = {"name": "test", "title": "test", "layers": [], "attribution": ["test"],
-             "walls": [gf.map_to_godot_polyline(fp)]}
+             "walls": [{"points": gf.map_to_godot_polyline(fp), "bottom": [-1.0] * 4, "top": [3.0] * 4,
+                        "closed": True}]}
     req = gf.reset_request(scene(), actuator(), HZ, 0, Gear.DRIVE, world=world)
     s0 = sim.request(req)
     assert s0["contacts"] == 0
@@ -302,6 +303,64 @@ def test_world_walls_are_static_obstacles_and_reset_cleanly(sim):
     for _ in range(500):
         s = sim.step(2, 1.0 if vstate(s).twist.linear.x < 1.5 else 0.0, 0.0, int(Gear.DRIVE))
     assert s["contacts"] == 0 and pose(s)[0] > 12.0
+
+
+def _ramp(x):
+    """Test ground: level to x = 10 m, then 6 % up to x = 60 m (3 m), then level."""
+    return 0.06 * np.clip(np.asarray(x, float) - 10.0, 0.0, 50.0)
+
+
+@pytest.fixture(scope="module")
+def ramp_world(tmp_path_factory):
+    from doraware.worlds.mesh import map_to_godot
+    from doraware.worlds.plugins.plateau.terrain import flat_field
+    f = flat_field((-40.0, 100.0, -20.0, 20.0), 2.0, margin=0.0)
+    ny, nx = f.z.shape
+    f.z = np.tile(_ramp(f.x0 + np.arange(nx) * f.res), (ny, 1))
+    v, t = f.mesh(slice(0, ny - 1), slice(0, nx - 1))
+    path = tmp_path_factory.mktemp("ramp") / "ground.bin"
+    map_to_godot(v)[t].astype("<f4").tofile(path)
+    # an overhead barrier 4 m above the road at x = 30 m (a deck edge with room below) and,
+    # across the road at x = 80 m, a barrier down to the ground
+    over = {"points": gf.map_to_godot_polyline([[30.0, -5.0], [30.0, 5.0]]), "bottom": [5.2, 5.2],
+            "top": [6.3, 6.3], "closed": False}
+    low = {"points": gf.map_to_godot_polyline([[80.0, -5.0], [80.0, 5.0]]), "bottom": [2.5, 2.5],
+           "top": [4.1, 4.1], "closed": False}
+    return {"name": "ramp", "title": "ramp", "layers": [], "attribution": ["test"], "ground": str(path),
+            "walls": [over, low]}
+
+
+def test_vehicle_follows_the_ground_holds_on_a_grade_and_rolls_down_in_neutral(sim, ramp_world):
+    s = sim.request(gf.reset_request(scene(30.0, 0.0, 0.0), actuator(), HZ, 0, Gear.PARK, world=ramp_world))
+    assert s["y"] == pytest.approx(_ramp(30.0), abs=1e-3) and s["pitch"] == pytest.approx(math.atan(0.06), abs=1e-3)
+    assert vstate(s).pose.position.z == pytest.approx(_ramp(30.0), abs=1e-3)
+    s = run(sim, 2.0, 0.0)[-1]                                       # parked on 6 %: held
+    assert pose(s)[0] == pytest.approx(30.0, abs=1e-3) and s["ground_misses"] == 0
+    s = run(sim, 0.5, 0.0, gear=Gear.NEUTRAL)[-1]
+    assert s["gear"] == int(Gear.NEUTRAL)
+    v0 = vstate(s).twist.linear.x
+    s = run(sim, 1.0, 0.0)[-1]                                       # rolls back down the grade
+    v1 = vstate(s).twist.linear.x
+    roll = CFG["vehicle"]["actuator"].get("rolling_resistance") or 0.0
+    assert (v1 - v0) == pytest.approx(-9.81 * (math.sin(math.atan(0.06)) - roll), rel=0.05)
+    x = pose(s)[0]
+    assert s["y"] == pytest.approx(_ramp(x), abs=0.01)
+    assert s["contacts"] == 0
+
+
+def test_vehicle_drives_up_under_a_high_deck_edge_and_stops_at_a_low_one(sim, ramp_world):
+    s = sim.request(gf.reset_request(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, Gear.DRIVE, world=ramp_world))
+    assert s["y"] == pytest.approx(0.0, abs=1e-3)
+    err = 0.0
+    for _ in range(2000):
+        s = sim.step(2, 1.0 if vstate(s).twist.linear.x < 4.0 else 0.0, 0.0, int(Gear.DRIVE))
+        err = max(err, abs(s["y"] - float(_ramp(pose(s)[0]))))
+        if s["contacts"]:
+            break
+    assert err < 0.01 and s["ground_misses"] == 0
+    assert s["contact_names"] == ["building"]                         # not the high one at x = 30 m
+    x = pose(s)[0]
+    assert x + VP.wheel_base + VP.front_overhang == pytest.approx(80.0, abs=0.2)
 
 
 # ------------------------------------------------------------------ determinism

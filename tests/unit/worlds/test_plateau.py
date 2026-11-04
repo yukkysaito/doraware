@@ -3,6 +3,7 @@ import json
 
 import numpy as np
 import pytest
+import shapely
 
 from doraware.worlds.check import check_spawn_points
 from doraware.worlds.gltf import read_glb_json
@@ -36,7 +37,9 @@ def test_reader_gets_lods_textures_and_functions(tmp_path):
     assert {p.kind for p in b.lods[2]} == {"wall", "roof", "ground"}
     assert set(tex) == {"w0_r"} and tex["w0_r"].uv.shape == (4, 2)
     objs, _ = read_citygml(tmp_path / "x" / f"udx/tran/{fx.MESH}_tran_6697_op.gml")
-    (r,) = objs
+    r, bridge, _, expressway, _ = objs
+    assert (r.function, r.usage, r.section) == ("1", "9", "1")                # Road_function, Road_usage
+    assert (bridge.section, expressway.function) == ("3", "5")              # 橋梁; 都市高速道路
     assert [p.function for p in r.lods[2]] == ["1000", "2000"]
     assert [road_surface(p.kind, p.function) for p in r.lods[2]] == ["carriageway", "sidewalk"]
 
@@ -48,27 +51,31 @@ def test_reader_rejects_other_crs(tmp_path):
         read_citygml(p)
 
 
-def test_prepare_flattens_and_places_everything_in_the_map_frame(prepared):
+def test_prepare_places_everything_in_the_map_frame_at_real_heights(prepared):
     d, out, m = prepared
-    assert load_manifest(out).name == "testworld" and m.flattened and m.attribution
-    assert {layer.kind for layer in m.layers} == {"buildings", "roads"}
+    assert load_manifest(out).name == "testworld" and not m.flattened and m.attribution and m.ground
+    assert {layer.kind for layer in m.layers} == {"buildings", "terrain", "roads", "bridges"}
+    assert abs(m.origin_height - fx.terrain(0.0, 0.0)) < 1e-3                 # datum: the terrain at the origin
     xmin, xmax, ymin, ymax = m.bounds
-    assert xmin <= -20 and xmax >= 40 and ymin <= -4 and ymax >= 13
-    # building mesh: Godot frame, base on the ground (flattened), height kept
-    doc = read_glb_json(out / m.layers[0].file)
-    acc = [a for a in doc["accessors"] if "min" in a]
-    lo = np.min([a["min"] for a in acc], axis=0)
-    hi = np.max([a["max"] for a in acc], axis=0)
-    assert abs(lo[1]) < 1e-3 and abs(hi[1] - fx.HEIGHT) < 1e-3               # Y up: 0 .. height
-    assert abs(lo[0] - 5) < 0.05 and abs(hi[0] - 30) < 0.05                  # X = map x (building .. canopy)
-    assert abs(lo[2] + 13) < 0.05 and abs(hi[2] - 3) < 0.05                  # Z = -map y
-    pos = _positions(out / m.layers[0].file)
+    assert xmin <= -40 and xmax >= 80 and ymin <= -4 and ymax >= 60
+    # building mesh: Godot frame, at its surveyed height above the datum
+    blayer = next(layer for layer in m.layers if layer.kind == "buildings")
+    pos = _positions(out / blayer.file)
+    dz = fx.BASE - m.origin_height
+    house = pos[(pos[:, 0] < 15.05) & (pos[:, 2] < -4.95)]                   # x 5..15, y 5..13
+    assert abs(house[:, 1].min() - dz) < 1e-3 and abs(house[:, 1].max() - (dz + fx.HEIGHT)) < 1e-3
+    assert abs(pos[:, 0].min() - 5) < 0.05 and abs(pos[:, 0].max() - 30) < 0.05   # X = map x (building .. canopy)
+    assert abs(pos[:, 2].min() + 13) < 0.05 and abs(pos[:, 2].max() - 3) < 0.05   # Z = -map y
     under = pos[(pos[:, 0] > 24.9) & (pos[:, 0] < 30.1) & (pos[:, 2] > -3.1) & (pos[:, 2] < 3.1)]
-    assert len(under) and np.allclose(under[:, 1], 4.0, atol=1e-3)           # canopy: only its roof, at 4 m
+    roof = fx.CANOPY_Z[1] - m.origin_height
+    assert len(under) and np.allclose(under[:, 1], roof, atol=1e-3)           # canopy: only its roof
+    doc = read_glb_json(out / blayer.file)
     assert any(mat["pbrMetallicRoughness"].get("baseColorTexture") for mat in doc["materials"])
-    # footprints (collision) and road surfaces in the map frame
-    fp = {p["id"]: p for p in json.loads((out / m.collision).read_text())["polygons"]}
+    # footprints (collision) with base and top heights, road surfaces with their level, in the map frame
+    col = json.loads((out / m.collision).read_text())
+    fp = {p["id"]: p for p in col["polygons"]}
     assert set(fp) == {"bldg_test", "bldg_parts"}                            # the canopy is not a wall
+    assert abs(fp["bldg_test"]["base"] - dz) < 1e-3 and abs(fp["bldg_test"]["top"] - dz - fx.HEIGHT) < 1e-3
     whole = np.array(fp["bldg_parts"]["points"])                             # both parts, one outline
     assert np.allclose(whole.min(axis=0), [20, 8], atol=0.05) and np.allclose(whole.max(axis=0), [28, 12], atol=0.05)
     pts = np.array(fp["bldg_test"]["points"])
@@ -76,7 +83,53 @@ def test_prepare_flattens_and_places_everything_in_the_map_frame(prepared):
     assert np.allclose(pts.min(axis=0), [5, 5], atol=0.05) and np.allclose(pts.max(axis=0), [15, 13],
                                                                                              atol=0.05)
     surf = json.loads((out / m.surfaces).read_text())["polygons"]
-    assert sorted(s["class"] for s in surf) == ["carriageway", "sidewalk"]
+    assert sorted((s["id"], s["class"], s["level"]) for s in surf) == [
+        ("tran_beyond", "carriageway", "ground"), ("tran_bridge", "carriageway", "bridge"),
+        ("tran_expressway", "carriageway", "expressway"), ("tran_side", "carriageway", "ground"),
+        ("tran_test", "carriageway", "ground"), ("tran_test", "sidewalk", "ground")]
+    assert any("ESTIMATED" in n and "expressway" in n for n in m.notes)
+
+
+def _ground(out, m, x, y):
+    """Heights (map z, sorted) of the ground surfaces (ground.bin) at map (x, y)."""
+    t = np.fromfile(out / m.ground, "<f4").reshape(-1, 3, 3).astype(float)
+    t = np.stack([t[..., 0], -t[..., 2], t[..., 1]], -1)                     # Godot -> map
+    a, v0, v1 = t[:, 0], t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]
+    den = v0[:, 0] * v1[:, 1] - v1[:, 0] * v0[:, 1]
+    ok = np.abs(den) > 1e-12
+    u = ((x - a[:, 0]) * v1[:, 1] - v1[:, 0] * (y - a[:, 1])) / np.where(ok, den, 1)
+    v = (v0[:, 0] * (y - a[:, 1]) - (x - a[:, 0]) * v0[:, 1]) / np.where(ok, den, 1)
+    hit = ok & (u >= -1e-9) & (v >= -1e-9) & (u + v <= 1 + 1e-9)
+    return np.unique(np.round(a[hit, 2] + u[hit] * v0[hit, 2] + v[hit] * v1[hit, 2], 2))
+
+
+def test_ground_terrain_bridge_and_estimated_expressway(prepared):
+    d, out, m = prepared
+    h0 = m.origin_height
+    # terrain: the DEM (linear between the TIN vertices, 10 m apart here: exact on the plane)
+    assert np.allclose(_ground(out, m, 22.0, -1.0), fx.terrain(22.0, -1.0) - h0, atol=0.02)
+    # the bridge spans the canal at the height of the roads at its ends, the canal bed is below it
+    canal, deck = _ground(out, m, 50.0, 0.0)
+    assert deck - canal > 3.0
+    ends = (fx.terrain(40.0, 0.0) + fx.terrain(60.0, 0.0)) / 2.0 - h0
+    assert abs(deck - ends) < 0.3
+    # the expressway (no heights in the data) is placed 12 m above the terrain: an estimate
+    ground, exp = _ground(out, m, 4.0, 35.0)
+    assert abs(ground - (fx.terrain(4.0, 35.0) - h0)) < 0.05 and abs(exp - ground - 12.0) < 0.05
+    # barriers: along the bridge's sides, not across its ends (it joins the roads at grade there),
+    # all around the expressway (its ramps are not in the data); none blocks the side road below
+    col = json.loads((out / m.collision).read_text())
+    bars = [shapely.LineString(b["points"]) for b in col["barriers"]]
+    assert not any(b.intersects(shapely.LineString([(40.0, -3.0), (40.0, 3.0)])) for b in bars)
+    assert not any(b.intersects(shapely.LineString([(60.0, -3.0), (60.0, 3.0)])) for b in bars)
+    assert any(b.distance(shapely.Point(50.0, 4.0)) < 0.1 for b in bars)
+    assert any(b.distance(shapely.Point(50.0, -4.0)) < 0.1 for b in bars)
+    side = shapely.Polygon(fx.SIDE_ROAD).buffer(-0.3)
+    for b in col["barriers"]:
+        p, bottom = np.asarray(b["points"]), np.asarray(b["bottom"])
+        for k in range(len(p) - 1):
+            if shapely.LineString(p[k:k + 2]).intersects(side):
+                assert min(bottom[k], bottom[k + 1]) - (fx.terrain(*p[k]) - h0) > 5.0
 
 
 def _positions(glb):
@@ -113,3 +166,17 @@ def test_parameters_are_validated(tmp_path):
         PlateauSource(dict(d["plateau"], mesh_codes=[5339]), d)
     with pytest.raises(ValueError, match="attribution"):
         PlateauSource(dict(d["plateau"], attribution=[]), d)
+
+
+def test_manifest_checks_the_ground_file_and_format(prepared):
+    from doraware.worlds.manifest import FORMAT, OutdatedWorld
+    d, out, m = prepared
+    with open(out / m.ground, "ab") as f:
+        f.write(b"\0" * 8)                                                   # not whole triangles
+    with pytest.raises(ValueError, match="float32 triangles"):
+        load_manifest(out)
+    raw = json.loads((out / "manifest.json").read_text())
+    raw["format"] = FORMAT - 1                                                # prepared by an older doraware
+    (out / "manifest.json").write_text(json.dumps(raw))
+    with pytest.raises(OutdatedWorld, match="--force"):
+        load_manifest(out)

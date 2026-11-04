@@ -15,10 +15,18 @@ simulator loads; the manifest is the contract between the two:
   (``{"polygons": [{"id", "class", "points", "holes"}]}``; classes
   ``carriageway``, ``sidewalk``, ``median``, ``parking``, ``track``): where a
   vehicle may start, and the raw material for lane maps later.
+  Polygons may give ``base`` / ``top`` heights (map z, metres; walls span
+  them); ``barriers`` are open wall polylines ``{"id", "points", "bottom",
+  "top"}`` with heights per point (the edges of bridge and elevated decks).
+* ``ground``: the drivable ground for the simulator, little-endian float32
+  triangles ``(n, 3 vertices, 3)`` in the **Godot frame** (terrain and deck
+  tops); the vehicle follows its height. "" = level ground at z = 0.
 * ``origin_*``: the geodetic origin of the map frame (local Transverse
-  Mercator, ``worlds/geo.py``) and the height datum subtracted from heights.
-* ``flattened``: true if the world was brought onto the ground plane (the
-  simulator's vehicle dynamics are planar): every object stands on z = 0.
+  Mercator, ``worlds/geo.py``) and the height datum subtracted from heights
+  (``origin_height``, e.g. the terrain height at the origin, T.P.).
+* ``flattened``: true if the world was brought onto the ground plane: every
+  object stands on z = 0. ``estimated_heights``: some heights are estimates, not
+  data (the GUI says so; the notes say which).
 * ``attribution``: credit lines that must be shown with the world (README,
   GUI). ``sources``: where the data came from and under which terms.
 """
@@ -29,7 +37,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-FORMAT = 2     # 2: footprints with all building parts and holes, raised sidewalks with kerbs
+FORMAT = 3     # 2: footprints with all parts and holes; 3: terrain, real heights, ground, barriers
 
 
 class OutdatedWorld(ValueError):
@@ -57,7 +65,9 @@ class WorldManifest:
     layers: List[WorldLayer] = field(default_factory=list)
     collision: str = ""             # JSON of footprints (map frame), relative; "" = none
     surfaces: str = ""              # JSON of road / ground surfaces (map frame), relative; "" = none
+    ground: str = ""                # float32 ground triangles (Godot frame), relative; "" = level ground
     flattened: bool = True
+    estimated_heights: bool = False
     attribution: List[str] = field(default_factory=list)
     sources: List[Dict[str, Any]] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
@@ -77,9 +87,11 @@ class WorldManifest:
                 raise ValueError(f"world {self.name!r}: layer {layer.name!r} has unknown kind {layer.kind!r}")
             if not (directory / layer.file).is_file():
                 raise ValueError(f"world {self.name!r}: missing layer file {layer.file}")
-        for f in (self.collision, self.surfaces):
+        for f in (self.collision, self.surfaces, self.ground):
             if f and not (directory / f).is_file():
                 raise ValueError(f"world {self.name!r}: missing file {f}")
+        if self.ground and (directory / self.ground).stat().st_size % 36:
+            raise ValueError(f"world {self.name!r}: {self.ground} is not a whole number of float32 triangles")
 
     def save(self, directory: Path) -> Path:
         directory = Path(directory)

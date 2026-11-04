@@ -43,11 +43,18 @@ def test_city_scenario_and_reset_request(world, capsys):
                            keyboard_operator=True)
     w = req["scene"]["world"]
     assert "goal" not in req["scene"] and req["keyboard_operator"] is True    # free drive: no goal shown
-    assert [layer["kind"] for layer in w["layers"]] == ["buildings", "roads"]
-    assert all(layer["file"].startswith("/") for layer in w["layers"])
-    assert len(w["walls"]) == 2                                              # the canopy has no walls
-    assert min(p[1] for wall in w["walls"] for p in wall) == pytest.approx(-13.0, abs=0.05)   # Godot Z = -map y
-    assert w["attribution"] == ["test data, no attribution needed"]
+    assert [layer["kind"] for layer in w["layers"]] == ["buildings", "terrain", "roads", "bridges"]
+    assert all(layer["file"].startswith("/") for layer in w["layers"]) and w["ground"].startswith("/")
+    buildings = [wall for wall in w["walls"] if wall["closed"]]
+    assert len(buildings) == 2                                               # the canopy has no walls
+    assert min(p[1] for wall in buildings for p in wall["points"]) == pytest.approx(-13.0, abs=0.05)  # Z = -map y
+    for wall in buildings:                                                   # from below the base to the top
+        base = fx.BASE - 2.5
+        assert wall["bottom"] == pytest.approx([base - gf.WALL_BELOW] * len(wall["points"]), abs=1e-3)
+        assert min(wall["top"]) >= base + gf.WALL_MIN_HEIGHT - 1e-3
+    barriers = [wall for wall in w["walls"] if not wall["closed"]]           # bridge sides, expressway
+    assert barriers and all(len(b["points"]) == len(b["bottom"]) == len(b["top"]) for b in barriers)
+    assert w["attribution"] == ["test data, no attribution needed"] and w["estimated"] is True
 
 
 def test_operator_from_a_state_reply():

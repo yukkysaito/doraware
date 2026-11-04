@@ -14,6 +14,7 @@ const Protocol = preload("res://scripts/protocol.gd")
 const Vehicle = preload("res://scripts/sim/vehicle.gd")
 const Actor = preload("res://scripts/sim/actor.gd")
 const WorldWalls = preload("res://scripts/sim/world_walls.gd")
+const WorldGround = preload("res://scripts/sim/world_ground.gd")
 const Gui = preload("res://scripts/gui/gui.gd")
 
 const GUI_WAIT_USEC := 4000
@@ -35,7 +36,8 @@ var contact_names: Array[String] = []
 var quitting := false
 var _chunk_t0 := 0
 var last_state: Dictionary = {}
-var world_walls: Node = null           # static walls of the scene's world (building footprints)
+var world_walls: Node = null           # static walls of the scene's world (buildings, deck barriers)
+var world_ground: Node = null          # drivable ground of the scene's world (terrain, decks)
 var keyboard_operator := false         # report the GUI keyboard's controls with each state
 
 
@@ -154,7 +156,7 @@ func _send_state() -> void:
 	proto.send(s)
 	last_state = s
 	if gui != null and vehicle != null:
-		gui.add_trail_point(s.x, s.z)
+		gui.add_trail_point(s.x, s.z, s.y)
 
 
 func _reset(msg: Dictionary) -> void:
@@ -181,12 +183,19 @@ func _reset(msg: Dictionary) -> void:
 	if world_walls != null:
 		world_walls.free()
 		world_walls = null
+	if world_ground != null:
+		world_ground.free()
+		world_ground = null
 	var scene: Dictionary = msg.get("scene", {})
 	var world: Dictionary = scene.get("world", {})
 	if not world.is_empty():
 		world_walls = WorldWalls.new()
 		world_walls.setup(world.get("walls", []))
 		add_child(world_walls)
+		if str(world.get("ground", "")) != "":
+			world_ground = WorldGround.new()
+			world_ground.setup(str(world.ground))
+			add_child(world_ground)
 	keyboard_operator = bool(msg.get("keyboard_operator", false)) and gui != null
 	var i := 0
 	for ob in scene.get("obstacles", []):
@@ -202,8 +211,10 @@ func _reset(msg: Dictionary) -> void:
 	vehicle.name = "ego"
 	vehicle.setup(msg.get("vehicle", {}), msg.get("actuator", {}), dt, int(msg.get("seed", 0)),
 		float(init.get("x", 0.0)), float(init.get("z", 0.0)), float(init.get("rot_y", 0.0)),
-		int(init.get("gear", Vehicle.GEAR_PARK)))
+		int(init.get("gear", Vehicle.GEAR_PARK)), world_ground != null)
 	add_child(vehicle)
+	if world_ground != null and not vehicle.follow_ground():
+		push_error("doraware_sim: no world ground below the start pose; the vehicle stays at height 0")
 	vehicle.body_entered.connect(_on_body_entered)
 	if gui != null:
 		gui.build_scene(scene, msg.get("vehicle", {}), vehicle, actors, keyboard_operator)

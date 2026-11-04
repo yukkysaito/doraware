@@ -1,10 +1,14 @@
 ## Vehicle chassis: RigidBody3D (Jolt) with origin at the rear axle center.
-## See docs/architecture.md §8. Planar: linear Y and angular X/Z locked, no
-## gravity (static axle loads are computed analytically). Each physics step
+## See docs/architecture.md §8. Planar dynamics: linear Y and angular X/Z locked,
+## no gravity (static axle loads are computed analytically). Each physics step
 ## `physics_step()` advances the actuators, gear logic and signal lamps and
 ## applies the net tire force/torque at the center of gravity; Jolt integrates
 ## the motion. Signal lamps (turn indicators, hazard lights) never affect motion.
-## The pose/velocity are written only by `setup()` (reset).
+## The pose/velocity are written only by `setup()` (reset), except, in a world
+## with a ground (`follow_ground()`), the height: linear Y is not locked and each step the rear and front axle points are put on the ground below them
+## (ray casts): the vertical velocity is set so the step ends at the rear axle's
+## ground height, and the grade (pitch) adds the slope force -m g sin(pitch)
+## along the vehicle. Without a ground nothing of this runs.
 extends RigidBody3D
 
 const Actuator = preload("res://scripts/sim/actuator.gd")
@@ -13,6 +17,9 @@ const Tire = preload("res://scripts/sim/tire.gd")
 enum { GEAR_NONE = 0, GEAR_PARK = 1, GEAR_REVERSE = 2, GEAR_NEUTRAL = 3, GEAR_DRIVE = 4 }
 enum { TURN_OFF = 0, TURN_LEFT = 1, TURN_RIGHT = 2 }
 const G := 9.81
+const GROUND_LAYER := 4                # world_ground.gd
+const GROUND_ABOVE := 2.0              # [m] ground ray from this far above the axle ...
+const GROUND_BELOW := 4.0              # [m] ... to this far below it (larger steps are not followed)
 
 var p: Dictionary = {}                 # VehicleParameters
 var act := Actuator.new()
@@ -27,6 +34,9 @@ var turn_indicator := TURN_OFF         # latched signal command (architecture §
 var hazard_lights := false
 var left_lamp_on := false              # lamp outputs during the last physics step
 var right_lamp_on := false
+var on_ground := false                 # following a world ground (follow_ground())
+var pitch := 0.0                       # [rad] nose-up grade angle from the axle heights
+var ground_misses := 0                 # steps on which an axle found no ground in reach
 
 var _shift_time := 0.3
 var _shift_max_speed := 0.05
@@ -37,8 +47,9 @@ var _flash_half_period := 1.0 / 3.0    # [s] flasher on (and off) time
 var _flash_steps := 0                  # physics steps since the active signal function changed
 
 
+## `ground`: the scene has a world ground (follow_ground() is called after entering the tree).
 func setup(params: Dictionary, actuator_cfg: Dictionary, step_dt: float, seed: int,
-		x: float, z: float, rot_y: float, initial_gear: int) -> void:
+		x: float, z: float, rot_y: float, initial_gear: int, ground: bool = false) -> void:
 	p = params
 	dt = step_dt
 	var L: float = p.wheel_base
@@ -57,7 +68,7 @@ func setup(params: Dictionary, actuator_cfg: Dictionary, step_dt: float, seed: i
 	center_of_mass = Vector3(cog, 0.0, 0.0)
 	var iz: float = p.yaw_inertia
 	inertia = Vector3(iz, iz, iz)       # only the yaw (Y) component is free
-	axis_lock_linear_y = true
+	axis_lock_linear_y = not ground       # with a ground the height follows it (vertical velocity)
 	axis_lock_angular_x = true
 	axis_lock_angular_z = true
 	contact_monitor = true
@@ -107,6 +118,76 @@ func setup(params: Dictionary, actuator_cfg: Dictionary, step_dt: float, seed: i
 	gear_refusals = 0
 	wheel_angles = [0.0, 0.0]
 	_v_before = [0.0, 0.0]
+	on_ground = false
+	pitch = 0.0
+	ground_misses = 0
+	_front_y = 0.0
+
+
+var _front_y := 0.0
+
+
+## Start following the world's ground (after entering the tree). The vehicle is
+## put on the *lowest* ground surface below its axles (at grade, not on a deck
+## above). Returns false if there is no ground below the rear axle.
+func follow_ground() -> bool:
+	var k := kinematics()
+	var y_rear := _ray(k.x, k.z, -1.0e4, 1.0e4)
+	if is_nan(y_rear):
+		return false
+	var front := _front_point(k)
+	var y_front := _ray(front.x, front.y, -1.0e4, 1.0e4)
+	_front_y = y_rear if is_nan(y_front) else y_front
+	on_ground = true
+	# the node and the physics server: the node's transform (from setup) would otherwise be
+	# applied to the body again at the next physics step
+	var xf: Transform3D = PhysicsServer3D.body_get_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM)
+	xf.origin.y = y_rear
+	transform = xf
+	PhysicsServer3D.body_set_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, xf)
+	pitch = atan2(_front_y - y_rear, float(p.wheel_base))
+	return true
+
+
+func _front_point(k: Dictionary) -> Vector2:
+	var L: float = p.wheel_base
+	return Vector2(k.x + L * k.c, k.z - L * k.s)
+
+
+## Height of the first ground surface hit by a vertical ray from y0 to y1 (NAN: none).
+## A ray exactly along a shared triangle edge can slip through the mesh: on a miss
+## it is cast once more 1 mm beside the point.
+func _ray(x: float, z: float, y0: float, y1: float) -> float:
+	var space := get_world_3d().direct_space_state
+	for d in [0.0, 0.001]:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(x + d, y0, z + 0.7 * d), Vector3(x + d, y1, z + 0.7 * d),
+			GROUND_LAYER)
+		q.hit_back_faces = true
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			return float(hit.position.y)
+	return NAN
+
+
+## Put both axles on the ground near their current heights: this step ends at
+## the rear axle's ground height (vertical velocity), pitch from both axles.
+func _follow(k: Dictionary) -> void:
+	var rid := get_rid()
+	var y: float = float(PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM).origin.y)
+	var y_rear := _ray(k.x, k.z, y + GROUND_ABOVE, y - GROUND_BELOW)
+	var front := _front_point(k)
+	var y_front := _ray(front.x, front.y, _front_y + GROUND_ABOVE, _front_y - GROUND_BELOW)
+	if is_nan(y_rear) or is_nan(y_front):
+		ground_misses += 1                    # keep the last height of the axle without ground
+	if is_nan(y_rear):
+		y_rear = y
+	if is_nan(y_front):
+		y_front = _front_y
+	_front_y = y_front
+	pitch = atan2(y_front - y_rear, float(p.wheel_base))
+	var v: Vector3 = PhysicsServer3D.body_get_state(rid, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY)
+	v.y = (y_rear - y) / dt
+	PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, v)
 
 
 static func gear_direction(g: int) -> int:
@@ -140,6 +221,8 @@ func kinematics() -> Dictionary:
 
 func physics_step(cmd: Dictionary) -> void:
 	var k := kinematics()
+	if on_ground:
+		_follow(k)
 	_v_before = [k.ra_x, k.ra_z]
 	var speed := sqrt(k.ra_x * k.ra_x + k.ra_z * k.ra_z)
 	var emergency := bool(cmd.get("emergency", false))
@@ -182,12 +265,16 @@ func physics_step(cmd: Dictionary) -> void:
 		wheels.append({"px": w.px, "py": w.py, "fz": w.fz,
 			"angle": wheel_angles[i - 2] if i >= 2 else 0.0,
 			"drive": share * drive_acc, "brake": brake})
+	var grade := 0.0                         # slope force along the vehicle (x fwd) [N]
+	if on_ground:
+		grade = -float(p.mass) * G * sin(pitch)
 	var res := Tire.solve([k.ux, k.uy, k.w], wheels, p.mass, p.yaw_inertia,
-		p.tire_friction, p.cornering_stiffness, dt)
+		p.tire_friction, p.cornering_stiffness, dt, [grade, 0.0, 0.0])
 	wheel_forces = res.wheel_forces
 	# vehicle frame (x fwd, y left) -> Godot world
-	var fwx: float = res.fx * k.c - res.fy * k.s
-	var fwz: float = -res.fx * k.s - res.fy * k.c
+	var fx: float = res.fx + grade
+	var fwx: float = fx * k.c - res.fy * k.s
+	var fwz: float = -fx * k.s - res.fy * k.c
 	apply_central_force(Vector3(fwx, 0.0, fwz))
 	apply_torque(Vector3(0.0, res.mz, 0.0))
 
@@ -251,6 +338,8 @@ func state_fields() -> Dictionary:
 	var az: float = (k.ra_z - _v_before[1]) / dt
 	return {
 		"x": k.x, "z": k.z, "rot_y": k.yaw,
+		"y": float(PhysicsServer3D.body_get_state(get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM).origin.y),
+		"pitch": pitch, "ground_misses": ground_misses,
 		"v_local": [vlx, 0.0, vlz],
 		"ang_vel_y": k.w,
 		"accel_local": [ax * c - az * s, 0.0, ax * s + az * c],

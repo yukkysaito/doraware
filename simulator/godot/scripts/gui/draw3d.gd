@@ -53,17 +53,20 @@ class Batch:
 			return Vector2(q.x, q.z)
 		return Vector2(float(q[0]), float(q[1]))
 
-	## Flat ribbon along `pts` ([x, z] / Vector2 / Vector3) at height `y`.
+	## Flat ribbon along `pts` ([x, z] / Vector2 at height `y`; Vector3 world
+	## points at their own height + `y`).
 	## `colors`: one colour per point (or empty: `color`). At a reversal (cusp)
 	## the ribbon keeps the incoming side, so it never folds over itself.
 	func ribbon(pts: Array, width: float, y: float, color: Color, colors: Array = []) -> void:
 		var p: Array[Vector2] = []
 		var c: Array[Color] = []
+		var ys: Array[float] = []
 		for i in pts.size():
 			var v := to_xz(pts[i])
 			if p.is_empty() or p[p.size() - 1].distance_to(v) > 1e-4:
 				p.append(v)
 				c.append(colors[i] if i < colors.size() else color)
+				ys.append(y + (float(pts[i].y) if pts[i] is Vector3 else 0.0))
 		if p.size() < 2:
 			return
 		var h := width / 2.0
@@ -80,8 +83,8 @@ class Batch:
 				t = t.normalized()
 				k = clampf(1.0 / maxf(t.dot(t_in), 1e-3), 1.0, 2.0)   # limited miter
 			var n := Vector2(-t.y, t.x) * h * k
-			left.append(Vector3(p[i].x + n.x, y, p[i].y + n.y))
-			right.append(Vector3(p[i].x - n.x, y, p[i].y - n.y))
+			left.append(Vector3(p[i].x + n.x, ys[i], p[i].y + n.y))
+			right.append(Vector3(p[i].x - n.x, ys[i], p[i].y - n.y))
 		for i in p.size() - 1:
 			_quad(left[i], right[i], left[i + 1], right[i + 1], c[i], c[i + 1])
 

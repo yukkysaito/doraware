@@ -119,15 +119,17 @@ def test_atlas_packs_and_remaps_into_each_slot(tmp_path):
     assert a.encode(0)[:2] == b"\xff\xd8"                     # JPEG
 
 
-def test_kerbs_face_away_from_the_raised_surface():
-    from doraware.worlds.plugins.plateau.source import _kerb
-    square = np.array([[0, 0], [4, 0], [4, 4], [0, 4]], float)            # counter-clockwise
-    for ring, hole, inward in ((square, False, False), (square[::-1], False, False),
-                               (square, True, True), (square[::-1], True, True)):
-        v, q = _kerb(ring, 0.15, hole=hole)
-        tri = v[q]
-        n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-        centre = tri.mean(axis=1)[:, :2] - [2.0, 2.0]
-        outward = np.sum(n[:, :2] * centre, axis=1) > 0
-        assert np.all(outward != inward) and np.allclose(n[:, 2], 0.0)
-        assert np.isclose(v[:, 2].max(), 0.15)
+def test_side_faces_face_away_from_the_polygon():
+    import shapely
+    from doraware.worlds.plugins.plateau.ground import rings_out, side_faces
+    outer = [[0, 0], [8, 0], [8, 8], [0, 8]]
+    hole = [[3, 3], [5, 3], [5, 5], [3, 5]]
+    for ext, h in ((outer, hole), (outer[::-1], hole[::-1])):              # either input orientation
+        for k, ring in enumerate(rings_out(shapely.Polygon(ext, [h]))):
+            v, q = side_faces(ring, np.zeros(len(ring)), np.full(len(ring), 0.15), closed=True, facing_right=True)
+            tri = v[q]
+            n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+            centre = tri.mean(axis=1)[:, :2] - [4.0, 4.0]
+            outward = np.sum(n[:, :2] * centre, axis=1) > 0                  # away from the square's centre
+            assert np.all(outward == (k == 0)) and np.allclose(n[:, 2], 0.0)   # the hole's faces point into it
+            assert np.isclose(v[:, 2].max(), 0.15) and len(q) == 2 * len(ring)

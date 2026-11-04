@@ -105,6 +105,18 @@ def test_state_to_vehicle_state():
     assert vs.acceleration.y == pytest.approx(-0.4)
     assert vs.steering_angle == -0.1  # steering sign unchanged (+left in both frames)
     assert vs.gear == Gear.REVERSE
+    assert vs.pose.position.z == 0.0 and vs.pose.orientation.x == vs.pose.orientation.y == 0.0   # planar
+
+
+def test_state_on_a_world_ground_has_height_and_grade():
+    state = {"time": 0.5, "x": 1.0, "z": -2.0, "rot_y": 0.5, "y": 3.25, "pitch": 0.06,     # 6 % up, nose up
+             "v_local": [1.0, 0.0, 0.0], "ang_vel_y": 0.0, "accel_local": [0.0, 0.0, 0.0], "steer": 0.0,
+             "gear": 4}
+    vs = gf.state_to_vehicle_state(state)
+    assert vs.pose.position.z == 3.25 and vs.pose.xyyaw() == pytest.approx((1.0, 2.0, 0.5))
+    q = vs.pose.orientation
+    nose_z = 2.0 * (q.x * q.z - q.w * q.y)              # z of the rotated base_link x axis
+    assert nose_z == pytest.approx(math.sin(0.06))      # REP 103 pitch -0.06: nose up
 
 
 def test_reset_request_scene_conversion():

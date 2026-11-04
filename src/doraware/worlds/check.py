@@ -47,7 +47,7 @@ def check_spawn_points(definition: Dict[str, Any], directory: Path, manifest: Wo
     if manifest.surfaces:
         data = json.loads((Path(directory) / manifest.surfaces).read_text(encoding="utf-8"))
         polys = [shapely.Polygon(p["points"], p.get("holes") or []).buffer(0)
-                 for p in data["polygons"] if p["class"] in DRIVABLE]
+                 for p in data["polygons"] if p["class"] in DRIVABLE and p.get("level", "ground") == "ground"]
         drivable = unary_union(polys) if polys else shapely.Polygon()
     if manifest.collision:
         data = json.loads((Path(directory) / manifest.collision).read_text(encoding="utf-8"))
