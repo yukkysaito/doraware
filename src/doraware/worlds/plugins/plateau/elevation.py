@@ -324,16 +324,17 @@ class RoadHeights:
             need = float(np.max(ground + self.p.crossing_clearance - deck))
             b.anchors = shapely.union_all([contacts] + level)     # the lift is zero at the ends and at level junctions
             d = float(shapely.distance(cross, b.anchors))
-            lift = min(max(need, 0.0), self.p.max_grade * d)      # no ramp steeper than max_grade
+            ramp = self.p.max_grade / np.sqrt(2.0)        # what the grade limit allows in every direction
+            lift = min(max(need, 0.0), ramp * d)          # (_limit_grade), so the planned lift is kept
             if float(np.min(deck - ground)) + lift < CLEARANCE:   # a car cannot pass below: a junction
                 b.junction, b.junction_z = cross, float(np.median(ground))
                 self.junctions += len(group)
                 met_cross = True
-                # from the abutments down to the road: max_grade, steeper if they are too close (reported)
+                # from the abutments down to the road: at `ramp`, steeper if they are too close (reported)
                 a = np.asarray(b.abutments)
                 d_cj = shapely.distance(shapely.points(a[:, :2]), cross)
                 drop = a[:, 2] - b.junction_z
-                b.junction_slope = self.p.max_grade
+                b.junction_slope = ramp
                 if np.any(drop > STEP):
                     steepest = float(np.max(drop[drop > STEP] / np.maximum(d_cj[drop > STEP], 1e-6)))
                     if steepest > DRIVABLE_GRADE:          # too steep to come down to it: met at its height
@@ -347,7 +348,7 @@ class RoadHeights:
                         self.joined += len(group)
                     else:
                         need = float(np.max(drop[drop > STEP] / np.maximum(d_cj[drop > STEP], 0.5)))
-                        if need > self.p.max_grade:
+                        if need > ramp:
                             b.junction_slope = need
                             self.steep_junction = max(self.steep_junction, need)
             elif lift > 0.0:
@@ -514,12 +515,13 @@ class RoadHeights:
 
     def _limit_grade(self, footprint: shapely.Geometry, group: List[int]) -> bool:
         """Make a bridge's deck no steeper than ``max_grade``: its heights on a DECK_GRID
-        grid are relaxed between their 8 neighbours' bounds (|dz| <= max_grade / sqrt 2 x
-        distance: the deck is interpolated on two triangles per cell, whose gradient can reach
-        sqrt 2 x the steps along the axes, so no point is steeper than max_grade; a straight
-        ramp along a grid axis gets 8.5 %, a diagonal one 12 %), with the heights where it meets roads kept
-        within JOINT_SLACK (abutments, level junctions, junctions) and its lift over crossed
-        roads as a lower bound, lowered where a ramp from the joints cannot reach it. Where
+        grid are relaxed between their 4 axis neighbours' bounds (|dz| <= max_grade / sqrt 2
+        per metre: the deck is interpolated on two triangles per cell, each with its legs
+        along the axes, so its gradient is at most sqrt 2 x that; a straight ramp gets 8.5 %
+        along a grid axis up to 12 % along a diagonal), with the heights where it meets
+        roads kept within JOINT_SLACK of those roads' own heights (abutments, level junctions,
+        junctions) and its lift over crossed roads as a lower bound, lowered where a ramp
+        from the joints cannot reach it (counted as less clearance). Where
         those cannot all hold, the steepest cell grade left is reported (``steep_bridge``).
         Returns whether the lift was lowered (less clearance than planned)."""
         lv = self.levels[group[0]]
@@ -533,33 +535,39 @@ class RoadHeights:
         inside = shapely.contains_xy(area, pts[:, 0], pts[:, 1]).reshape(gx.shape)
         z = self._bridge_raw(lv, pts).reshape(gx.shape)
         fixed = (shapely.distance(shapely.points(pts), lv.contacts) <= DECK_GRID).reshape(gx.shape)
-        for region in (lv.level, lv.junction):
-            if region is not None:
-                fixed |= shapely.contains_xy(region, pts[:, 0], pts[:, 1]).reshape(gx.shape)
+        joint = np.where(fixed, _idw(lv, pts).reshape(gx.shape), np.nan)   # the joined roads' own heights,
+        if lv.level is not None:                          # not the blended raw ones (a level junction near an
+            near = lv.level.buffer(DECK_GRID / 2.0)       # abutment must not pull that joint off its road);
+            m = shapely.contains_xy(near, pts[:, 0], pts[:, 1]).reshape(gx.shape)   # its edge points included
+            joint[m] = self.t.sample(gx[m], gy[m])
+            fixed |= m
+        if lv.junction is not None:
+            m = shapely.contains_xy(lv.junction.buffer(DECK_GRID / 2.0), pts[:, 0], pts[:, 1]).reshape(gx.shape)
+            joint[m] = lv.junction_z
+            fixed |= m
         floor = np.full(gx.shape, -np.inf)
         if lv.crossing is not None:
             over = shapely.contains_xy(lv.crossing, pts[:, 0], pts[:, 1]).reshape(gx.shape)
             floor[over] = z[over]
         free = inside.copy()                              # joint cells may move by JOINT_SLACK (< STEP: still open)
-        lo_bound = np.where(fixed, z - JOINT_SLACK, -np.inf)
-        hi_bound = np.where(fixed, z + JOINT_SLACK, np.inf)
-        g = self.p.max_grade / np.sqrt(2.0)               # per unit distance, in each of the 8 directions
-        steps = [(dy, dx, g * DECK_GRID * float(np.hypot(dx, dy)))
-                 for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dx, dy) != (0, 0)]
-        reach = np.where(fixed & inside, z, np.inf)        # the highest a max_grade ramp from the joints gets
-        for _ in range(5000):
-            new = reach.copy()
-            for dy, dx, d in steps:
-                n = np.roll(np.roll(reach, dy, 0), dx, 1)
-                ok = np.roll(np.roll(inside, dy, 0), dx, 1)
-                new = np.where(inside & ok, np.minimum(new, n + d), new)
-            if np.array_equal(new, reach):
-                break
-            reach = new
-        cut = bool(np.any(floor > reach + 0.01))          # a lift no ramp can reach is lowered (less clearance)
-        floor = np.minimum(floor, reach)
+        lo_bound = np.where(fixed, joint - JOINT_SLACK, -np.inf)
+        hi_bound = np.where(fixed, joint + JOINT_SLACK, np.inf)
+        z = np.where(fixed, np.clip(z, lo_bound, hi_bound), z)
+        g = self.p.max_grade / np.sqrt(2.0)               # per metre along each grid axis
+        steps = [(dy, dx, g * DECK_GRID) for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1))]
+        reach = _below(np.where(fixed & inside, hi_bound, np.inf), inside, g * DECK_GRID)   # the highest a ramp
+        cut = bool(np.any(floor > reach + 0.01))          # from the joints gets: a lift above it is lowered
+        floor = np.minimum(floor, reach)                  # (less clearance)
+        raw = np.maximum(z, floor)                        # start from a grade-limited shape near the raw one: the
+        z = np.where(inside, (_below(raw, inside, g * DECK_GRID)          # mean of the largest one below it and
+                              - _below(-raw, inside, g * DECK_GRID)) / 2.0, z)   # the smallest one above it
+        low = np.where(inside, np.maximum(floor, lo_bound), -np.inf)   # the envelopes of all grade-limited
+        low = -_below(-low, inside, g * DECK_GRID)        # decks within the bounds: clipped between them it
+        ok = low <= reach + 1e-9                          # stays grade-limited (exact, no iteration)
+        z = np.where(inside & ok, np.clip(z, low, reach), z)
+        conflict = bool(np.any(inside & ~ok))            # bounds no grade-limited deck meets: relaxed, reported
         best, since = np.inf, 0
-        for _ in range(5000):
+        for _ in range(5000 if conflict else 0):
             lo = np.full(z.shape, -np.inf)
             hi = np.full(z.shape, np.inf)
             for dy, dx, d in steps:
@@ -583,10 +591,10 @@ class RoadHeights:
                 if since >= 200:
                     break
         cell = inside[1:, 1:] & inside[1:, :-1] & inside[:-1, 1:] & inside[:-1, :-1]
-        dzx = np.maximum(np.abs(z[1:, 1:] - z[1:, :-1]), np.abs(z[:-1, 1:] - z[:-1, :-1])) / DECK_GRID
-        dzy = np.maximum(np.abs(z[1:, 1:] - z[:-1, 1:]), np.abs(z[1:, :-1] - z[:-1, :-1])) / DECK_GRID
-        left = float(np.hypot(dzx, dzy)[cell].max(initial=0.0))      # the steepest point (a bound)
-        if left > self.p.max_grade + 0.01:
+        lower = np.hypot(z[:-1, 1:] - z[:-1, :-1], z[1:, :-1] - z[:-1, :-1]) / DECK_GRID   # the two triangles
+        upper = np.hypot(z[1:, 1:] - z[1:, :-1], z[1:, 1:] - z[:-1, 1:]) / DECK_GRID       # of each cell
+        left = float(np.maximum(lower, upper)[cell].max(initial=0.0))    # (HeightField.sample)
+        if left > self.p.max_grade + 1e-3:
             self.steep_bridge = max(self.steep_bridge, left)
         deck = HeightField(float(gx[0, 0]), float(gy[0, 0]), DECK_GRID, z)
         for i in group:
@@ -602,6 +610,22 @@ class RoadHeights:
         for lv in self.levels:
             out[lv.kind] = out.get(lv.kind, 0) + 1
         return out
+
+
+def _below(v: np.ndarray, inside: np.ndarray, step: float) -> np.ndarray:
+    """The largest field <= ``v`` whose steps between axis neighbours inside ``inside``
+    are at most ``step`` (min-plus propagation; ``v`` may hold +inf: unconstrained)."""
+    out = v.copy()
+    for _ in range(sum(out.shape) * 4):
+        new = out.copy()
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+            n = np.roll(np.roll(out, dy, 0), dx, 1)
+            ok = np.roll(np.roll(inside, dy, 0), dx, 1)
+            new = np.where(inside & ok, np.minimum(new, n + step), new)
+        if np.array_equal(new, out):
+            break
+        out = new
+    return out
 
 
 def _idw(lv: RoadLevel, xy: np.ndarray) -> np.ndarray:
