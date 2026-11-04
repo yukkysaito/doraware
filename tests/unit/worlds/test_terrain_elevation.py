@@ -757,3 +757,108 @@ def test_a_steep_road_met_at_its_level_is_followed_and_its_grade_reported():
     h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
     assert h.levels[0].level is not None and _off_road(h, t, polys[3], polys[0]) == pytest.approx(0.0, abs=1e-6)
     assert h.steep_bridge == pytest.approx(0.15, abs=0.01)
+
+
+def test_a_merging_lane_along_a_bridge_with_ends_at_different_heights_is_joined():
+    """The lane is compared with the height the bridge's ends give it there (interpolated),
+    not with the median of its ends: here they differ by 4 m."""
+    t = _field(lambda x, y: np.where(x >= 100, 4.0, np.where((x > 40) & (x < 100) & (y < 4), -3.0, 0.0)),
+               (0.0, 140.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 100, 4), shapely.box(20, -4, 40, 4), shapely.box(100, -4, 120, 4),
+             shapely.box(40, 4, 62, 8)]                              # alongside the low end, at its height
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    assert h.joined_roads(0).intersects(polys[3].buffer(-0.5))
+    assert build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t).closed_joints == 0.0
+
+
+def test_tunnels_end_only_at_roads_at_grade_and_expressway_tunnels_are_not_carved(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from doraware.worlds.plugins.plateau.source import _Road
+    src = _source(tmp_path, monkeypatch)
+
+    def dem(x, y):                                                   # an embankment, a canal east of it
+        return np.where(np.abs(x) < 10.0, 5.0, np.where(x > 20.0, -4.0, 0.0))
+    t = _field(dem, (-60.0, 60.0, -30.0, 30.0), res=1.0)
+    owners = [SimpleNamespace(section="6", function="3"), SimpleNamespace(section="1", function="3"),
+              SimpleNamespace(section="3", function="3")]
+    roads = [_Road(0, "carriageway", shapely.box(-15, -3, 15, 3), "tunnel"),
+             _Road(1, "carriageway", shapely.box(-40, -3, -15, 3), "west"),
+             _Road(2, "carriageway", shapely.box(15, -3, 50, 3), "bridge over the canal")]
+    notes = []
+    src._carve_passages(t, roads, owners, notes)
+    assert float(t.sample(10.0, 0.0)) >= 0.0                         # not cut down towards the canal bed
+    assert any("one end only" in n for n in notes)
+    t = _field(dem, (-60.0, 60.0, -30.0, 30.0), res=1.0)
+    owners = [SimpleNamespace(section="6", function="5"), SimpleNamespace(section="1", function="3"),
+              SimpleNamespace(section="1", function="3")]                # an expressway section in a tunnel
+    roads[2] = _Road(2, "carriageway", shapely.box(15, -3, 50, 3), "east")
+    notes = []
+    src._carve_passages(t, roads, owners, notes)
+    assert float(t.sample(0.0, 0.0)) == pytest.approx(5.0) and any("expressway sections" in n for n in notes)
+
+
+def test_measured_faces_are_left_out_of_the_road_surfaces(tmp_path, monkeypatch):
+    import collections
+    import dataclasses
+    import plateau_fixture as fx
+    from doraware.worlds.plugins.plateau.citygml import CityObject, Polygon
+    src = _source(tmp_path, monkeypatch)
+    src.p = dataclasses.replace(src.p, road_lod=3)
+
+    def ring(pts):
+        return np.array([[*fx._ll(x, y), z] for x, y, z in pts])
+    flat = ring([(0, 0, 1.0), (10, 0, 1.0), (10, 6, 1.0), (0, 6, 1.0)])          # a surface
+    wall = ring([(0, 6, 1.0), (10, 6, 1.0), (10, 6.1, 3.0), (0, 6.1, 3.0)])      # a 95 % kerb face
+    obj = CityObject("r", "road", section="1", function="3",
+                     lods={3: [Polygon([flat], ["a"], "traffic"), Polygon([wall], ["b"], "traffic")]})
+    stats = collections.Counter()
+    roads, owners, raw = src._road_polygons([obj], stats)
+    assert len(roads) == 1 and stats["measured_faces"] == 1 and len(raw[0]) == 1
+
+
+def test_measured_decks_are_decided_on_the_dem_before_it_is_conditioned(tmp_path, monkeypatch):
+    """A measured surface up to 2.9 m above the DEM is a deck, even where the smoothing of a road
+    on a bank beside it raises the terrain under it to about 3 m (decided after, it would not be)."""
+    from types import SimpleNamespace
+    from doraware.worlds.plugins.plateau.source import _Road
+    src = _source(tmp_path, monkeypatch)
+    src.datum = 0.0
+    t = _field(lambda x, y: np.where(y >= 2.0, 3.0, 0.0), (-40.0, 40.0, -20.0, 20.0), res=1.0)
+    deck = np.array([[-20.0, 1.2, 3.5], [20.0, 1.2, 3.5], [20.0, 1.8, 3.5], [-20.0, 1.8, 3.5]])
+    roads = [_Road(0, "carriageway", shapely.box(-20, 1.2, 20, 1.8), "measured", deck),
+             _Road(1, "carriageway", shapely.box(-20, 1.9, 20, 6), "on the bank")]
+    owners = [SimpleNamespace(section="1", function="3")] * 2
+    assert src._condition_terrain(t, roads, owners, {0: [deck]}, []) == {0}
+    assert float(t.sample(0.0, 1.2)) > 2.5                            # (the terrain under it was raised)
+
+
+def test_the_smoothing_averages_the_roads_not_the_banks_beside_them(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from doraware.worlds.plugins.plateau.source import _Road
+    src = _source(tmp_path, monkeypatch)
+    t = _field(lambda x, y: np.where(np.abs(y) >= 3.0, 5.0, 0.0), (-40.0, 40.0, -20.0, 20.0), res=1.0)
+    src._smooth_roads(t, [_Road(0, "carriageway", shapely.box(-20, -2.5, 20, 2.5), "road")],
+                      [SimpleNamespace(section="1", function="3")], set(), [])
+    assert float(t.sample(0.0, 0.0)) == pytest.approx(0.0, abs=1e-6)   # a 5 m bank within a grid step: no pull
+
+
+def test_a_viaduct_junction_is_checked_against_the_whole_road_it_meets():
+    from doraware.worlds.plugins.plateau.decks import _on_joints
+    t = _field(lambda x, y: np.zeros_like(x), (-40.0, 140.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(0, -4, 100, 4), shapely.box(-20, -4, 0, 4), shapely.box(100, -4, 120, 4),
+             shapely.box(5, -30, 9, 30)]                             # crossed 5 m from its end: a junction
+    h = RoadHeights(["3"] * 4, ["2", "1", "1", "1"], polys, t, ElevationParams())
+    assert h.levels[0].junction is not None and h.joined_roads(0).contains(shapely.Point(7.0, 20.0))
+    zones = (h.joints(0).buffer(0.3), h.joined_roads(0).buffer(0.05))
+    assert _on_joints(np.array([[9.0, 4.0], [5.0, 4.0]]), zones) == pytest.approx(4.0)   # where it leaves
+
+
+def test_a_measured_road_is_blended_towards_the_height_at_its_joint():
+    """Not towards the terrain under each point: on a slope those differ."""
+    t = _field(lambda x, y: 0.01 * x, (-40.0, 80.0, -40.0, 40.0), res=1.0)
+    m = np.array([[x, y, z] for x, z in ((0.0, 0.5), (40.0, 2.0)) for y in (-4.0, 4.0)])
+    polys = [shapely.box(0, -4, 40, 4), shapely.box(-20, -4, 0, 4)]
+    h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[m, None])
+    assert h.kinds()[0] == MEASURED and h.blended == 1
+    measured = 0.5 + 1.5 * 5.0 / 40.0                                 # the data at x = 5
+    assert h.z(0, np.array([[5.0, 0.0]]))[0] == pytest.approx(0.5 * measured + 0.5 * float(t.sample(0.0, 0.0)))

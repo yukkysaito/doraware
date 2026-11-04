@@ -489,7 +489,9 @@ class PlateauSource:
         it. The terrain along them is lowered to the heights of the roads at their ends
         (inverse distance; only lowered), an open cut where the data has no tunnel. Touching
         passage roads are one passage (PLATEAU splits roads); one that does not meet roads at
-        grade at both of its ends (two joints on opposite sides of its centre) is not carved. An estimate: noted."""
+        grade at both of its ends (two joints on opposite sides of its centre) is not carved;
+        bridges, viaducts and expressways are not ends (they are not at the terrain under them),
+        and an expressway section in a tunnel is not carved. An estimate: noted."""
         sections = self.p.elevation.passage_sections
         carved = 0
         footprints = {}
@@ -502,7 +504,9 @@ class PlateauSource:
                   if o.function in e.expressway_functions or o.section in e.viaduct_sections + e.bridge_sections}
         gx, gy = terrain.points()
         under = one_end = 0
-        passages = [(i, shapely.union_all(p)) for i, p in footprints.items() if owners[i].section in sections]
+        passages = [(i, shapely.union_all(p)) for i, p in footprints.items()
+                    if owners[i].section in sections and i not in lifted]   # (an expressway in a tunnel:
+        skipped = sum(1 for i in footprints if owners[i].section in sections and i in lifted)   # its own height)
         parent = list(range(len(passages)))               # touching passage roads: one passage
 
         def root(k: int) -> int:
@@ -526,6 +530,8 @@ class PlateauSource:
                     if j not in lifted:
                         over.append(h.buffer(terrain.res))
                     continue
+                if j in lifted:                           # a bridge / viaduct / expressway is not at the
+                    continue                              # terrain under it: not an end to cut down to
                 contact = g.boundary.intersection(h.buffer(1.0))
                 if contact.is_empty or contact.length >= self.p.elevation.end_contact:
                     continue
@@ -565,6 +571,9 @@ class PlateauSource:
         if under:
             notes.append(f"{under} of them pass under a road at grade, which is kept: there they run over the terrain "
                          "(no tunnel geometry).")
+        if skipped:
+            notes.append(f"{skipped} tunnel / underpass roads are expressway sections: not carved (they have their "
+                         "own estimated height).")
         if one_end:
             notes.append(f"{one_end} tunnel / underpass roads meet roads at grade at one end only: not carved "
                          "(they run over the terrain).")

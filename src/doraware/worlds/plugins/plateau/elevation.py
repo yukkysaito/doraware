@@ -279,11 +279,6 @@ class RoadHeights:
             groups.setdefault(root(i), []).append(i)
         return [sorted(g) for g in sorted(groups.values())]
 
-    def _joint_height(self, contact: shapely.Geometry, road: shapely.Geometry) -> float:
-        """Median terrain height of ``road`` next to a contact (1.5 m inside the road)."""
-        q = inside_road(road, shapely.get_coordinates(shapely.segmentize(contact, 2.0)))
-        return float(np.median(self.t.sample(q[:, 0], q[:, 1])))
-
     def _make_bridge(self, group: List[int]) -> None:
         """One bridge (``group`` of roads): it spans between the heights of the roads at
         grade at its ends (abutments), and is lifted over roads it crosses, ramping from
@@ -294,13 +289,17 @@ class RoadHeights:
         self._contacts(g, members, end_on=False)          # lanes), not a road alongside at another height (on an
         axis = long_axis(g)                              # embankment): a long contact parallel to it and more
         along = [c.length >= self.p.end_contact and abs(float(np.dot(_direction(c), axis))) >= np.cos(np.radians(30))
-                 for c, _ in self._joined]                # than JOIN_TOLERANCE from the height of its ends
-        heights = [self._joint_height(c, h) for c, h in self._joined]
-        ends = [z for z, a in zip(heights, along) if not a]
+                 for c, _ in self._joined]                # than JOIN_TOLERANCE from the height its ends give it
+        samples = []                                      # there (interpolated between them)
+        for c, h in self._joined:
+            pts = shapely.get_coordinates(shapely.segmentize(c, 2.0))
+            q = inside_road(h, pts)
+            samples.append(np.column_stack([pts, self.t.sample(q[:, 0], q[:, 1])]))
+        ends = [p for p, a in zip(samples, along) if not a]
         if ends:
-            ref = float(np.median(ends))
-            self._joined = [(c, h) for (c, h), a, z in zip(self._joined, along, heights)
-                            if not a or abs(z - ref) <= JOIN_TOLERANCE]
+            ref = RoadLevel(BRIDGE, abutments=[tuple(r) for r in np.concatenate(ends)])
+            self._joined = [(c, h) for (c, h), a, p in zip(self._joined, along, samples)
+                            if not a or float(np.median(np.abs(p[:, 2] - _idw(ref, p[:, :2])))) <= JOIN_TOLERANCE]
         contacts = shapely.union_all([c for c, _ in self._joined]) if self._joined else None
         joined = [h for _, h in self._joined]
         if contacts is None:                              # no road at grade at its ends: nothing to span
@@ -536,7 +535,7 @@ class RoadHeights:
         lv = self.levels[group[0]]
         if lv.kind != BRIDGE or not lv.abutments:
             return False
-        area = footprint.buffer(DECK_GRID * 1.5)          # every grid corner around a point of the footprint
+        area = footprint.buffer(DECK_GRID * 1.5)          # the grade-limited cells
         x0, y0, x1, y1 = area.bounds
         gx, gy = np.meshgrid(np.arange(np.floor(x0), x1 + DECK_GRID, DECK_GRID),
                              np.arange(np.floor(y0), y1 + DECK_GRID, DECK_GRID))
@@ -623,9 +622,12 @@ class RoadHeights:
                 z, conflict, cut, left = other
         if left > self.p.max_grade + 1e-3:
             self.steep_bridge = max(self.steep_bridge, left)
-        deck = HeightField(float(gx[0, 0]), float(gy[0, 0]), DECK_GRID, z)
+        from scipy.ndimage import distance_transform_edt
+        near = distance_transform_edt(~inside, return_distances=False, return_indices=True)
+        z = np.where(inside, z, z[near[0], near[1]])      # beyond them: the nearest grade-limited height,
+        deck = HeightField(float(gx[0, 0]), float(gy[0, 0]), DECK_GRID, z)   # never the raw one
         for i in group:
-            self.levels[i].deck, self.levels[i].deck_area = deck, footprint.buffer(DECK_GRID / 2.0)
+            self.levels[i].deck, self.levels[i].deck_area = deck, footprint.buffer(DECK_GRID * 1.5)
         return cut
 
     def crossings(self) -> int:

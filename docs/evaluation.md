@@ -51,7 +51,7 @@ with the data at 0 px. Scripted drives from all five spawn points (97-132 m) and
 real key events (kamata 58 m, heiwajima 48 m) are collision-free, without command timeouts or script
 errors.
 
-Check on `6bfd9df` (2026-11-05: joints within 0.1 m, test tolerances restored, the GUI
+Check on `6bfd9df` (2026-11-05: abutment joints within 0.1 m of the joined road's height 1.5 m inside it, test tolerances restored, the GUI
 estimate credit naming the terrain under roads; 8 parallel workers): ruff; 357 unit + integration tests
 (prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression passed;
 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest lockstep wait 0.07 s)
