@@ -489,7 +489,7 @@ class PlateauSource:
         it. The terrain along them is lowered to the heights of the roads at their ends
         (inverse distance; only lowered), an open cut where the data has no tunnel. Touching
         passage roads are one passage (PLATEAU splits roads); one that meets roads at grade
-        in fewer than two places (its joints more than 3 m apart) is not carved. An estimate: noted."""
+        in fewer than two places (joints more than 1 m apart; lanes of one road touch) is not carved. An estimate: noted."""
         sections = self.p.elevation.passage_sections
         carved = 0
         footprints = {}
@@ -533,7 +533,8 @@ class PlateauSource:
                 q = inside_road(h, pts)
                 ends += [(x, y, float(z)) for (x, y), z in zip(pts, terrain.sample(q[:, 0], q[:, 1]))]
                 contacts.append(contact)
-            places = shapely.get_parts(shapely.union_all(contacts).buffer(3.0)) if contacts else []
+            places = shapely.get_parts(shapely.union_all(contacts).buffer(0.5)) if contacts else []   # (lanes
+            # of one end road touch; the two ends of even a short passage do not)
             if len(places) < 2:                           # a dead end (one place, maybe several lanes): no cut
                 one_end += len(members)
                 continue

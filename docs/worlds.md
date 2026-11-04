@@ -264,7 +264,7 @@ it (`source.py`, all noted):
   (a footway beside a carriageway keeps its height; 12,979 grid points in `nishishinjuku`; data);
 * roads through underpasses and tunnels (`passage_sections`; touching ones are one passage) are
   carved to the heights of the roads at their ends (an open cut, only lowered, linear between two
-  ends; one that meets roads at grade in fewer than two places (joints more than 3 m apart, so lanes of
+  ends; one that meets roads at grade in fewer than two places (joints more than 1 m apart, so lanes of
   one end road count once) is not carved, noted; 2 roads in `kamata`;
   **estimate**). A road at grade crossing over the passage is kept; the passage then runs over the
   terrain there (no tunnel geometry; 1 of the 2 in `kamata`, noted);

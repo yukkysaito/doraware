@@ -673,6 +673,15 @@ def test_a_dead_end_tunnel_is_not_carved_even_with_its_end_road_split_into_lanes
     assert float(t.sample(0.0, 0.0)) == pytest.approx(5.0)                         # nothing cut
     assert any("fewer than two places" in n for n in notes)
     assert not any(n.startswith("ESTIMATED") and "carved through" in n for n in notes)
+    # a short underpass (4 m) through a narrow embankment has two ends: carved
+    t = _field(lambda x, y: np.where(np.abs(x) < 2.0, 5.0, 0.0), (-60.0, 60.0, -30.0, 30.0), res=1.0)
+    short = [_Road(0, "carriageway", shapely.box(-2, -3, 2, 3), "underpass"),
+             _Road(1, "carriageway", shapely.box(-40, -3, -2, 3), "west"),
+             _Road(2, "carriageway", shapely.box(2, -3, 40, 3), "east")]
+    notes = []
+    src._carve_passages(t, short, owners, notes)
+    assert float(t.sample(0.0, 0.0)) == pytest.approx(0.0, abs=0.05)
+    assert any(n.startswith("ESTIMATED") and "carved through" in n for n in notes)
 
 
 def test_without_a_dem_the_level_ground_is_not_conditioned(tmp_path, monkeypatch):
