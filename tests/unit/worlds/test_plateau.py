@@ -201,8 +201,8 @@ def test_prepare_classifies_measured_decks_on_the_dem_for_the_road_heights(tmp_p
     seen = {}
     real_decks = src_mod.PlateauSource._measured_decks
 
-    def decks(self, terrain, raw):
-        seen["decks"] = real_decks(self, terrain, raw)
+    def decks(self, terrain, raw):                                # (the fixture has no measured road:
+        seen["decks"] = real_decks(self, terrain, raw) | {0}      # mark one, so a hard-wired list fails)
         return seen["decks"]
 
     class Capture(src_mod.RoadHeights):
