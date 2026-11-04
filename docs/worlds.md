@@ -156,20 +156,20 @@ road at grade). Building bases and the terrain come from different surveys and a
 `nishishinjuku`, where buildings stand on plazas of the upper level (each world's notes give the
 numbers).
 
-With the terrain and real heights (code `5dbb5bc`), the top camera's renders were checked again
+With the terrain and real heights (code `5dbb5bc`; measured again with the conditioned terrain), the top camera's renders were checked again
 against the data by region contrast: the building footprints (bright roofs) and the carriageways at
 grade (dark paint), projected with the top camera's orthographic geometry, give the highest contrast
 at a shift of 0 px (searched over ±12 px at 1.8-2.5 m/px) in all three worlds, and about half that
-contrast 3 px off (`kamata` 63.5 / 25.7 and 59.4 / 22.9, `heiwajima` 78.4 / 51.0 and 44.5 / 22.9,
-`nishishinjuku` 39.8 / 22.1 and 43.3 / 22.9). The metric was validated by moving the data on purpose: with the
+contrast 3 px off (`kamata` 63.5 / 25.7 and 59.4 / 22.9, `heiwajima` 78.4 / 51.0 and 44.2 / 22.7,
+`nishishinjuku` 39.7 / 22.1 and 43.2 / 22.8). The metric was validated by moving the data on purpose: with the
 footprints and carriageways moved 4 m east and 4 m north, the best shift is (-2, +2) px in all three
 worlds, i.e. it finds the 4 m offset (1.6-2.2 px at these scales). The perspective cameras were checked the same way with the
 vehicle parked at its spawn point (the cameras of `camera_rig.gd` reproduced, the data projected at its
 heights): in the overview the carriageways at grade give the highest contrast at 0 px in all three
-worlds (22.7 / 37.2 / 22.6 against 15.3 / 22.5 / 14.5 at 3 px) and the roofs (footprints at their top,
-partly hidden behind taller neighbours) at 0-4 px; moving the data 4 m east and 4 m north halves the
+worlds (20.8 / 36.9 / 26.5 against 13.7 / 22.3 / 17.3 at 3 px) and the roofs (footprints at their top,
+partly hidden behind taller neighbours) at 0-2 px; moving the data 4 m east and 4 m north halves the
 contrast at 0 px and moves the best shift by 3-4 px. In the chase view the outline of the carriageways
-within 30 m lies a mean 1.3 / 0.0 / 0.1 px (`kamata` / `heiwajima` / `nishishinjuku`) from edges in the
+within 30 m lies a mean 1.1 / 0.0 / 0.1 px (`kamata` / `heiwajima` / `nishishinjuku`) from edges in the
 image (top 4 % gradients, capped at 10 px); moving the data 1 m across the road raises that to
 9.3 / 2.7 / 3.0 px (1 m along the road changes it little, as expected for edges along the road). The vehicle starts on the spawn points' carriageways
 (checked by `worlds/check.py`) and follows the same ground (`ground.bin`) that is displayed.
@@ -178,8 +178,10 @@ image (top 4 % gradients, capped at 10 px); moving the data 1 m across the road 
 
 Maintainer decisions (2026-11-04): no world images are published, README included, until the Survey
 Act question is settled; the estimated heights below (expressway, bridges, crossings, piers) are
-accepted as labelled estimates; the unreachable `heiwajima` expressway, the steep terrain of the
-4 m grid and the deck surfaces steeper than 12 % are accepted as known limitations.
+accepted as labelled estimates; the unreachable `heiwajima` expressway is accepted as a known
+limitation. The steep terrain of the 4 m grid and the deck surfaces steeper than 12 % were first
+accepted too, then fixed on the maintainer's request: the terrain under roads is conditioned and
+bridge decks are grade-limited (see "Heights"); what is left is given there.
 
 
 * Scripted actors and the scenario's static obstacles do not follow a world's ground yet, so a scene
@@ -190,9 +192,12 @@ accepted as labelled estimates; the unreachable `heiwajima` expressway, the stee
   start (`worlds/check.py`).
 * The expressway in `heiwajima` cannot be reached (its ramps cannot be identified in the data).
 * Overlaps narrower than a car (footpaths under a deck) are not checked for clearance.
-* The 4 m terrain grid turns kerbs, retaining walls and banks into slopes (figures above and in the
-  notes); bridge decks interpolated between abutments and measured surfaces can be steeper than
-  `max_grade` in places (noted).
+* Some road at grade is still steeper than 12 % and a few deck patches are steeper than `max_grade`
+  (figures in "Heights" and in the notes): where a bridge must meet its joints and clear a road
+  below, and in the measured Shinjuku data itself. The terrain conditioning partly levels
+  embankments and sunken streets beside a road with it.
+* Tunnels are open cuts: a passage under a road at grade (1 in `kamata`) is not cut there and runs
+  over that road's terrain; bridges with less than 5.5 m clearance are noted (8 in `heiwajima`).
 
 ## Heights: terrain, bridges and elevated roads
 
@@ -202,11 +207,11 @@ the converter (`elevation.py`, `decks.py`) places the roads:
 
 | Road | Height | Source |
 |---|---|---|
-| at grade (most) | the terrain | DEM (measured) |
-| measured (LOD3 with heights, e.g. Shinjuku) | per road: if any of its surfaces rises more than `measured_deck` (1 m) above the terrain, the whole road keeps its measured heights (also its parts at grade, which are then decks: not painted on the terrain, not spawn surfaces), blended into the terrain only where it joins a road at grade end-on and their heights already agree within 1.5 m (over at least 10 m, at most `max_grade`; counted, **estimate**); never along a road beside it at another level (the lower street beside an upper deck); a joint with a larger difference is a drop between levels and keeps its barrier (counted); else the terrain. Per surface does not work: the measured heights and the DEM differ by more than 0.5 m on thousands of Shinjuku surfaces | data (+ **estimate** at the joints) |
-| bridge (`sectionType` 3; touching bridge roads are one bridge, PLATEAU splits roads) | the heights of the roads it joins at its ends (abutments: the DEM on the joined road's side), **interpolated** between them (inverse distance), not the river bed; where it overlaps a road (at least a car wide) at that road's level (a junction) it takes that road's height, blended out at most at `max_grade`; a bridge that reaches no road at grade is not placed as one (drawn on the terrain, level `unplaced`, counted) | DEM + **estimate** |
-| bridge over a road at grade (overlap in plan, deck more than `crossing_step` above it) | lifted towards `crossing_clearance` (5.5 m: 4.5 m 建築限界 of 道路構造令 第12条 + deck) above that road, the lift zero at the abutments and junctions and its ramps no steeper than `max_grade` (12 %); less clearance where that is all a 12 % ramp reaches (counted). If even then a car would not fit below (`CLEARANCE`, see below), the road is a junction: the deck comes down to its height at 12 %, steeper if an abutment is closer than that allows (the grade is noted); a road it overlaps right at its end (within 0.5 m of an abutment) is met at its height like a level junction (counted) | **estimate** (the DEM smooths embankments) |
-| urban expressway (Road_function 5) | `expressway_height` (12 m) above the terrain over its whole length | **estimate** |
+| at grade (most) | the terrain, conditioned under roads (below) | DEM (measured) + **estimate** |
+| measured (LOD3 with heights, e.g. Shinjuku) | per road: if any of its surfaces rises more than `measured_deck` (1 m) above the DEM (decided before the terrain is conditioned below), the whole road keeps its measured heights (also its parts at grade, which are then decks: not painted on the terrain, not spawn surfaces), blended into the terrain only where it joins a road at grade end-on and their heights already agree within 1.5 m (over at least 10 m, at most `max_grade`; counted, **estimate**); never along a road beside it at another level (the lower street beside an upper deck); a joint with a larger difference is a drop between levels and keeps its barrier (counted); else the terrain. Per surface does not work: the measured heights and the DEM differ by more than 0.5 m on thousands of Shinjuku surfaces | data (+ **estimate** at the joints) |
+| bridge (`sectionType` 3; touching bridge roads are one bridge, PLATEAU splits roads) | the heights of the roads it joins at its ends (abutments: the terrain 1.5 m inside the joined road, or at the nearest point of the road where it is narrower; a long joint along the bridge counts only if that road is within 1.5 m of the ends' height, not a road alongside at another level), **interpolated** between them (inverse distance), not the river bed, then limited to `max_grade` on a 1 m grid (each step to the 8 neighbours at most `max_grade` / √2 per metre: the deck is interpolated on two triangles per cell, so no point of it is steeper than `max_grade`; a straight ramp along the grid's axes gets 8.5 %, a diagonal one 12 %; the joints kept within 0.4 m, the lift over crossed roads kept as a floor, lowered where no ramp from the joints reaches it, which counts as less clearance; where these cannot all hold the steepest grade left is noted, a `CHECK:` above 30 %); where it overlaps a road (at least a car wide) at that road's level (a junction) it takes that road's height, blended out at most at `max_grade`; a bridge that reaches no road at grade is not placed as one (drawn on the terrain, level `unplaced`, counted) | DEM + **estimate** |
+| bridge over a road at grade (overlap in plan, deck more than `crossing_step` above it) | lifted towards `crossing_clearance` (5.5 m: 4.5 m 建築限界 of 道路構造令 第12条 + deck) above that road, the lift zero at the abutments and junctions and its ramps no steeper than `max_grade` (12 %); less clearance where that is all a 12 % ramp reaches (counted). If even then a car would not fit below (`CLEARANCE`, see below), the road is a junction: the deck comes down to its height at 12 %, steeper if an abutment is closer than that allows (the grade is noted), and met at its height like a level junction where even that would be steeper than 30 % (a road that close to its end; counted), so no junction descent is steeper than 30 % | **estimate** (the DEM smooths embankments) |
+| urban expressway (Road_function 5) | `expressway_height` (12 m) above the terrain smoothed over 40 m (it follows the lie of the land, not each bank) over its whole length | **estimate** |
 | viaduct (`sectionType` 2, not an expressway) | up to `overpass_height` (7 m), `grade` (6 %) ramps to the roads it joins end-on, steeper where it must clear a road it crosses near its end (up to `max_grade`, less clearance if that is all it reaches; if a car would not fit below even so, that road is one of its ends; counted) | **estimate** |
 
 Road_function 5 is 都市高速道路 in the PLATEAU codelist (checked in the Shinjuku City 2023
@@ -221,9 +226,9 @@ road below; bridges and measured decks get none (the data does not say where the
 Estimated heights are listed in the manifest notes (`ESTIMATED: ...`), the manifest says
 `estimated_heights: true`, and the GUI then shows "Some elevated road and bridge heights and the
 piers are estimated (not in the data)" with the credits. The parameters are in each definition's `plateau.elevation` (`expressway_functions`,
-`viaduct_sections`, `bridge_sections`, `expressway_height`, `overpass_height`, `grade`, `max_grade`,
+`viaduct_sections`, `bridge_sections`, `passage_sections`, `expressway_height`, `overpass_height`, `grade`, `max_grade`,
 `end_contact`, `measured_deck`, `crossing_step`, `crossing_clearance`) and `plateau.terrain`
-(`enabled`, `resolution`, `paint_resolution`). Without any DEM the ground is level; a mesh code
+(`enabled`, `resolution`, `paint_resolution`, `road_smoothing`: 0 switches the smoothing off). The section lists must not overlap. Without any DEM the ground is level; a mesh code
 without a DEM relief takes the nearest height of its neighbours (`ESTIMATED` in the notes); the
 notes also give the share of the terrain grid outside the DEM (filled with the nearest height,
 mostly the margin around the world).
@@ -239,24 +244,47 @@ and writes `CHECK:` notes (the prepared-world test fails on any): barriers on a 
 meant to meet a road at grade (its ends, level junctions, junctions), measured surfaces
 moved more than 1.5 m from the data, bridge decks sagging below every road they join, decks less
 than `CLEARANCE` above another road surface they overlap (at grade or a deck; overlaps at least 1.5 m
-wide: the data's polygon edges overlap by slivers), and junction descents steeper than 30 % (not
-drivable). Barriers are cut where they would stand, low, inside a road the deck meets at its height (a
+wide: the data's polygon edges overlap by slivers), and bridge decks the grade limit leaves steeper
+than 30 % (not drivable). The joint check looks across the deck edge into the roads the deck is
+meant to meet there (the whole road of a level junction or junction, not only its overlap). Barriers are cut where they would stand, low, inside a road the deck meets at its height (a
 level junction or a junction; deck edges are judged in 2 m pieces, which would otherwise reach up
 to 1 m into it), nowhere else; overlaps narrower than a car (slivers where the data's polygon
 edges meet) are neither crossings nor junctions, and the
 test measures any low barrier length inside the roads at grade.
 
-The terrain is the DEM on a 4 m grid: kerbs, retaining walls and banks become slopes, and an
-underpass is a pit. Roads at grade run over terrain steeper than 12 % / 25 % / 50 % on
-8,892 / 4,816 / 1,812 m² in `kamata`, 10,692 / 4,072 / 1,192 m² in `heiwajima` and
-3,936 / 1,524 / 340 m² in `nishishinjuku` (the notes give the figures); the car feels those
-grades.
-`max_grade` limits the ramps the converter makes (lifts, descents); interpolated bridge decks and
-measured surfaces can be steeper in places, and the notes give that area (`kamata` 158 m²,
-`heiwajima` 1,312 m², `nishishinjuku` 977 m²). A measured deck takes the heights of each of its
+The terrain is the DEM on a 4 m grid: kerbs, retaining walls and banks become slopes across a
+road, and the DEM is the surface above a tunnel. Under the roads at grade the converter conditions
+it (`source.py`, all noted):
+
+* measured (LOD3) road surfaces at grade set the terrain under them, each from its own vertices
+  (a footway beside a carriageway keeps its height; 12,979 grid points in `nishishinjuku`; data);
+* roads through underpasses and tunnels (`passage_sections`) are carved to the heights of the
+  roads at their ends (an open cut, only lowered, linear between two ends; 2 roads in `kamata`;
+  **estimate**). A road at grade crossing over the passage is kept; the passage then runs over the
+  terrain there (no tunnel geometry; 1 of the 2 in `kamata`, noted);
+* under the other roads the terrain is smoothed over `road_smoothing` (12 m, a Gaussian over the
+  grid points on roads only, so a bank beside the road does not pull it; **estimate**). 99 % of the
+  points move by less than 1.6 / 2.5 / 2.9 m in `kamata` / `heiwajima` / `nishishinjuku` (up to
+  4.9 / 4.4 / 6.7 m where an embankment or a sunken street lies beside a road: those are partly
+  levelled with it). The surfaces of measured decks that leave the terrain (an upper deck, the
+  underpass below it) are not part of it (the cells within a grid step of another road may still
+  be smoothed);
+* under bridges the terrain is lowered (never raised: a river bed stays) towards the smoothed roads,
+  so that it does not stand above a deck near its ends (108 / 351 / 154 grid points, by up to
+  1.1 / 1.8 / 3.6 m; **estimate**, hidden under the deck).
+
+Roads at grade then run over terrain steeper than 12 % / 25 % / 50 % on 188 / 0 / 0 m² in
+`kamata` (from 8,892 / 4,816 / 1,812 m² on the plain DEM), 776 / 64 / 0 m² in `heiwajima` (from
+10,692 / 4,072 / 1,192) and 256 / 116 / 12 m² in `nishishinjuku` (from 3,936 / 1,524 / 340); the
+car feels those grades.
+`max_grade` limits the ramps the converter makes (lifts, descents) and bridge decks; the deck
+surface left steeper is 0 m² in `kamata`, 4 m² in `heiwajima` and 967 m² in `nishishinjuku`
+(908 m² of it as steep in the measured data; from 158 / 1,312 / 977 m² before; 45 measured roads
+there rise more than 1 m above the DEM and keep their heights). In `heiwajima` the grade limit
+leaves 8 bridge roads less than 5.5 m above a road they cross (noted). A measured deck takes the heights of each of its
 surfaces (a road's surfaces lie at different levels); surfaces listed twice in the data (23,743 in
 `nishishinjuku`) are read once. Deck parts more than 0.5 m below the terrain (measured underpasses and tunnels
-that the DEM does not show, decks beside embankments: 4,594 m² in `nishishinjuku`, 310 m² in
+that the DEM does not show, decks beside embankments: 3,893 m² in `nishishinjuku`, 9 m² in
 `heiwajima`) are left out, so the car stays on the
 terrain above them.
 
