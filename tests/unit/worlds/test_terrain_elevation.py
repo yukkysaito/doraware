@@ -5,7 +5,7 @@ import pytest
 import shapely
 
 from doraware.worlds.plugins.plateau.decks import CLEARANCE, PARAPET, SAG, THICKNESS, build_decks
-from doraware.worlds.plugins.plateau.elevation import MIN_SLAB, ROOM
+from doraware.worlds.plugins.plateau.elevation import JOINT_SLACK, MIN_SLAB, ROOM
 from doraware.worlds.plugins.plateau.elevation import (BRIDGE, EXPRESSWAY, GROUND, MEASURED, OVERPASS,
                                                        ElevationParams, RoadHeights)
 from doraware.worlds.plugins.plateau.ground import drape, paint
@@ -99,7 +99,7 @@ def test_expressway_and_measured_heights():
     deck = np.array([[x, y, 6.0 + 0.1 * x] for x in (-40.0, 40.0) for y in (10.0, 20.0)])
     h = RoadHeights(funcs, secs, polys, slope, ElevationParams(), measured=[None, None, deck])
     assert h.kinds() == [EXPRESSWAY, GROUND, MEASURED]
-    assert h.z(0, np.array([[20.0, 0.0]]))[0] == pytest.approx(12.2)
+    assert h.z(0, np.array([[20.0, 0.0]]))[0] == pytest.approx(12.2, abs=0.1)   # 12 m above the smoothed terrain
     assert h.z(2, np.array([[20.0, 15.0]]))[0] == pytest.approx(8.0)
     # measured roads at the terrain stay at grade
     low = np.array([[x, y, 0.01 * x + 0.2] for x in (-40.0, 40.0) for y in (10.0, 20.0)])
@@ -277,23 +277,26 @@ def test_a_measured_road_meets_the_roads_at_grade_it_joins():
         assert not np.any((np.abs(q[:-1, 0] + 40.0) < 0.1) & (np.abs(q[1:, 0] + 40.0) < 0.1))
 
 
-def test_a_junction_close_to_its_abutment_descends_steeper_and_one_at_the_abutment_is_an_abutment():
-    # a road 1.5 m below the deck, 3 m from its abutment: a car does not fit under the deck even with a
-    # 12 % lift (1.5 + 0.36 m), and a 12 % descent cannot reach the road: it descends at 50 % (reported)
+def test_a_junction_descends_at_a_drivable_grade_or_is_met_at_its_level():
+    # a road 1 m below the deck, 5 m from the abutment: even a 12 % lift leaves no room for a car
+    # (1 + 0.6 m), so it is a junction, and the deck descends at about 20 % (noted). 1 m from the
+    # abutment the descent would be 50 %, more than drivable: the road is met at its level instead
     def ground(x, y):
-        return np.where(x <= 41.0, 2.0, np.where(x <= 47.0, 0.5, np.where(x < 78.0, -4.0, 2.0)))
+        return np.where(x <= 41.0, 2.0, np.where(x <= 52.0, 1.0, np.where(x < 78.0, -4.0, 2.0)))
     t = _field(ground, (0.0, 120.0, -40.0, 40.0), res=1.0)
     polys = [shapely.box(40, -4, 80, 4), shapely.box(20, -4, 40, 4), shapely.box(80, -4, 100, 4),
-             shapely.box(43, -30, 45, 30)]
+             shapely.box(46, -30, 48, 30)]
     h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
-    assert h.junctions == 1 and 0.5 <= h.steep_junction <= 0.75       # 1.5 m over 2-3 m
-    z = h.z(0, np.array([[40.0, 0.0], [43.0, 0.0]]))
-    assert z[0] == pytest.approx(2.0, abs=0.1) and z[1] == pytest.approx(0.5, abs=1e-6)
-    polys[3] = shapely.box(40.2, -30, 42, 30)                         # touching the abutment: no ramp fits,
-    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())    # it is an abutment
+    assert h.junctions == 1 and 0.12 < h.steep_junction <= 0.30
+    z = h.z(0, np.array([[40.0, 0.0], [47.0, 0.0]]))                 # both joints met (within the slack)
+    assert abs(z[0] - 2.0) <= JOINT_SLACK + 1e-6 and abs(z[1] - 1.0) <= JOINT_SLACK + 1e-6
+    x = np.linspace(40.0, 80.0, 161)                                  # and the deck no steeper than 12 %
+    zz = h.z(0, np.stack([x, np.zeros_like(x)], 1))
+    assert np.max(np.abs(np.diff(zz)) / np.diff(x)) <= 0.12 + 1e-3
+    polys[3] = shapely.box(42, -30, 44, 30)                           # 1 m from the abutment
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
     assert h.junctions == 0 and h.joined == 1
-    assert h.z(0, np.array([[41.5, 0.0]]))[0] == pytest.approx(float(t.sample(41.5, 0.0)), abs=1e-6)   # its height
-    assert h.z(0, np.array([[40.0, 0.0]]))[0] == pytest.approx(2.0, abs=0.3)    # and the approach road
+    assert h.z(0, np.array([[43.0, 0.0]]))[0] == pytest.approx(float(t.sample(43.0, 0.0)), abs=1e-6)
 
 
 def test_decks_too_low_over_a_road_are_a_check_failure():
@@ -322,9 +325,9 @@ def test_low_barriers_never_reach_into_a_road_at_grade():
     # a 4 m road at grade crossing a 10 m bridge, its edges off the 2 m segment grid: lifted over it
     # (15 m from the abutment) or a junction (4 m from it)
     def ground(x, y):
-        return np.where(x <= 41.0, 2.0, np.where(x < 78.0, 0.5, 2.0))
+        return np.where(x <= 41.0, 2.0, np.where(x < 78.0, 1.0, 2.0))
     t = _field(ground, (0.0, 120.0, -40.0, 40.0), res=1.0)
-    for x0, kind in ((55.3, "crossing"), (44.3, "junction")):
+    for x0, kind in ((65.3, "crossing"), (46.3, "junction")):
         road = shapely.box(x0, -30, x0 + 4.0, 30)
         polys = [shapely.box(40, -5, 80, 5), shapely.box(20, -5, 40, 5), shapely.box(80, -5, 100, 5), road]
         h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
@@ -397,3 +400,77 @@ def test_a_viaduct_coming_down_to_a_road_keeps_its_barriers_out_of_that_road():
         p, bottom = np.asarray(b["points"]), np.asarray(b["bottom"])
         low = bottom < flat.sample(p[:, 0], p[:, 1]) + ROOM
         assert not np.any(low & shapely.contains_xy(inside, p[:, 0], p[:, 1])), b["id"]
+
+
+def test_an_expressway_follows_the_lie_of_the_land_not_a_canal_below_it():
+    t = _field(_canal, (-20.0, 120.0, -40.0, 40.0))
+    h = RoadHeights(["5"], ["1"], [shapely.box(0, -5, 100, 5)], t, ElevationParams())
+    x = np.linspace(0.0, 100.0, 101)
+    z = h.z(0, np.stack([x, np.zeros_like(x)], 1))
+    assert np.max(np.abs(np.diff(z))) / 1.0 <= 0.12                   # the 6 m canal dip is not followed
+    assert np.all(z - t.sample(x, np.zeros_like(x)) >= 12.0 - 1.5)
+
+
+
+def test_joint_heights_are_taken_just_inside_the_road_next_to_the_joint():
+    """A road narrower than twice the depth has its inner part only where it widens, far
+    along it: the height next to a joint there is taken at the joint, not over there."""
+    from doraware.worlds.plugins.plateau.elevation import inside_road
+    road = shapely.union_all([shapely.box(0.0, 0.0, 100.0, 2.0), shapely.box(80.0, 0.0, 100.0, 10.0)])
+    q = inside_road(road, np.array([[10.0, 0.0], [90.0, 0.0]]))
+    assert np.allclose(q[0], (10.0, 0.0))                    # narrow: the joint point itself
+    assert np.allclose(q[1], (90.0, 1.5))                    # wide: 1.5 m inside
+    q = inside_road(road, np.array([[10.0, -0.8], [79.2, -0.8]]))   # joint points off the road, at its corner
+    assert np.allclose(q[0], (10.0, 0.0))                    # onto the road, never off it
+    assert road.boundary.distance(shapely.Point(*q[1])) == pytest.approx(1.5, abs=0.01)   # 1.5 m inside,
+    assert 80.0 <= q[1][0] <= 82.0                           # next to it
+
+
+def test_abutments_at_a_bank_are_taken_on_the_road_and_the_deck_does_not_dip():
+    """A bridge as wide as its approach roads, a bank down to the canal at both ends:
+    the joint's corner points take the road's height, not the bank's."""
+    t = _field(lambda x, y: np.where(x >= 80.0, 3.0, np.where(x > 40.0, -10.0, 0.0)), (0.0, 120.0, -60.0, 60.0),
+               res=4.0)
+    polys = [shapely.box(40, -5, 80, 5), shapely.box(0, -5, 40, 5), shapely.box(80, -5, 120, 5)]
+    h = RoadHeights(["3"] * 3, ["3", "1", "1"], polys, t, ElevationParams())
+    a = np.asarray(h.levels[0].abutments)
+    assert np.allclose(a[a[:, 0] > 60.0, 2], 3.0) and np.allclose(a[a[:, 0] < 60.0, 2], 0.0)
+    z = h.z(0, np.stack([np.arange(40.0, 81.0), np.zeros(41)], 1))
+    assert z.min() >= -JOINT_SLACK - 1e-6 and h.steep_bridge == 0.0
+
+
+def test_a_grade_limit_that_cuts_the_lift_counts_as_reduced_clearance():
+    t = _field(lambda x, y: np.where((x > 75.0) & (x < 83.0), -1.5, 0.0), (0.0, 160.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 120, 4), shapely.box(20, -4, 40, 4), shapely.box(120, -4, 140, 4),
+             shapely.box(76, -40, 82, 40)]
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    xy = np.array([[79.0, 0.0], [79.0, 3.5]])
+    clear = h.z(0, xy) - t.sample(xy[:, 0], xy[:, 1])
+    assert h.reduced == (1 if clear.min() < ElevationParams().crossing_clearance - 0.01 else 0)
+
+
+def test_closed_joints_are_found_where_a_level_road_leaves_the_deck():
+    """The self-check counts a barrier on the deck edge where a road it meets at its
+    level (a level junction) leaves it, not only at its ends."""
+    from doraware.worlds.plugins.plateau.decks import _on_joints
+    t = _field(lambda x, y: np.where(np.abs(x - 60.0) < 6.0, -1.0, 0.0), (-20.0, 160.0, -40.0, 40.0))
+    polys = [shapely.box(0, -4, 120, 4), shapely.box(-20, -4, 0, 4), shapely.box(120, -4, 140, 4),
+             shapely.box(57, -40, 63, 40), shapely.box(110, -40, 114, 40)]
+    h = RoadHeights(["3"] * 5, ["3", "1", "1", "1", "1"], polys, t, ElevationParams())
+    zones = (h.joints(0).buffer(0.3), h.joined_roads(0).buffer(0.05))
+    assert _on_joints(np.array([[114.0, 4.0], [110.0, 4.0]]), zones) == pytest.approx(4.0)   # the level road
+    assert _on_joints(np.array([[0.0, 4.0], [0.0, -4.0]]), zones) == pytest.approx(8.0)      # an end
+    assert _on_joints(np.array([[30.0, 4.0], [20.0, 4.0]]), zones) == 0.0                    # its side
+
+
+def test_the_caller_decides_which_measured_roads_are_decks():
+    t = _field(lambda x, y: np.zeros_like(x), (-60.0, 60.0, -30.0, 30.0))
+    m = np.array([[-10.0, -3.0, 0.5], [10.0, -3.0, 0.5], [10.0, 3.0, 0.5], [-10.0, 3.0, 0.5]])
+    polys = [shapely.box(-10, -3, 10, 3)]
+    assert RoadHeights(["3"], ["1"], polys, t, ElevationParams(), measured=[m]).kinds()[0] == GROUND
+    assert RoadHeights(["3"], ["1"], polys, t, ElevationParams(), measured=[m], decks=[True]).kinds()[0] == MEASURED
+
+
+def test_section_lists_must_not_overlap():
+    with pytest.raises(ValueError, match="share"):
+        ElevationParams.parse({"passage_sections": ["3"]})

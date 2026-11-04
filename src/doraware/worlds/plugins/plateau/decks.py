@@ -54,6 +54,7 @@ class Decks:
     measured_changed: int = 0         # measured surfaces moved more than JOIN_TOLERANCE from the data (self-check: 0)
     sagging: int = 0                  # bridge surfaces below every road they join (self-check: 0)
     steep_area: float = 0.0           # [m2] deck surface steeper than max_grade (reported)
+    steep_data: float = 0.0           # [m2] of measured deck surfaces as steep in the data itself
     count: int = 0
 
 
@@ -67,6 +68,7 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
     rings = list(rings) if rings is not None else [None] * len(roads)
     tree = STRtree(polys)
     kinds = heights.kinds()
+    joint_zones: dict = {}                                # road -> (its joints, the roads it meets there), buffered
 
     def zpoly(n: int, xy: np.ndarray) -> np.ndarray:
         return heights.surface_z(int(owner[n]), rings[n], xy)
@@ -106,6 +108,14 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
         nrm = np.cross(e1, e2)
         grade = np.hypot(nrm[:, 0], nrm[:, 1]) / np.maximum(np.abs(nrm[:, 2]), 1e-12)
         out.steep_area += float(np.sum(np.abs(nrm[:, 2])[grade > heights.p.max_grade + 1e-6]) / 2.0)
+        if rings[n] is not None and kinds[i] == MEASURED:   # as steep in the measured data itself (no blend)?
+            raw = v.copy()
+            raw[:, 2] = heights.surface_z(i, rings[n], v[:, :2], blend=False)
+            tr = raw[t]
+            nr = np.cross(tr[:, 1] - tr[:, 0], tr[:, 2] - tr[:, 0])
+            raw_grade = np.hypot(nr[:, 0], nr[:, 1]) / np.maximum(np.abs(nr[:, 2]), 1e-12)
+            both = (grade > heights.p.max_grade + 1e-6) & (raw_grade > heights.p.max_grade + 1e-6)
+            out.steep_data += float(np.sum(np.abs(nrm[:, 2])[both]) / 2.0)
         under = v.copy()
         under[:, 2] -= _slab(v, terrain)
         out.concrete.append((under, t[:, ::-1]))
@@ -115,7 +125,10 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
             out.concrete.append(side_faces(pts, zt - _slab(np.column_stack([pts, zt]), terrain), zt, closed=True,
                                            facing_right=True))
             for closed in _barrier_runs(pts, zt, n, tree, zpoly):
-                out.closed_joints += _on_joints(pts[closed], heights.joints(i), tree, owner, kinds)
+                if i not in joint_zones:              # (built once per road)
+                    j, r = heights.joints(i), heights.joined_roads(i)
+                    joint_zones[i] = None if j is None or r is None else (j.buffer(0.3), r.buffer(0.05))
+                out.closed_joints += _on_joints(pts[closed], joint_zones[i])
                 for run in _above_ground(closed, pts, zt, terrain):
                     for bp, bz in _off_roads(pts[run], z_of, terrain, heights.levels[i]):
                         _barrier(out, heights.ids[i] if heights.ids else str(i), bp, bz, terrain)
@@ -192,13 +205,13 @@ def _low_over_roads(n: int, poly: shapely.Polygon, zpoly, terrain: HeightField, 
     return area
 
 
-def _on_joints(p: np.ndarray, contacts, tree: STRtree, owner: np.ndarray, kinds: List[str]) -> float:
-    """Length of the barrier ``p`` that closes the deck's joint with a road at grade
-    (on its contacts, a road at grade beyond): the heights are made to meet there,
-    so this is a self-check and should be 0."""
-    if contacts is None or len(p) < 2:
+def _on_joints(p: np.ndarray, zones) -> float:
+    """Length of the barrier ``p`` that closes the deck's joint with a road it is meant to
+    meet at its height (on a joint, that road beyond it): the heights are made to meet
+    there, so this is a self-check and should be 0."""
+    if zones is None or len(p) < 2:
         return 0.0
-    near = contacts.buffer(0.3)
+    near, beyond = zones                                  # (joints.buffer(0.3), joined roads.buffer(0.05))
     total = 0.0
     for a, b in zip(p[:-1], p[1:]):
         d = b - a
@@ -207,8 +220,7 @@ def _on_joints(p: np.ndarray, contacts, tree: STRtree, owner: np.ndarray, kinds:
             continue
         mid = (a + b) / 2.0
         probe = mid + PROBE * np.array([d[1], -d[0]]) / length
-        if near.contains(shapely.Point(*mid)) and any(
-                kinds[owner[j]] == GROUND for j in tree.query(shapely.Point(*probe), predicate="within")):
+        if near.contains(shapely.Point(*mid)) and beyond.contains(shapely.Point(*probe)):
             total += length
     return total
 

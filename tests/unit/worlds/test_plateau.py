@@ -113,9 +113,11 @@ def test_ground_terrain_bridge_and_estimated_expressway(prepared):
     assert deck - canal > 3.0
     ends = (fx.terrain(40.0, 0.0) + fx.terrain(60.0, 0.0)) / 2.0 - h0
     assert abs(deck - ends) < 0.3
-    # the expressway (no heights in the data) is placed 12 m above the terrain: an estimate
+    # the expressway (no heights in the data) is placed 12 m above the terrain's lie (smoothed over 40 m:
+    # not following the canal's dip below it): an estimate. Here only roughly, through the whole pipeline;
+    # the exact height is tested in test_terrain_elevation (expressway follows the lie of the land)
     ground, exp = _ground(out, m, 4.0, 35.0)
-    assert abs(ground - (fx.terrain(4.0, 35.0) - h0)) < 0.05 and abs(exp - ground - 12.0) < 0.05
+    assert abs(ground - (fx.terrain(4.0, 35.0) - h0)) < 0.05 and abs(exp - ground - 12.0) < 0.5
     # barriers: along the bridge's sides, not across its ends (it joins the roads at grade there),
     # all around the expressway (its ramps are not in the data); none blocks the side road below
     col = json.loads((out / m.collision).read_text())
