@@ -180,3 +180,12 @@ def test_manifest_checks_the_ground_file_and_format(prepared):
     (out / "manifest.json").write_text(json.dumps(raw))
     with pytest.raises(OutdatedWorld, match="--force"):
         load_manifest(out)
+
+
+def test_a_vehicle_too_tall_for_the_decks_is_refused(prepared):
+    from doraware.interfaces import VehicleParameters
+    d, out, m = prepared
+    assert m.deck_room == pytest.approx(1.7)                         # the fixture has a bridge and an expressway
+    assert check_spawn_points(d, out, m, VehicleParameters(vehicle_height=1.5)) == []
+    problems = check_spawn_points(d, out, m, VehicleParameters(vehicle_height=1.6))
+    assert any("under its decks" in p for p in problems)

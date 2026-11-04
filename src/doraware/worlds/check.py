@@ -35,11 +35,19 @@ def vehicle_footprint(x: float, y: float, yaw: float, vp: VehicleParameters) -> 
     return shapely.Polygon(pts)
 
 
+VEHICLE_BOX_OFFSET = 0.05     # [m] the vehicle's collision box starts this far above the ground (vehicle.gd)
+DECK_MARGIN = 0.15            # [m] room kept above the box under decks (elevation.ROOM)
+
+
 def check_spawn_points(definition: Dict[str, Any], directory: Path, manifest: WorldManifest,
                        vehicle: VehicleParameters = VehicleParameters(),
                        clearance: float = SPAWN_CLEARANCE) -> List[str]:
     """Problems with the definition's spawn points (empty list: all good)."""
     problems = []
+    top = vehicle.vehicle_height + VEHICLE_BOX_OFFSET           # the simulator's collision box (vehicle.gd)
+    if manifest.deck_room and top + DECK_MARGIN > manifest.deck_room + 1e-9:
+        problems.append(f"vehicle: {top:.2f} m high (collision box), the world leaves {manifest.deck_room:.2f} m "
+                        f"under its decks (with {DECK_MARGIN} m to spare): it would hit them")
     spawns = definition.get("spawn_points") or []
     if not spawns:
         return ["no spawn_points defined"]

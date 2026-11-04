@@ -285,7 +285,8 @@ in the **Godot frame** (see §5), rear-axle reference.
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes; `y`: height of the
 rear axle point, `pitch`: nose-up grade angle, `ground_misses`: steps on which an axle
 found no ground within reach; 0, 0, 0 without a world ground). A reset whose world
-cannot be built (unreadable ground, no ground under the start) replies with `error`
+cannot be built (unreadable ground, no ground under the start, obstacles or actors in a world with a
+ground: they do not follow it yet) replies with `error`
 and the client raises: the run fails instead of running in a different scene.
 
 Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plugins.godot.client`):

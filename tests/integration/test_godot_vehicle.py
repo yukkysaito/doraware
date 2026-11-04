@@ -362,6 +362,8 @@ def _ground_errors(sim, ramp_world, tmp_path):
     bad.write_bytes(b"\0" * 10)
     with pytest.raises(RuntimeError, match="could not be read"):
         sim.reset(scene(), actuator(), HZ, 0, world=dict(ramp_world, ground=str(bad)))
+    with pytest.raises(RuntimeError, match="do not follow a world's ground"):    # they would stand at 0
+        sim.reset(scene(obstacles=[(20.0, 8.0, 0.0, 2.0, 2.0)]), actuator(), HZ, 0, world=ramp_world)
     s = sim.reset(scene(), actuator(), HZ, 0, world=ramp_world)          # and the next reset is clean
     assert "error" not in s and s["y"] == pytest.approx(0.0, abs=1e-3)
 

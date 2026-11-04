@@ -220,6 +220,9 @@ func _reset(msg: Dictionary) -> void:
 	add_child(vehicle)
 	if world_ground != null and reset_error == "" and not vehicle.follow_ground():
 		reset_error = "no world ground below the start pose"
+	if world_ground != null and reset_error == "" and (not obstacles.is_empty() or not actors.is_empty()):
+		# they stand at height 0, not on the world's ground: refuse rather than simulate a different scene
+		reset_error = "obstacles and actors do not follow a world's ground yet (docs/worlds.md, limitations)"
 	if reset_error != "":
 		push_error("doraware_sim: " + reset_error)
 	vehicle.body_entered.connect(_on_body_entered)

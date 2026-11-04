@@ -162,10 +162,12 @@ contrast 3 px off (`kamata` 63.5 / 25.7 and 59.4 / 22.9, `heiwajima` 78.4 / 51.0
 
 ## Known limitations
 
-* Scripted actors and the scenario's static obstacles do not follow a world's ground (they stay at
-  height 0); the city scenarios use neither today. Needed before traffic is added to worlds.
-* The room under decks (1.7 m) assumes the default vehicle (1.5 m high, collision box 1.55 m above the
-  ground); a taller vehicle is not covered by the converter's checks.
+* Scripted actors and the scenario's static obstacles do not follow a world's ground yet, so a scene
+  with a world ground and either is refused at reset (instead of simulating them at height 0); the
+  city scenarios use neither today. Needed before traffic is added to worlds.
+* The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
+  0.15 m) and records it (`deck_room` in the manifest); a drive with a taller vehicle is refused at
+  start (`worlds/check.py`).
 * The expressway in `heiwajima` cannot be reached (its ramps cannot be identified in the data).
 * Overlaps narrower than a car (footpaths under a deck) are not checked for clearance.
 * The 4 m terrain grid turns kerbs, retaining walls and banks into slopes (figures above and in the

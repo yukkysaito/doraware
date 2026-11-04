@@ -26,7 +26,8 @@ simulator loads; the manifest is the contract between the two:
   (``origin_height``, e.g. the terrain height at the origin, T.P.).
 * ``flattened``: true if the world was brought onto the ground plane: every
   object stands on z = 0. ``estimated_heights``: some heights are estimates, not
-  data (the GUI says so; the notes say which).
+  data (the GUI says so; the notes say which). ``deck_room``: the least room
+  the converter left under decks over roads; a taller vehicle is refused.
 * ``attribution``: credit lines that must be shown with the world (README,
   GUI). ``sources``: where the data came from and under which terms.
 """
@@ -68,6 +69,7 @@ class WorldManifest:
     ground: str = ""                # float32 ground triangles (Godot frame), relative; "" = level ground
     flattened: bool = True
     estimated_heights: bool = False
+    deck_room: float = 0.0          # [m] least room left under decks over roads (0 = no decks); vehicles must fit
     attribution: List[str] = field(default_factory=list)
     sources: List[Dict[str, Any]] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)

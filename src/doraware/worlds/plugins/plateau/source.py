@@ -52,7 +52,7 @@ from doraware.worlds.mesh import map_to_godot, triangulate
 from doraware.worlds.plugins.plateau.citygml import CityObject, TextureCoords, read_citygml
 from doraware.worlds.plugins.plateau.decks import build_decks
 from doraware.worlds.plugins.plateau.elevation import (BRIDGE, CLEARANCE, DRIVABLE_GRADE, EXPRESSWAY, GROUND,
-                                                       MEASURED, OVERPASS, ElevationParams, RoadHeights)
+                                                       MEASURED, OVERPASS, ROOM, ElevationParams, RoadHeights)
 from doraware.worlds.plugins.plateau.fetch import RemoteZip
 from doraware.worlds.plugins.plateau.ground import densify, drape, merge, paint, rings_out, side_faces
 from doraware.worlds.plugins.plateau.terrain import HeightField, dem_file, flat_field, read_tin, terrain_field
@@ -301,7 +301,7 @@ class PlateauSource:
             bounds=(float(np.floor(lo[0])), float(np.ceil(hi[0])), float(np.floor(lo[1])), float(np.ceil(hi[1]))),
             layers=layers, collision="collision.json", surfaces="surfaces.json", ground="ground.bin",
             flattened=False, estimated_heights=bool(set(kinds) & {BRIDGE, EXPRESSWAY, OVERPASS} or self.terrain_gaps),
-            attribution=self.p.attribution,
+            deck_room=ROOM if decks.count else 0.0, attribution=self.p.attribution,
             sources=[{**self.p.dataset, "citygml_url": self.p.citygml_url, "mesh_codes": self.p.mesh_codes}],
             notes=notes)
 
