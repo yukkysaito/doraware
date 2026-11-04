@@ -23,7 +23,15 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-04, final code `a586ba0`, after seven review rounds and an independent
+Latest check (2026-11-04, code `0706d1a`: drivable slopes in the city worlds (terrain conditioned
+under roads, grade-limited bridge decks), after two independent review rounds whose findings were all
+fixed; 8 parallel workers): ruff; 348 unit + integration tests (including the prepared-world checks on
+the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests; regression passed; 301 planner
+tests; **207 / 207** parking scenarios and **8 / 8** road scenarios pass. Scripted drives from all five
+spawn points cover 97-132 m without collision; screenshots (top, overview, chase) still align with the
+data at 0 px (docs/worlds.md).
+
+Check on `a586ba0` (2026-11-04, after seven review rounds and an independent
 documentation cross-check; 8 parallel workers; clean tree): ruff; 332 unit + integration tests
 (including the prepared-world checks on the three real worlds); 30 end-to-end tests; regression
 passed; 301 planner tests; **207 / 207** parking scenarios and **8 / 8** road scenarios pass.
