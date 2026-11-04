@@ -20,20 +20,19 @@ data does not say where their supports are).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Dict, List, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import shapely
 from shapely import STRtree
 
-from doraware.worlds.plugins.plateau.elevation import (CLEARANCE, EXPRESSWAY, GROUND, MIN_SLAB, OVERPASS, ROOM,
+from doraware.worlds.plugins.plateau.elevation import (CLEARANCE, EXPRESSWAY, GROUND, MIN_SLAB, OVERPASS, ROOM, STEP,
                                                        RoadHeights)
 from doraware.worlds.plugins.plateau.ground import Triangles, densify, drape, rings_out, side_faces
 from doraware.worlds.plugins.plateau.terrain import HeightField
 
 THICKNESS = 1.0       # [m] deck slab below the road surface (thinner, down to MIN_SLAB, to leave ROOM below)
 PARAPET = 1.1         # [m] barrier height above the road surface
-STEP = 0.5            # [m] largest height difference across an open (drivable) deck edge
 PROBE = 0.6           # [m] distance from the edge at which the other side is looked at
 EDGE = 2.0            # [m] longest edge segment (barrier resolution)
 SAG = 0.1             # [m] terrain bulging between barrier points (EDGE apart): kept free as well
@@ -51,24 +50,34 @@ class Decks:
     barriers: List[Dict] = field(default_factory=list)               # collision.json barriers (map frame)
     buried_area: float = 0.0                                          # [m2] deck surface left out below the terrain
     closed_joints: float = 0.0        # [m] barriers on a deck's joint with a road at grade (a self-check: 0)
+    low_area: float = 0.0             # [m2] deck less than CLEARANCE above a road at grade below it (self-check: 0)
+    steep_area: float = 0.0           # [m2] deck surface steeper than max_grade (reported)
     count: int = 0
 
 
 def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: RoadHeights,
-                terrain: HeightField) -> Decks:
-    """``roads``: every road polygon as (road index in ``heights``, surface class, polygon)."""
+                terrain: HeightField, rings: Optional[Sequence[Optional[np.ndarray]]] = None) -> Decks:
+    """``roads``: every road polygon as (road index in ``heights``, surface class, polygon);
+    ``rings``: per polygon its measured vertices (n, 3) or None (``RoadHeights.surface_z``)."""
     out = Decks()
     polys = [p for _, _, p in roads]
     owner = np.array([i for i, _, _ in roads], dtype=int)
+    rings = list(rings) if rings is not None else [None] * len(roads)
     tree = STRtree(polys)
     kinds = heights.kinds()
+
+    def zpoly(n: int, xy: np.ndarray) -> np.ndarray:
+        return heights.surface_z(int(owner[n]), rings[n], xy)
+
     for n, (i, cls, poly) in enumerate(roads):
         if kinds[i] == GROUND:
             continue
         out.count += 1
 
-        def z_of(xy: np.ndarray, i: int = i) -> np.ndarray:
-            return heights.z(i, xy)
+        def z_of(xy: np.ndarray, n: int = n) -> np.ndarray:
+            return zpoly(n, xy)
+
+        out.low_area += _low_over_roads(poly, z_of, terrain, tree, owner, kinds, polys)
 
         top = drape(poly, terrain, z=z_of)
         if top is None:
@@ -84,6 +93,11 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
             if not len(t):
                 continue
         out.tops.setdefault(cls, []).append((v, t))
+        tri = v[t]
+        e1, e2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+        nrm = np.cross(e1, e2)
+        grade = np.hypot(nrm[:, 0], nrm[:, 1]) / np.maximum(np.abs(nrm[:, 2]), 1e-12)
+        out.steep_area += float(np.sum(np.abs(nrm[:, 2])[grade > heights.p.max_grade + 1e-6]) / 2.0)
         under = v.copy()
         under[:, 2] -= _slab(v, terrain)
         out.concrete.append((under, t[:, ::-1]))
@@ -92,8 +106,8 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
             zt = z_of(pts)
             out.concrete.append(side_faces(pts, zt - _slab(np.column_stack([pts, zt]), terrain), zt, closed=True,
                                            facing_right=True))
-            for closed in _barrier_runs(pts, zt, n, tree, owner, heights):
-                out.closed_joints += _on_joints(pts[closed], heights.levels[i].contacts, tree, owner, kinds)
+            for closed in _barrier_runs(pts, zt, n, tree, zpoly):
+                out.closed_joints += _on_joints(pts[closed], heights.joints(i), tree, owner, kinds)
                 for run in _above_ground(closed, pts, zt, terrain):
                     _barrier(out, heights.ids[i] if heights.ids else str(i), pts[run], zt[run], terrain)
         if kinds[i] in (EXPRESSWAY, OVERPASS):
@@ -116,6 +130,30 @@ def _barrier(out: "Decks", rid: str, p: np.ndarray, zp: np.ndarray, terrain: Hei
     out.parapets.append(side_faces(p, zp, top_z, closed=False, facing_right=True))
     out.barriers.append({"id": f"{rid}#{len(out.barriers)}", "points": np.round(p, 3).tolist(),
                          "bottom": (np.ceil(bottom * 1000.0 - 1e-6) / 1000.0).tolist(), "top": np.round(top_z, 3).tolist()})
+
+
+def _low_over_roads(poly: shapely.Polygon, z_of, terrain: HeightField, tree: STRtree, owner: np.ndarray,
+                    kinds: List[str], polys: List[shapely.Polygon]) -> float:
+    """Area [m2] (on a 1 m lattice, inside overlaps at least 1.5 m wide: polygon edges of the
+    data overlap by slivers) where the deck is above a road at grade it overlaps by more
+    than STEP (not at its level) but less than CLEARANCE: a car on that road
+    would hit the slab, or be lifted onto the deck. A self-check: 0."""
+    area = 0.0
+    for j in tree.query(poly, predicate="intersects"):
+        if kinds[owner[j]] != GROUND:
+            continue
+        x = poly.intersection(polys[j]).buffer(-0.75)     # a road passing under, not a sliver where edges meet
+        if x.is_empty:
+            continue
+        x0, y0, x1, y1 = x.bounds
+        gx, gy = np.meshgrid(np.arange(np.floor(x0) + 0.5, x1, 1.0), np.arange(np.floor(y0) + 0.5, y1, 1.0))
+        p = np.stack([gx.ravel(), gy.ravel()], axis=1)
+        p = p[shapely.contains_xy(x, p[:, 0], p[:, 1])]
+        if not len(p):
+            continue
+        dz = z_of(p) - terrain.sample(p[:, 0], p[:, 1])
+        area += float(np.sum((dz > STEP) & (dz < CLEARANCE)))
+    return area
 
 
 def _on_joints(p: np.ndarray, contacts, tree: STRtree, owner: np.ndarray, kinds: List[str]) -> float:
@@ -155,8 +193,7 @@ def _above_ground(run: np.ndarray, pts: np.ndarray, zt: np.ndarray, terrain: Hei
     return [np.array(c) for c in out if len(c) >= 2]
 
 
-def _barrier_runs(pts: np.ndarray, zt: np.ndarray, self_index: int, tree: STRtree, owner: np.ndarray,
-                  heights: RoadHeights) -> List[np.ndarray]:
+def _barrier_runs(pts: np.ndarray, zt: np.ndarray, self_index: int, tree: STRtree, zpoly) -> List[np.ndarray]:
     """Index runs (into the closed ring ``pts``) of the edge segments that need a barrier."""
     n = len(pts)
     nxt = np.roll(pts, -1, axis=0)
@@ -168,10 +205,9 @@ def _barrier_runs(pts: np.ndarray, zt: np.ndarray, self_index: int, tree: STRtre
     z_mid = (zt + np.roll(zt, -1)) / 2.0
     open_ = np.zeros(n, dtype=bool)
     pi, gi = tree.query(shapely.points(probe), predicate="within")
-    for j in np.unique(owner[gi]):
-        sel = owner[gi] == j
-        k = pi[sel]
-        zj = heights.z(int(j), mid[k])                  # both heights at the joint, not 0.6 m apart on a slope
+    for j in np.unique(gi):
+        k = pi[gi == j]
+        zj = zpoly(int(j), mid[k])                      # both heights at the joint, not 0.6 m apart on a slope
         open_[k[np.abs(zj - z_mid[k]) <= STEP]] = True
     if open_.all():
         return []

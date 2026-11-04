@@ -36,6 +36,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import shapely
+import shapely.ops
 from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
 from shapely import STRtree
 
@@ -44,6 +45,7 @@ from doraware.worlds.plugins.plateau.terrain import HeightField
 GROUND, BRIDGE, EXPRESSWAY, OVERPASS, MEASURED = "ground", "bridge", "expressway", "overpass", "measured"
 ROOM = 1.7                # [m] room a car needs below a deck: its 1.55 m collision box + 0.15 m
 MIN_SLAB = 0.3            # [m] thinnest deck slab (decks.py thins the 1 m slab down to this where room is short)
+STEP = 0.5                # [m] largest height difference across an open (drivable) deck edge (decks.py)
 CLEARANCE = ROOM + MIN_SLAB + 0.1   # [m] least deck height over a road for a car below (+ decks.SAG) (above the vehicle's 1 m
                               # ground ray); decks.py walls lower decks off down to the ground
 MEASURED_BLEND = 10.0     # [m] least distance over which a measured road meets the terrain at its joints
@@ -92,6 +94,7 @@ class RoadLevel:
     junction: Optional[shapely.Geometry] = None       # bridge: a road it overlaps at its end, met at its height
     anchors: Optional[shapely.Geometry] = None        # bridge: where a lift must be zero (ends, level junctions)
     junction_z: float = 0.0                           # bridge: height of the road it comes down to
+    junction_slope: float = 0.0                       # bridge: grade of the descent to it
     points: Optional[np.ndarray] = None               # measured: its surface vertices
     blend: float = MEASURED_BLEND                     # measured, bridge: distance over which it meets the terrain
     level: Optional[shapely.Geometry] = None          # bridge: roads it overlaps at their level (junctions)
@@ -141,6 +144,10 @@ class RoadHeights:
         self.junctions = 0                                # decks too low over a road: brought down to it
         self.reduced = 0                                  # decks over a road with less than crossing_clearance
         self.blended = 0                                  # measured roads blended into the roads they join
+        self.steep_junction = 0.0                         # steepest descent to a junction (when above max_grade)
+        self.joined = 0                                   # bridges meeting a lower road at their end: abutments
+        self._joined: List[Tuple[shapely.Geometry, shapely.Geometry]] = []   # (contact, joined footprint), last call
+        self._surfaces: Dict[int, object] = {}            # measured surface interpolators (by id of the ring)
         self._fp = list(footprints)
         self._tree = STRtree(self._fp)
         for i, lv in enumerate(self.levels):
@@ -169,6 +176,7 @@ class RoadHeights:
             if contact.is_empty or (end_on and contact.length >= self.p.end_contact):
                 continue
             touching.append(contact)
+            self._joined.append((contact, h))
         return shapely.union_all(touching) if touching else None
 
     def _crossed(self, g: shapely.Geometry, members: set, deck,
@@ -238,6 +246,7 @@ class RoadHeights:
         zero at the abutments."""
         g = shapely.union_all([self._fp[i] for i in group])
         members = set(group)
+        self._joined = []
         contacts = self._contacts(g, members, end_on=False)
         if contacts is None:                              # no road at grade at its ends: nothing to span
             for i in group:
@@ -245,9 +254,12 @@ class RoadHeights:
                 self.unplaced.add(i)
             self.unsupported += len(group)
             return
-        pts = shapely.get_coordinates(shapely.segmentize(contacts, 2.0))
-        b = RoadLevel(BRIDGE, contacts=contacts, slope=self.p.grade,
-                      abutments=[(float(x), float(y), float(self.t.sample(x, y))) for x, y in pts])
+        abut = []                                         # the joined road's height next to each contact point
+        for contact, h in self._joined:
+            for x, y in shapely.get_coordinates(shapely.segmentize(contact, 2.0)):
+                q = shapely.ops.nearest_points(h, shapely.Point(x, y))[0]
+                abut.append((float(x), float(y), float(self.t.sample(q.x, q.y))))
+        b = RoadLevel(BRIDGE, contacts=contacts, slope=self.p.grade, abutments=abut)
         level: list = []
         cross = self._crossed(g, members, lambda xy: _idw(b, xy), level)
         if level:                                         # roads it meets at their level: it takes their height
@@ -265,6 +277,25 @@ class RoadHeights:
             if float(np.min(deck - ground)) + lift < CLEARANCE:   # a car cannot pass below: a junction
                 b.junction, b.junction_z = cross, float(np.median(ground))
                 self.junctions += len(group)
+                # from the abutments down to the road: max_grade, steeper if they are too close (reported)
+                a = np.asarray(b.abutments)
+                d_cj = shapely.distance(shapely.points(a[:, :2]), cross)
+                drop = a[:, 2] - b.junction_z
+                b.junction_slope = self.p.max_grade
+                if np.any(drop > STEP):
+                    if float(np.min(d_cj[drop > STEP])) < 0.5:   # the road meets it at its end: a level junction
+                        q2 = _outline(cross)
+                        diff = float(np.max(np.abs(_idw(b, q2) - self.t.sample(q2[:, 0], q2[:, 1]))))
+                        b.level = cross if b.level is None else shapely.union_all([b.level, cross])
+                        b.blend = max(b.blend, diff / self.p.max_grade)
+                        b.junction = None
+                        self.junctions -= len(group)
+                        self.joined += len(group)
+                    else:
+                        need = float(np.max(drop[drop > STEP] / np.maximum(d_cj[drop > STEP], 0.5)))
+                        if need > self.p.max_grade:
+                            b.junction_slope = need
+                            self.steep_junction = max(self.steep_junction, need)
             elif lift > 0.0:
                 b.crossing, b.lift, b.slope = cross, lift, max(self.p.grade, lift / d)
                 self.steep += len(group) if b.slope > self.p.grade else 0
@@ -275,6 +306,7 @@ class RoadHeights:
             lv = self.levels[i]
             lv.contacts, lv.abutments, lv.crossing, lv.lift, lv.slope, lv.junction, lv.junction_z, lv.anchors = (
                 b.contacts, b.abutments, b.crossing, b.lift, b.slope, b.junction, b.junction_z, b.anchors)
+            lv.junction_slope = b.junction_slope
             lv.level, lv.blend = b.level, b.blend
 
     def _measured_joints(self, i: int, lv: RoadLevel) -> None:
@@ -288,6 +320,44 @@ class RoadHeights:
         diff = np.abs(self._measured(lv, pts) - self.t.sample(pts[:, 0], pts[:, 1]))
         lv.blend = max(MEASURED_BLEND, float(diff.max()) / self.p.max_grade)
         self.blended += 1
+
+    def surface_z(self, i: int, ring: Optional[np.ndarray], xy: np.ndarray) -> np.ndarray:
+        """Heights of a road surface of road ``i``: a measured road's surface ``ring``
+        (n, 3) by its own vertices (a road's surfaces lie at different levels: one
+        interpolant over all would mix them), blended into the terrain at its joints;
+        any other road as :meth:`z`."""
+        lv = self.levels[i]
+        if lv.kind != MEASURED or ring is None or len(ring) < 3:
+            return self.z(i, xy)
+        xy = np.asarray(xy, float).reshape(-1, 2)
+        key = id(ring)
+        if key not in self._surfaces:
+            near = NearestNDInterpolator(ring[:, :2], ring[:, 2])
+            try:
+                lin = LinearNDInterpolator(ring[:, :2], ring[:, 2])
+            except Exception:                             # collinear vertices: nearest only
+                lin = None
+            self._surfaces[key] = (lin, near, ring)       # keep the ring alive: its id stays unique
+        lin, near, _ = self._surfaces[key]
+        z = lin(xy) if lin is not None else np.full(len(xy), np.nan)
+        bad = np.isnan(z)
+        if bad.any():
+            z[bad] = near(xy[bad])
+        return self._blend(lv, xy, z)
+
+    def _blend(self, lv: RoadLevel, xy: np.ndarray, z: np.ndarray) -> np.ndarray:
+        if lv.contacts is None:
+            return z
+        ground = self.t.sample(xy[:, 0], xy[:, 1])
+        w = np.clip(shapely.distance(shapely.points(xy), lv.contacts) / lv.blend, 0.0, 1.0)
+        return w * z + (1.0 - w) * ground
+
+    def joints(self, i: int) -> Optional[shapely.Geometry]:
+        """Where road ``i`` is meant to meet roads at grade at their height (its ends, level
+        junctions, a junction it comes down to): no barrier belongs there."""
+        lv = self.levels[i]
+        parts = [g for g in (lv.contacts, lv.level, lv.junction) if g is not None]
+        return shapely.union_all(parts) if parts else None
 
     @staticmethod
     def _measured(lv: RoadLevel, xy: np.ndarray) -> np.ndarray:
@@ -310,12 +380,8 @@ class RoadHeights:
                 return ground + self.p.overpass_height
             d = shapely.distance(shapely.points(xy), lv.contacts)
             return ground + np.minimum(self.p.overpass_height, lv.slope * d)
-        if lv.kind == MEASURED:
-            z = self._measured(lv, xy)
-            if lv.contacts is not None:                   # into the terrain at the joints with roads at grade
-                w = np.clip(shapely.distance(shapely.points(xy), lv.contacts) / lv.blend, 0.0, 1.0)
-                z = w * z + (1.0 - w) * ground
-            return z
+        if lv.kind == MEASURED:                           # into the terrain at the joints with roads at grade
+            return self._blend(lv, xy, self._measured(lv, xy))
         if lv.kind == BRIDGE:
             z = _idw(lv, xy)
             if lv.crossing is not None:                   # up from the abutments, the full lift over the crossing
@@ -325,11 +391,9 @@ class RoadHeights:
             if lv.level is not None:                      # the height of the roads it meets at their level
                 w = np.clip(shapely.distance(shapely.points(xy), lv.level) / lv.blend, 0.0, 1.0)
                 z = w * z + (1.0 - w) * ground
-            if lv.junction is not None:                   # down to the crossed road's height, at most max_grade,
-                pts = shapely.points(xy)                  # and still meeting its approach roads at the abutments
-                down = lv.junction_z + self.p.max_grade * shapely.distance(pts, lv.junction)
-                keep = z - self.p.max_grade * shapely.distance(pts, lv.contacts)
-                z = np.maximum(np.minimum(z, down), keep)
+            if lv.junction is not None:                   # down to the crossed road's height (junction_slope:
+                d_j = shapely.distance(shapely.points(xy), lv.junction)   # max_grade or what the abutments need)
+                z = np.minimum(z, lv.junction_z + lv.junction_slope * d_j)
             return z
         return ground
 

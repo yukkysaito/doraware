@@ -275,3 +275,44 @@ def test_a_measured_road_meets_the_roads_at_grade_it_joins():
     for b in d.barriers:                                             # nothing along the joint at x = -40
         q = np.asarray(b["points"])
         assert not np.any((np.abs(q[:-1, 0] + 40.0) < 0.1) & (np.abs(q[1:, 0] + 40.0) < 0.1))
+
+
+def test_a_junction_close_to_its_abutment_descends_steeper_and_one_at_the_abutment_is_an_abutment():
+    # a road 1.5 m below the deck, 3 m from its abutment: a car does not fit under the deck even with a
+    # 12 % lift (1.5 + 0.36 m), and a 12 % descent cannot reach the road: it descends at 50 % (reported)
+    def ground(x, y):
+        return np.where(x <= 41.0, 2.0, np.where(x <= 47.0, 0.5, np.where(x < 78.0, -4.0, 2.0)))
+    t = _field(ground, (0.0, 120.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 80, 4), shapely.box(20, -4, 40, 4), shapely.box(80, -4, 100, 4),
+             shapely.box(43, -30, 45, 30)]
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    assert h.junctions == 1 and 0.5 <= h.steep_junction <= 0.75       # 1.5 m over 2-3 m
+    z = h.z(0, np.array([[40.0, 0.0], [43.0, 0.0]]))
+    assert z[0] == pytest.approx(2.0, abs=0.1) and z[1] == pytest.approx(0.5, abs=1e-6)
+    polys[3] = shapely.box(40.2, -30, 42, 30)                         # touching the abutment: no ramp fits,
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())    # it is an abutment
+    assert h.junctions == 0 and h.joined == 1
+    assert h.z(0, np.array([[41.5, 0.0]]))[0] == pytest.approx(float(t.sample(41.5, 0.0)), abs=1e-6)   # its height
+    assert h.z(0, np.array([[40.0, 0.0]]))[0] == pytest.approx(2.0, abs=0.3)    # and the approach road
+
+
+def test_decks_too_low_over_a_road_are_a_check_failure():
+    t = _field(lambda x, y: np.zeros_like(x), (-60.0, 60.0, -40.0, 40.0))
+    deck = np.array([[x, y, 1.2] for x in (-40.0, 40.0) for y in (-4.0, 4.0)])     # 1.2 m over a road below
+    polys = [shapely.box(-40, -4, 40, 4), shapely.box(-5, -30, 5, 30)]
+    h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[deck, None])
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t, [deck, None])
+    assert d.low_area == pytest.approx(8.5 * 6.5, rel=0.15)          # the 10 m x 8 m overlap, 0.75 m inset
+    high = deck + np.array([0.0, 0.0, 2.0])
+    h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[high, None])
+    assert build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t, [high, None]).low_area == 0.0
+
+
+def test_measured_surfaces_use_their_own_heights():
+    t = _field(lambda x, y: np.zeros_like(x), (-60.0, 60.0, -40.0, 40.0))
+    upper = np.array([[x, y, 6.0] for x in (-20.0, 20.0) for y in (0.0, 8.0)])
+    lower = np.array([[x, y, 1.5] for x in (-20.0, 20.0) for y in (-8.0, 0.0)])
+    h = RoadHeights(["3"], ["1"], [shapely.box(-20, -8, 20, 8)], t, ElevationParams(),
+                    measured=[np.concatenate([upper, lower])])
+    assert h.surface_z(0, upper, np.array([[0.0, 4.0]]))[0] == pytest.approx(6.0)
+    assert h.surface_z(0, lower, np.array([[0.0, -4.0]]))[0] == pytest.approx(1.5)
