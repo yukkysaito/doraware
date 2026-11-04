@@ -151,6 +151,15 @@ def paint(layers: Sequence[Tuple[Tuple[float, float, float], List[shapely.Polygo
     return Image.fromarray(np.clip(img * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
 
 
+def plane_grade(ring: np.ndarray) -> float:
+    """Grade of the plane through a 3D ring (Newell normal)."""
+    nxt = np.roll(ring, -1, axis=0)
+    n = np.array([np.sum((ring[:, 1] - nxt[:, 1]) * (ring[:, 2] + nxt[:, 2])),
+                  np.sum((ring[:, 2] - nxt[:, 2]) * (ring[:, 0] + nxt[:, 0])),
+                  np.sum((ring[:, 0] - nxt[:, 0]) * (ring[:, 1] + nxt[:, 1]))])
+    return float(np.hypot(n[0], n[1]) / max(abs(n[2]), 1e-12))
+
+
 def merge(parts: Sequence[Triangles]) -> Optional[Triangles]:
     parts = [p for p in parts if p is not None]
     if not parts:

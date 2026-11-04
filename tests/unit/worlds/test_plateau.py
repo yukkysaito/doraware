@@ -106,8 +106,12 @@ def _ground(out, m, x, y):
 def test_ground_terrain_bridge_and_estimated_expressway(prepared):
     d, out, m = prepared
     h0 = m.origin_height
-    # terrain: the DEM (linear between the TIN vertices, 10 m apart here: exact on the plane)
-    assert np.allclose(_ground(out, m, 22.0, -1.0), fx.terrain(22.0, -1.0) - h0, atol=0.02)
+    # terrain off the roads: the DEM (linear between the TIN vertices, 10 m apart here: exact on the plane)
+    assert np.allclose(_ground(out, m, 22.0, -20.0), fx.terrain(22.0, -20.0) - h0, atol=0.02)
+    # under the roads at grade it is smoothed (noted as an estimate); away from the canal, still the plane
+    # (within 0.1 m: the road area ends 24 m away, inside the smoothing's 12 m Gaussian reach)
+    assert np.allclose(_ground(out, m, 0.0, -1.0), fx.terrain(0.0, -1.0) - h0, atol=0.1)
+    assert any("smoothed" in n and n.startswith("ESTIMATED") for n in m.notes)
     # the bridge spans the canal at the height of the roads at its ends, the canal bed is below it
     canal, deck = _ground(out, m, 50.0, 0.0)
     assert deck - canal > 3.0
@@ -168,6 +172,9 @@ def test_parameters_are_validated(tmp_path):
         PlateauSource(dict(d["plateau"], mesh_codes=[5339]), d)
     with pytest.raises(ValueError, match="attribution"):
         PlateauSource(dict(d["plateau"], attribution=[]), d)
+    with pytest.raises(ValueError, match="road_smoothing"):
+        PlateauSource(dict(d["plateau"], terrain={"road_smoothing": 0.5}), d)
+    PlateauSource(dict(d["plateau"], terrain={"road_smoothing": 0.0}), d)   # 0: off
 
 
 def test_manifest_checks_the_ground_file_and_format(prepared):

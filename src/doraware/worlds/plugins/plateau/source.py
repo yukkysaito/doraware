@@ -41,6 +41,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 import numpy as np
 import shapely
 import shapely.geometry
+import shapely.ops
 from shapely import STRtree
 from shapely.ops import unary_union
 
@@ -52,9 +53,10 @@ from doraware.worlds.mesh import map_to_godot, triangulate
 from doraware.worlds.plugins.plateau.citygml import CityObject, TextureCoords, read_citygml
 from doraware.worlds.plugins.plateau.decks import build_decks
 from doraware.worlds.plugins.plateau.elevation import (BRIDGE, CLEARANCE, DRIVABLE_GRADE, EXPRESSWAY, GROUND,
-                                                       MEASURED, OVERPASS, ROOM, ElevationParams, RoadHeights)
+                                                       MEASURED, OVERPASS, ROOM, ElevationParams, RoadHeights,
+                                                       inside_road)
 from doraware.worlds.plugins.plateau.fetch import RemoteZip
-from doraware.worlds.plugins.plateau.ground import densify, drape, merge, paint, rings_out, side_faces
+from doraware.worlds.plugins.plateau.ground import densify, drape, merge, paint, plane_grade, rings_out, side_faces
 from doraware.worlds.plugins.plateau.terrain import HeightField, dem_file, flat_field, read_tin, terrain_field
 from doraware.worlds.registry import cache_dir
 
@@ -133,6 +135,7 @@ class _Params:
     terrain: bool = True
     terrain_resolution: float = 4.0
     paint_resolution: float = 0.5
+    road_smoothing: float = 12.0
     elevation: ElevationParams = field(default_factory=ElevationParams)
 
     @staticmethod
@@ -150,8 +153,9 @@ class _Params:
         if bad:
             raise ValueError(f"plateau world: mesh codes must be 8-digit 3rd-order mesh codes: {bad}")
         b, r, t = dict(p.get("buildings") or {}), dict(p.get("roads") or {}), dict(p.get("terrain") or {})
-        if set(t) - {"enabled", "resolution", "paint_resolution"}:
-            raise ValueError(f"plateau world: unknown terrain parameters {sorted(set(t) - {'enabled', 'resolution', 'paint_resolution'})}")
+        terrain_keys = {"enabled", "resolution", "paint_resolution", "road_smoothing"}
+        if set(t) - terrain_keys:
+            raise ValueError(f"plateau world: unknown terrain parameters {sorted(set(t) - terrain_keys)}")
         ext = p.get("extent")
         out = _Params(str(p["citygml_url"]), codes, (float(p["origin"]["lat"]), float(p["origin"]["lon"])),
                       None if ext is None else (float(ext["xmin"]), float(ext["xmax"]), float(ext["ymin"]),
@@ -159,11 +163,14 @@ class _Params:
                       int(b.get("lod", 2)), bool(b.get("textures", True)), float(b.get("texture_scale", 1.0)),
                       int(r.get("lod", 2)), float(p.get("chunk_size", 200.0)), list(p["attribution"]),
                       dict(p["dataset"]), bool(t.get("enabled", True)), float(t.get("resolution", 4.0)),
-                      float(t.get("paint_resolution", 0.5)), ElevationParams.parse(p.get("elevation")))
+                      float(t.get("paint_resolution", 0.5)), float(t.get("road_smoothing", 12.0)),
+                      ElevationParams.parse(p.get("elevation")))
         if not (0.5 <= out.terrain_resolution <= 20.0):
             raise ValueError("plateau world: terrain.resolution must be in [0.5, 20] m")
         if not (0.05 <= out.paint_resolution <= 2.0):
             raise ValueError("plateau world: terrain.paint_resolution must be in [0.05, 2] m")
+        if not (out.road_smoothing == 0.0 or 1.0 <= out.road_smoothing <= 50.0):
+            raise ValueError("plateau world: terrain.road_smoothing must be 0 (off) or in [1, 50] m")
         return out
 
 
@@ -183,7 +190,7 @@ class PlateauSource:
         self.definition = definition
         self.proj = LocalProjection(*self.p.origin)
         self.datum = 0.0
-        self.terrain_gaps = False
+        self.terrain_estimated = False   # the terrain has estimated parts (gaps, smoothing, carving)
 
     # ------------------------------------------------------------------ prepare
     def prepare(self, out_dir: Path, log: Callable[[str], None] = print) -> WorldManifest:
@@ -221,6 +228,9 @@ class PlateauSource:
         roads, owners, raw = self._road_polygons(road_objs, stats)
         area = self._area(roads, [o for _, objs, _, _ in buildings for o in objs])
         terrain = self._terrain(archive, names, area, notes, log)
+        measured_decks = self._measured_decks(terrain, raw)   # on the DEM, before conditioning it
+        self._carve_passages(terrain, roads, owners, notes)
+        self._smooth_roads(terrain, roads, owners, measured_decks, notes)
         log(f"  terrain: {terrain.z.shape[1]} x {terrain.z.shape[0]} grid at {terrain.res} m, datum "
             f"{self.datum:.2f} m T.P. ({time.monotonic() - t0:.1f} s)")
 
@@ -231,7 +241,7 @@ class PlateauSource:
         heights = RoadHeights([o.function for o in owners], [o.section for o in owners],
                               [unary_union([r.poly for r in roads if r.owner == i]) for i in range(len(owners))]
                               if roads else [], terrain, self.p.elevation, ids=[o.gml_id for o in owners],
-                              measured=measured)
+                              measured=measured, decks=[i in measured_decks for i in range(len(owners))])
         kinds = heights.kinds()
         for r in roads:
             if r.ring is not None:
@@ -301,7 +311,7 @@ class PlateauSource:
             bounds=(float(np.floor(lo[0])), float(np.ceil(hi[0])), float(np.floor(lo[1])), float(np.ceil(hi[1]))),
             layers=layers, collision="collision.json", surfaces="surfaces.json", ground="ground.bin",
             flattened=False, estimated_heights=bool(set(kinds) & {BRIDGE, EXPRESSWAY, OVERPASS} or heights.blended
-                                   or self.terrain_gaps),
+                                   or self.terrain_estimated),
             deck_room=ROOM if decks.count else 0.0, attribution=self.p.attribution,
             sources=[{**self.p.dataset, "citygml_url": self.p.citygml_url, "mesh_codes": self.p.mesh_codes}],
             notes=notes)
@@ -353,8 +363,9 @@ class PlateauSource:
             notes.append(f"{decks.buried_area:.0f} m2 of deck surface lie more than 0.5 m below the terrain "
                          "(measured underpasses and tunnels, decks beside embankments the DEM does not show): left out.")
         if decks.steep_area:
-            notes.append(f"{decks.steep_area:.0f} m2 of deck surface are steeper than {e.max_grade:.0%} (interpolated "
-                         "bridge decks, measured surfaces).")
+            notes.append(f"{decks.steep_area:.0f} m2 of deck surface are steeper than {e.max_grade:.0%}"
+                         + (f", {decks.steep_data:.0f} m2 of them as steep in the measured data" if decks.steep_data else "")
+                         + ".")
         if decks.measured_changed:
             notes.append(f"CHECK: {decks.measured_changed} measured road surfaces moved more than 1.5 m from the "
                          "data.")
@@ -366,16 +377,20 @@ class PlateauSource:
         if heights.rejected_joints:
             notes.append(f"{heights.rejected_joints} end-on joints of measured roads with roads at grade differ by "
                          "more than 1.5 m: not blended, a barrier stands there (a drop between levels).")
+        if heights.steep_bridge:
+            notes.append(f"{'CHECK' if heights.steep_bridge > DRIVABLE_GRADE else 'ESTIMATED'}: a bridge deck keeps a "
+                         f"grade of up to {heights.steep_bridge:.0%} (its fixed joints and clearance leave no room for "
+                         f"{e.max_grade:.0%}).")
         if heights.joined:
-            notes.append(f"ESTIMATED: {heights.joined} bridge roads overlap a lower road right at their end: it is "
-                         "met at its height (a level junction).")
-        if heights.steep_junction:
-            notes.append(f"{'CHECK' if heights.steep_junction > DRIVABLE_GRADE else 'ESTIMATED'}: a junction deck "
+            notes.append(f"ESTIMATED: {heights.joined} bridge roads would come down to a road they cross at more than "
+                         f"{DRIVABLE_GRADE:.0%} (it is that close to their end): it is met at its height (a level "
+                         "junction).")
+        if heights.steep_junction:                        # (at most DRIVABLE_GRADE: steeper is a level junction)
+            notes.append("ESTIMATED: a junction deck "
                          f"comes down at up to {heights.steep_junction:.0%} (its abutment is that close to the road it "
                          "meets).")
         notes.append(f"Roads at grade over terrain steeper than 12 % / 25 % / 50 %: {steep[0]:.0f} / {steep[1]:.0f} / "
-                     f"{steep[2]:.0f} m2 (the {self.p.terrain_resolution:g} m DEM grid smooths kerbs, retaining walls and banks into "
-                     "slopes; underpasses are pits).")
+                     f"{steep[2]:.0f} m2 (after the smoothing and carving above).")
         if decks.barriers:
             notes.append(f"{len(decks.barriers)} barriers along deck edges that do not continue into a road at the "
                          "same height.")
@@ -391,6 +406,9 @@ class PlateauSource:
         if stats["no_footprint"]:
             notes.append(f"{stats['no_footprint']} buildings have no collision footprint (no downward bottom face "
                          "in LOD1 and no LOD2 ground surface); they are displayed but not walls.")
+        if stats["measured_faces"]:
+            notes.append(f"{stats['measured_faces']} measured road polygons steeper than 45 degrees (kerb and wall "
+                         "faces of LOD3 data, not surfaces) are left out.")
         if stats["duplicate_surfaces"]:
             notes.append(f"{stats['duplicate_surfaces']} road surfaces listed twice in the data were read once.")
         if stats["skipped_polygons"]:
@@ -453,11 +471,160 @@ class PlateauSource:
                      f"{field_.z.min():.1f} .. {field_.z.max():.1f} m; {field_.filled:.1%} of the grid lies outside "
                      "the DEM and takes the nearest height.")
         if missing:
-            self.terrain_gaps = True
+            self.terrain_estimated = True
             log(f"  terrain: no DEM for mesh codes {', '.join(missing)}")
             notes.append(f"ESTIMATED: no DEM for mesh codes {', '.join(missing)}: the terrain there takes the "
                          "nearest height of the neighbouring DEM.")
         return field_
+
+    def _carve_passages(self, terrain: HeightField, roads: List[_Road], owners: List[CityObject],
+                        notes: List[str]) -> None:
+        """Roads through tunnels and underpasses (``elevation.passage_sections``): the DEM
+        is the surface above them (a railway embankment), so a road there would climb over
+        it. The terrain along them is lowered to the heights of the roads at their ends
+        (inverse distance; only lowered), an open cut where the data has no tunnel. An
+        estimate: noted."""
+        sections = self.p.elevation.passage_sections
+        carved = 0
+        footprints = {}
+        for r in roads:
+            footprints.setdefault(r.owner, []).append(r.poly)
+        others = [(i, shapely.union_all(p)) for i, p in footprints.items() if owners[i].section not in sections]
+        tree = STRtree([g for _, g in others])
+        e = self.p.elevation
+        lifted = {i for i, o in enumerate(owners)
+                  if o.function in e.expressway_functions or o.section in e.viaduct_sections + e.bridge_sections}
+        gx, gy = terrain.points()
+        under = 0
+        for i, polys in footprints.items():
+            if owners[i].section not in sections:
+                continue
+            g = shapely.union_all(polys)
+            ends, over = [], []
+            for k in tree.query(g.buffer(1.0)):
+                j, h = others[k]
+                if g.intersection(h).area >= 1.0:         # a road over it (at grade on the embankment): kept
+                    if j not in lifted:
+                        over.append(h.buffer(terrain.res))
+                    continue
+                contact = g.boundary.intersection(h.buffer(1.0))
+                if contact.is_empty or contact.length >= self.p.elevation.end_contact:
+                    continue
+                pts = shapely.get_coordinates(shapely.segmentize(contact, 2.0))
+                q = inside_road(h, pts)
+                ends += [(x, y, float(z)) for (x, y), z in zip(pts, terrain.sample(q[:, 0], q[:, 1]))]
+            if len(ends) < 2:
+                continue
+            a = np.asarray(ends)
+            area = g.buffer(terrain.res)
+            if over:                                      # the passage stays under it (drawn over it, noted)
+                area = area.difference(shapely.union_all(over))
+                under += 1
+                if area.is_empty:                         # wholly under that road: nothing to cut
+                    continue
+            iy, ix = terrain.cells(*np.asarray(area.bounds)[[0, 2, 1, 3]])
+            sl = (slice(iy.start, iy.stop + 1), slice(ix.start, ix.stop + 1))
+            m = shapely.contains_xy(area, gx[sl], gy[sl])
+            px, py = gx[sl][m], gy[sl][m]
+            d2 = (px[:, None] - a[None, :, 0]) ** 2 + (py[:, None] - a[None, :, 1]) ** 2
+            w = 1.0 / np.sqrt(np.maximum(d2, 1e-6))        # power 1: linear between two ends
+            target = (w * a[None, :, 2]).sum(1) / w.sum(1)
+            z = terrain.z[sl]
+            z[m] = np.minimum(z[m], target)
+            terrain.z[sl] = z
+            carved += 1
+        if carved:
+            notes.append(f"ESTIMATED: {carved} roads through tunnels / underpasses (sectionType "
+                         f"{', '.join(sections)}) are carved through the terrain to the heights of the roads at their "
+                         "ends (an open cut: the DEM is the surface above them, the data has no tunnel).")
+            self.terrain_estimated = True
+        if under:
+            notes.append(f"{under} of them pass under a road at grade, which is kept: there they run over the terrain "
+                         "(no tunnel geometry).")
+
+    def _measured_decks(self, terrain: HeightField, raw: Dict[int, list]) -> set:
+        """Measured roads that rise more than ``elevation.measured_deck`` above the DEM
+        somewhere: decks that keep their measured heights (RoadHeights). Decided once, on
+        the DEM before it is conditioned under the roads (which would move the line)."""
+        out = set()
+        for i, rings in raw.items():
+            m = np.concatenate(rings)
+            if len(m) >= 3 and float(np.max(m[:, 2] - self.datum - terrain.sample(m[:, 0], m[:, 1]))) \
+                    > self.p.elevation.measured_deck:
+                out.add(i)
+        return out
+
+    def _smooth_roads(self, terrain: HeightField, roads: List[_Road], owners: List[CityObject], decks: set,
+                      notes: List[str]) -> None:
+        """The DEM under the roads at grade. Where a road surface has measured heights (LOD3)
+        at grade (within ``elevation.measured_deck`` of the DEM), the terrain takes them
+        (each surface its own heights): the data, also of a sunken street beside a road at
+        another level. Elsewhere it is smoothed: a normalised Gaussian of
+        ``terrain.road_smoothing`` over the grid points on the roads (not those beside them),
+        applied to the grid points within one grid step of a road; on a 4 m grid the DEM
+        turns kerbs, walls and banks beside a road into slopes across it. The measured
+        points are not moved, nor are the surfaces of measured ``decks`` that leave the
+        terrain part of it (cells near other roads may still be). Under bridges the terrain
+        is lowered towards the result (never raised). Heights away from the roads
+        (buildings, plots) are unchanged. Estimates: noted."""
+        sigma = self.p.road_smoothing
+        if sigma <= 0.0 or not roads:                     # (0: switched off)
+            return
+        e = self.p.elevation
+        lifted = {i for i, o in enumerate(owners)
+                  if o.function in e.expressway_functions or o.section in e.viaduct_sections + e.bridge_sections}
+        gx, gy = terrain.points()
+        inside = np.zeros(terrain.z.shape, bool)          # changed: within a grid step of a road
+        on_road = np.zeros(terrain.z.shape, bool)         # averaged: the points on the roads
+        sums = np.zeros(terrain.z.shape)                  # measured surfaces at grade: their heights
+        count = np.zeros(terrain.z.shape)
+        bridges = []
+        for r in roads:
+            if r.owner in lifted:
+                if owners[r.owner].section in e.bridge_sections and owners[r.owner].function not in e.expressway_functions:
+                    bridges.append(r.poly)
+                continue
+            iy, ix = terrain.cells(*np.asarray(r.poly.buffer(terrain.res).bounds)[[0, 2, 1, 3]])
+            sl = (slice(iy.start, iy.stop + 1), slice(ix.start, ix.stop + 1))
+            if r.ring is not None and len(r.ring) >= 3:
+                zr = r.ring[:, 2] - self.datum
+                dz = zr - terrain.sample(r.ring[:, 0], r.ring[:, 1])
+                if r.owner in decks and np.any(np.abs(dz) > e.measured_deck):   # a deck's surface off the
+                    continue                              # terrain: not pulled up over (or down to) it
+                if np.all(np.abs(dz) <= e.measured_deck):  # at grade: the terrain takes its own heights
+                    m = shapely.contains_xy(r.poly, gx[sl], gy[sl])
+                    if m.any():
+                        sums[sl][m] += _ring_heights(np.column_stack([r.ring[:, :2], zr]), gx[sl][m], gy[sl][m])
+                        count[sl][m] += 1.0
+            inside[sl] |= shapely.contains_xy(r.poly.buffer(terrain.res), gx[sl], gy[sl])
+            on_road[sl] |= shapely.contains_xy(r.poly, gx[sl], gy[sl])
+        measured = count > 0                              # (a point on two surfaces: their mean)
+        terrain.z[measured] = sums[measured] / count[measured]
+        before = terrain.z.copy()
+        moved = terrain.smooth_within(inside & ~measured, sigma, source=on_road)
+        shift = np.abs(terrain.z - before)[inside & ~measured]
+        p99 = float(np.percentile(shift, 99)) if shift.size else 0.0
+        if measured.any():
+            notes.append(f"The terrain under {int(measured.sum())} grid points of roads at grade takes their measured "
+                         "(LOD3) heights.")
+        if moved > 0.0:
+            notes.append(f"ESTIMATED: the terrain under the other roads at grade is smoothed over {sigma:g} m (the DEM "
+                         f"grid makes kerbs, walls and banks beside a road slopes across it); it moved by up to "
+                         f"{moved:.1f} m, 99 % of the points by less than {p99:.1f} m (embankments and sunken streets "
+                         "beside a road are partly levelled with it).")
+            self.terrain_estimated = True
+        if bridges:                                       # under a bridge: its abutments take the smoothed
+            under = shapely.contains_xy(shapely.union_all(bridges), gx, gy) & ~inside & ~measured   # roads,
+            if under.any():                               # the DEM under its ends must not stand above them
+                before = terrain.z.copy()                 # (only lowered: a river bed stays)
+                terrain.smooth_within(under, sigma, source=on_road)
+                terrain.z[under] = np.minimum(terrain.z[under], before[under])
+                drop = (before - terrain.z)[under]
+                if np.any(drop > 0.0):
+                    notes.append(f"ESTIMATED: the terrain under bridges is lowered towards the smoothed roads at grade "
+                                 f"on {int(np.sum(drop > 0.0))} grid points, by up to {float(drop.max()):.1f} m (it "
+                                 "is hidden under the deck, which would otherwise stand below it near its ends).")
+                    self.terrain_estimated = True
 
     def _tin(self, archive: RemoteZip, member: str, log) -> Dict[str, np.ndarray]:
         """TIN vertices of the world's mesh codes in one DEM file. The file is read
@@ -566,6 +733,9 @@ class PlateauSource:
                 ring = None
                 if lod >= 3 and np.any(p.rings[0][:, 2] != 0.0):
                     ring = np.column_stack([ext, p.rings[0][:, 2]])
+                    if _plane_grade(ring) > FACE_GRADE:       # a kerb or wall face of the data, not a surface
+                        stats["measured_faces"] += 1
+                        continue
                     mine_raw.append(ring)
                 mine += [(cls, shapely.geometry.polygon.orient(g, 1.0), ring) for g in parts]
             if not mine:
@@ -745,6 +915,25 @@ class PlateauSource:
         name = f"buildings_{code}.glb"
         w.write(out_dir / name, extras={"source": "PLATEAU", "mesh_code": code})
         return WorldLayer(f"buildings_{code}", "buildings", name, triangles), fps, (lo, hi)
+
+
+def _ring_heights(ring: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Heights of a measured surface (3D ring, map x, y, T.P. z) at points inside it."""
+    from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+    try:
+        z = LinearNDInterpolator(ring[:, :2], ring[:, 2])(x, y)
+    except Exception:                                    # collinear vertices
+        z = np.full(len(x), np.nan)
+    bad = np.isnan(z)
+    if bad.any():
+        z[bad] = NearestNDInterpolator(ring[:, :2], ring[:, 2])(x[bad], y[bad])
+    return z
+
+
+FACE_GRADE = 1.0     # a measured road polygon steeper than 45 degrees is a face (kerb, wall), not a surface
+
+
+_plane_grade = plane_grade
 
 
 def _steep_ground(terrain: HeightField, polys: List[shapely.Polygon]) -> Tuple[float, float, float]:

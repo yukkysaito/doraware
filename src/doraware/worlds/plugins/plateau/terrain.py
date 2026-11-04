@@ -110,6 +110,26 @@ class HeightField:
         upper = z11 + (1.0 - tx) * (z01 - z11) + (1.0 - ty) * (z10 - z11)
         return np.where(tx + ty <= 1.0, lower, upper)
 
+    def smooth_within(self, inside: np.ndarray, sigma: float, passes: int = 3,
+                      source: np.ndarray = None) -> float:
+        """Smooth the heights at the grid points where ``inside`` (bool, the grid's shape),
+        by a normalised Gaussian of ``sigma`` [m] (the heights outside are not changed).
+        The average takes only the points of ``source`` (default: ``inside``). Returns the
+        largest change [m]."""
+        from scipy.ndimage import gaussian_filter
+        before = self.z.copy()
+        w = (inside if source is None else source).astype(float)
+        for _ in range(passes):
+            num = gaussian_filter(self.z * w, sigma / self.res, mode="nearest")
+            den = gaussian_filter(w, sigma / self.res, mode="nearest")
+            self.z = np.where(inside & (den > 1e-6), num / np.maximum(den, 1e-6), self.z)
+        return float(np.max(np.abs(self.z - before))) if inside.any() else 0.0
+
+    def points(self) -> Tuple[np.ndarray, np.ndarray]:
+        """Map x, y of every grid point (arrays of the grid's shape)."""
+        ny, nx = self.z.shape
+        return np.meshgrid(self.x0 + np.arange(nx) * self.res, self.y0 + np.arange(ny) * self.res)
+
     def cells(self, xmin: float, xmax: float, ymin: float, ymax: float) -> Tuple[slice, slice]:
         """Grid index ranges (iy, ix) of the cells overlapping a map rectangle."""
         ny, nx = self.z.shape
