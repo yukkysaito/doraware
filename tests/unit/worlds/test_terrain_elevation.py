@@ -244,7 +244,7 @@ def test_a_lift_is_zero_at_a_road_the_bridge_meets_at_its_level():
              shapely.box(110, -40, 114, 40)]                            # met at its level (overlaps, same height)
     h = RoadHeights(["3"] * 5, ["3", "1", "1", "1", "1"], polys, t, ElevationParams())
     assert h.crossings() == 1
-    assert h.z(0, np.array([[112.0, 0.0]]))[0] == pytest.approx(0.0, abs=JOINT_SLACK)   # met (its joints open)
+    assert h.z(0, np.array([[112.0, 0.0]]))[0] == pytest.approx(0.0, abs=1e-6)   # on that road: its height
     d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
     assert d.closed_joints == 0.0
 
@@ -290,8 +290,8 @@ def test_a_junction_descends_at_a_drivable_grade_or_is_met_at_its_level():
              shapely.box(46, -30, 48, 30)]
     h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
     assert h.junctions == 1 and 0.12 < h.steep_junction <= 0.30
-    z = h.z(0, np.array([[40.0, 0.0], [47.0, 0.0]]))                 # both joints met (within the slack)
-    assert abs(z[0] - 2.0) <= JOINT_SLACK + 1e-6 and abs(z[1] - 1.0) <= JOINT_SLACK + 1e-6
+    z = h.z(0, np.array([[40.0, 0.0], [47.0, 0.0]]))                 # the abutment within the slack, the
+    assert abs(z[0] - 2.0) <= JOINT_SLACK + 1e-6 and z[1] == pytest.approx(1.0, abs=1e-6)   # road: its height
     x = np.linspace(40.0, 80.0, 161)                                  # the 1 m drop in 5 m needs more than
     zz = h.z(0, np.stack([x, np.zeros_like(x)], 1))                   # 12 %: what is left is reported
     steepest = np.max(np.abs(np.diff(zz)) / np.diff(x))
@@ -299,8 +299,8 @@ def test_a_junction_descends_at_a_drivable_grade_or_is_met_at_its_level():
     polys[3] = shapely.box(42, -30, 44, 30)                           # 1 m from the abutment
     h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
     assert h.junctions == 0 and h.joined == 1
-    z = h.z(0, np.array([[40.0, 0.0], [43.0, 0.0]]))                 # both the approach road and the road met
-    assert abs(z[0] - 2.0) <= JOINT_SLACK + 1e-6 and abs(z[1] - 1.0) <= JOINT_SLACK + 1e-6   # at their level
+    z = h.z(0, np.array([[40.0, 0.0], [43.0, 0.0]]))                 # the approach road within the slack,
+    assert abs(z[0] - 2.0) <= JOINT_SLACK + 1e-6 and z[1] == pytest.approx(float(t.sample(43.0, 0.0)), abs=1e-6)
     d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
     assert d.closed_joints == 0.0                                     # no step closes a joint
 

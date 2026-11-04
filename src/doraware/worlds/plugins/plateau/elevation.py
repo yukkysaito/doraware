@@ -544,22 +544,26 @@ class RoadHeights:
         z = self._bridge_raw(lv, pts).reshape(gx.shape)
         fixed = (shapely.distance(shapely.points(pts), lv.contacts) <= DECK_GRID).reshape(gx.shape)
         joint = np.where(fixed, _idw(lv, pts).reshape(gx.shape), np.nan)   # the joined roads' own heights,
+        slack = np.where(fixed, JOINT_SLACK, 0.0)         # (abutments: within the slack; on a road it overlaps:
+                                                          # exactly its height)
         if lv.level is not None:                          # not the blended raw ones (a level junction near an
             near = lv.level.buffer(DECK_GRID / 2.0)       # abutment must not pull that joint off its road);
             m = shapely.contains_xy(near, pts[:, 0], pts[:, 1]).reshape(gx.shape)   # its edge points included
             joint[m] = self.t.sample(gx[m], gy[m])
+            slack[m] = 0.0
             fixed |= m
         if lv.junction is not None:
             m = shapely.contains_xy(lv.junction.buffer(DECK_GRID / 2.0), pts[:, 0], pts[:, 1]).reshape(gx.shape)
             joint[m] = lv.junction_z
+            slack[m] = 0.0
             fixed |= m
         floor = np.full(gx.shape, -np.inf)
         if lv.crossing is not None:
             over = shapely.contains_xy(lv.crossing, pts[:, 0], pts[:, 1]).reshape(gx.shape)
             floor[over] = z[over]
         free = inside.copy()                              # joint cells may move by JOINT_SLACK (< STEP: still open)
-        lo_bound = np.where(fixed, joint - JOINT_SLACK, -np.inf)
-        hi_bound = np.where(fixed, joint + JOINT_SLACK, np.inf)
+        lo_bound = np.where(fixed, joint - slack, -np.inf)
+        hi_bound = np.where(fixed, joint + slack, np.inf)
         z = np.where(fixed, np.clip(z, lo_bound, hi_bound), z)
         z0 = z
 
