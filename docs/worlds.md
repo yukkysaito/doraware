@@ -161,7 +161,9 @@ against the data by region contrast: the building footprints (bright roofs) and 
 grade (dark paint), projected with the top camera's orthographic geometry, give the highest contrast
 at a shift of 0 px (searched over ±12 px at 1.8-2.5 m/px) in all three worlds, and about half that
 contrast 3 px off (`kamata` 63.5 / 25.7 and 59.4 / 22.9, `heiwajima` 78.4 / 51.0 and 44.5 / 22.9,
-`nishishinjuku` 39.8 / 22.1 and 43.3 / 22.9). The vehicle starts on the spawn points' carriageways
+`nishishinjuku` 39.8 / 22.1 and 43.3 / 22.9). The metric was validated by moving the data on purpose: with the
+footprints and carriageways moved 4 m east and 4 m north, the best shift is (-2, +2) px in all three
+worlds, i.e. it finds the 4 m offset (1.6-2.2 px at these scales). The vehicle starts on the spawn points' carriageways
 (checked by `worlds/check.py`) and follows the same ground (`ground.bin`) that is displayed.
 
 ## Known limitations

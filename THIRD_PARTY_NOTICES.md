@@ -28,10 +28,32 @@ list up to date when a dependency is added or changed.
 GEOS is used unmodified, as the separate shared library shipped in shapely's wheel
 (dynamic linking), which the LGPL-2.1 permits; doraware does not distribute it.
 
-Evaluated for city models but **not used**: [libplateau](https://github.com/Synesthesias/libplateau)
-(MIT; links libcitygml, LGPL-2.1; FBX export needs the proprietary Autodesk FBX SDK)
-and [godot-plateau](https://github.com/shiena/godot-plateau) (MIT, a GDExtension on
-libplateau). See [docs/worlds.md](docs/worlds.md).
+Evaluated for city models but **not used** (nothing of them is built, linked, downloaded or
+redistributed by doraware): [godot-plateau](https://github.com/shiena/godot-plateau) (MIT,
+`LICENSE.md`; a GDExtension on libplateau) and [libplateau](https://github.com/Synesthesias/libplateau)
+(MIT, `LICENCE.md`, Copyright MLIT Japan). libplateau's third-party components (its `.gitmodules`
+and `3rdparty/`, licences read from each component's own licence file, 2026-11-04):
+
+| Component | Licence |
+|---|---|
+| libcitygml (Synesthesias fork) | **LGPL-2.1** |
+| Autodesk FBX SDK 2020.3.1 (FBX export; `CMakeLists.txt`, not in the repository) | **proprietary, not redistributable** |
+| xerces-c (Synesthesias fork) | Apache-2.0 |
+| OpenSSL (via openssl-cmake) | OpenSSL License + SSLeay (dual) |
+| microsoft/glTF-SDK | MIT |
+| cpp-httplib, nlohmann/json, hmm (Synesthesias) | MIT |
+| libxml2 | MIT-style (libxml2 Copyright file) |
+| zlib | Zlib |
+| libpng | PNG Reference Library License v2 |
+| libtiff | libtiff licence (BSD-style) |
+| libjpeg-turbo | IJG + BSD-3-Clause (+ zlib for parts) |
+| OpenMesh | BSD-3-Clause |
+| GLM | MIT or Happy Bunny |
+| pybind11 (Python wrapper), googletest (tests) | BSD-3-Clause |
+
+Using them would have meant a native build per platform, LGPL linkage of libcitygml to document and
+honour, and the FBX SDK, which cannot be redistributed; the pure-Python converter avoids all three.
+See [docs/worlds.md](docs/worlds.md).
 
 ## Data
 
