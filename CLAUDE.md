@@ -40,9 +40,15 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
   Node ids must equal the `NodeRuntime` names.
 * Worlds (city models, `docs/worlds.md`): definitions in `data/worlds/` hold only references.
   Downloaded and converted data lives in `$DORAWARE_CACHE_DIR` (default `~/.cache/doraware`) and must
-  never be committed, nor screenshots of it without checking the data's terms. Keep attributions, and
-  update `THIRD_PARTY_NOTICES.md` when a dependency or data source changes. Tests use the hand-written
-  CityGML of `tests/unit/worlds/plateau_fixture.py`, never real PLATEAU data.
+  never be committed, nor screenshots of it without checking the data's terms (Survey Act notes in
+  `docs/worlds.md`). Keep attributions, and update `THIRD_PARTY_NOTICES.md` when a dependency or data
+  source changes. Tests use the hand-written CityGML of `tests/unit/worlds/plateau_fixture.py`, never
+  real PLATEAU data.
+* World heights (`worlds/plugins/plateau/elevation.py`, `decks.py`): PLATEAU LOD1/2 roads have no
+  heights, so the converter places them. Label every estimate (`ESTIMATED` notes, `estimated_heights`),
+  keep measured heights as the data says (only the documented joint blend), and keep the converter's
+  `CHECK:` notes at zero (`tests/integration/test_prepared_worlds.py` fails on them). After converter
+  changes prepare the worlds again (`doraware world prepare <name> --force`) before running that test.
 * Messages: `src/doraware/interfaces/<domain>.py`. Every dataclass with a `header` is a topic message.
   Interfaces matter most: design them as documented contracts (complete-state commands, request vs.
   reported state, frames/units/stamps) and update architecture.md §4.

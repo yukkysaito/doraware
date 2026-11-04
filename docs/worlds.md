@@ -152,6 +152,26 @@ road at grade). Building bases and the terrain come from different surveys and a
 `nishishinjuku`, where buildings stand on plazas of the upper level (each world's notes give the
 numbers).
 
+With the terrain and real heights (code `5dbb5bc`), the top camera's renders were checked again
+against the data by region contrast: the building footprints (bright roofs) and the carriageways at
+grade (dark paint), projected with the top camera's orthographic geometry, give the highest contrast
+at a shift of 0 px (searched over ±12 px at 1.8-2.5 m/px) in all three worlds, and about half that
+contrast 3 px off (`kamata` 63.5 / 25.7 and 59.4 / 22.9, `heiwajima` 78.4 / 51.0 and 44.5 / 22.9,
+`nishishinjuku` 39.8 / 22.1 and 43.3 / 22.9). The vehicle starts on the spawn points' carriageways
+(checked by `worlds/check.py`) and follows the same ground (`ground.bin`) that is displayed.
+
+## Known limitations
+
+* Scripted actors and the scenario's static obstacles do not follow a world's ground (they stay at
+  height 0); the city scenarios use neither today. Needed before traffic is added to worlds.
+* The room under decks (1.7 m) assumes the default vehicle (1.5 m high, collision box 1.55 m above the
+  ground); a taller vehicle is not covered by the converter's checks.
+* The expressway in `heiwajima` cannot be reached (its ramps cannot be identified in the data).
+* Overlaps narrower than a car (footpaths under a deck) are not checked for clearance.
+* The 4 m terrain grid turns kerbs, retaining walls and banks into slopes (figures above and in the
+  notes); bridge decks interpolated between abutments and measured surfaces can be steeper than
+  `max_grade` in places (noted).
+
 ## Heights: terrain, bridges and elevated roads
 
 PLATEAU road surfaces of LOD1/2 are 2D: by the survey manual their height is 0, and
