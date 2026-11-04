@@ -7,7 +7,7 @@ keyboard (`doraware drive`), and any scenario can be set in one through
 
 ```bash
 doraware world list                 # defined worlds and whether they are prepared
-doraware world prepare kamata       # download (cached) + convert, ~30 s
+doraware world prepare kamata       # download (cached) + convert, ~1 min
 doraware drive kamata               # drive it (GUI, keyboard)
 doraware world info kamata          # layers, notes, attribution
 ```
@@ -18,12 +18,21 @@ Built-in worlds, from the PLATEAU 3D city models of Ota City and Shinjuku City, 
 |---|---|---|---|
 | `kamata` | JR Kamata station, 1.3 km x 1.0 km | 53392576, 53392577 (buildings LOD2 with textures) | `east_exit`, `west_exit` |
 | `heiwajima` | Tokyo Ryutsu Center (TRC), Heiwajima, 1.2 km x 1.0 km | 53392599, 53393509, 53392690, 53393600 (the data has LOD1 buildings only here) | `trc_north` |
-| `nishishinjuku` | Nishi-Shinjuku, around the Tokyo Metropolitan Government Building, 1.4 km x 0.8 km (PLATEAU Shinjuku City FY2023) | 53394525, 53394526 (densely textured LOD2 buildings, LOD3 roads) | `tocho_west` |
+| `nishishinjuku` | Nishi-Shinjuku, around the Tokyo Metropolitan Government Building, 1.4 km x 0.8 km (PLATEAU Shinjuku City FY2023) | 53394525, 53394526 (densely textured LOD2 buildings, LOD3 roads) | `tocho_west`, `under_deck` (a lower-level street passing under the upper level) |
 
 How realistic a world looks depends first on its data: `heiwajima` has only LOD1 buildings
 (boxes, shown with generated windows), `kamata` has photo-textured LOD2 for about a third of its
 buildings, and `nishishinjuku` has photo-textured LOD2 almost everywhere plus LOD3 road surfaces
-(carriageway, sidewalks, islands; no lane markings in the data).
+(carriageway, sidewalks, islands; no lane markings in the data) **with measured heights**: its
+two-level streets are in the data. All worlds stand on the terrain of the data (DEM); bridges and
+elevated roads are placed as described in [Heights](#heights-terrain-bridges-and-elevated-roads):
+`heiwajima`'s Shuto Expressway is raised to an **estimated** height.
+
+| World | Terrain (relative to the origin) | Bridges / decks |
+|---|---|---|
+| `kamata` | -6.8 .. 6.0 m (river channels below, the origin at 3.77 m T.P.) | 10 bridges |
+| `heiwajima` | -6.6 .. 7.5 m (canals) | 11 bridges, 4 of them raised over the roads they cross (estimate); 8 expressway roads at +12 m (estimate) |
+| `nishishinjuku` | -13.4 .. 4.6 m (the sunken lower streets) | 45 roads with measured heights (the upper-level streets) |
 
 ## Data and licences (read before using a world)
 
@@ -41,8 +50,9 @@ buildings, and `nishishinjuku` has photo-textured LOD2 almost everywhere plus LO
   city model open data belongs to the local governments. The terms ask you to:
   * **state the source**, e.g. 出典：「3D都市モデル（Project PLATEAU）大田区（2023年度）」（国土交通省）（URL）;
   * **state that you modified it** when you did: 「…」（国土交通省）（URL）を加工して作成.
-    A converted world *is* modified (flattened, triangulated, re-packed textures), so
-    the attribution of the built-in worlds says so;
+    A converted world *is* modified (triangulated, re-packed textures, the terrain
+    resampled, road heights placed and partly estimated), so the attribution of the
+    built-in worlds says so;
   * not present modified data as if MLIT had made it;
   * note that some content can be restricted by other laws; the site policy names
     the Survey Act (測量法) for public survey results
@@ -69,40 +79,50 @@ buildings, and `nishishinjuku` has photo-textured LOD2 almost everywhere plus LO
    3rd-order mesh code (標準地域メッシュ 3次, about 1.1 km x 0.9 km) the building
    (`udx/bldg`) and road (`udx/tran`) files and the textures (about 29 MB for
    `kamata`, extracted to about 200 MB of CityGML in the cache; the converted world
-   is about 45 MB). Members are CRC-checked and cached, so a rebuild works offline.
+   is about 60 MB), and the terrain (`udx/dem`, one file per 2nd-order mesh: 5-32 MB
+   compressed, 0.1-0.7 GB of XML). Members are CRC-checked and cached, so a rebuild
+   works offline; the terrain files are not stored but read straight from the
+   archive, and only the TIN of the world's mesh codes is cached (a few MB each).
    `citygml_url` may also be a local ZIP.
-2. **Read** (`citygml.py`, streaming): buildings with LOD2 thematic surfaces
-   (wall, roof, ground, ...) and their `rgbTexture` coordinates, else LOD1 solids;
-   roads with LOD2/3 traffic areas by `function` (carriageway, sidewalk, median,
-   parking, track), else LOD1 surfaces. The CRS must be EPSG:6697 (JGD2011
-   latitude, longitude + height); other CRSs are refused.
+2. **Read** (`citygml.py`, `terrain.py`, streaming): buildings with LOD2 thematic
+   surfaces (wall, roof, ground, ...) and their `rgbTexture` coordinates, else LOD1
+   solids; roads with LOD2/3 traffic areas by `function` (carriageway, sidewalk,
+   median, parking, track), else LOD1 surfaces, with the road's `function`
+   (Road_function) and `uro:sectionType` (通常, 高架橋, 橋梁, 交差部, アンダーパス,
+   トンネル); the terrain's `dem:TINRelief` of each mesh code. The CRS must be
+   EPSG:6697 (JGD2011 latitude, longitude + height, T.P.); other CRSs are refused.
 3. **Project** (`worlds/geo.py`): a Transverse Mercator projection of GRS80 with
    its origin at the world's `origin` and scale 1 there (the Japanese plane
    rectangular system with the origin moved), accurate to well below a millimetre;
    distances are true to 1e-4 within the few kilometres of a world. x east, y north.
-4. **Flatten.** The simulator's vehicle dynamics are planar (architecture §8), so
-   the world is brought onto the ground plane: each building is lowered by its own
-   lowest point (its height above its base is kept), road surfaces are put on z = 0
-   (they are 2D in PLATEAU anyway). Terrain relief and bridges are not converted: on
-   a flat world an elevated deck would hang over the roads it should carry. Ota City
-   is flat (a few metres of relief), so the error is small, but slopes, embankments
-   and overpasses are not represented.
+4. **Heights** (see [Heights](#heights-terrain-bridges-and-elevated-roads)): the terrain
+   is resampled to a grid (`terrain.resolution`, 4 m), and everything is placed
+   relative to the terrain height at the origin (`origin_height`): buildings at their
+   surveyed heights, roads on the terrain, bridges and elevated roads above it.
    Structures without walls (building class 3003 / 3004 普通・堅ろう無壁舎: canopies,
    arcades, carports) are shown by their roofs only and are not walls, so the road
    under them stays drivable (239 of them in `kamata`).
-5. **Mesh** (`worlds/mesh.py`, `atlas.py`, `gltf.py`): constrained Delaunay
-   triangulation in each polygon's plane (no new vertices, holes kept), facade
-   textures packed into 4096 px atlases with padded edges, one GLB per layer and
-   tile, split into chunks (`chunk_size`) for culling.
-6. **Write** `manifest.json` (worlds/manifest.py, format 2; a world prepared by an
-   older doraware is not loaded and is prepared again), `collision.json` (building
-   footprints: the union of the bottom faces of all LOD1 solids of a building, all
-   its parts, with courtyards as holes, or of its LOD2 ground surfaces without LOD1;
-   buildings without either are counted in the notes; map frame) and `surfaces.json` (road surfaces by
-   class, map frame), then check that every spawn point's vehicle footprint is on a
-   drivable surface (carriageway or parking) and at least 0.5 m from a building wall
-   (`worlds/check.py`). A world that fails the check is not marked as prepared, and the
-   check runs again, with the run's vehicle, whenever a drive starts.
+5. **Mesh** (`worlds/mesh.py`, `atlas.py`, `gltf.py`, `ground.py`, `decks.py`):
+   constrained Delaunay triangulation in each polygon's plane (no new vertices, holes
+   kept), facade textures packed into 4096 px atlases with padded edges. The terrain
+   is a mesh textured with the road surfaces at grade painted onto it
+   (`terrain.paint_resolution`, 0.5 m per pixel), so roads at grade *are* the terrain:
+   no gaps or z-fighting on slopes. Sidewalks and islands are cut by the terrain
+   triangles and raised on them (15 / 18 cm) with kerbs; decks get a 1 m slab,
+   parapets and, under elevated roads, piers. One GLB per layer (buildings per tile,
+   `terrain`, `roads`, `decks`), split into chunks (`chunk_size`) for culling.
+6. **Write** `manifest.json` (worlds/manifest.py, format 3; a world prepared by an
+   older doraware is not loaded and is prepared again), `ground.bin` (the drivable
+   ground: terrain and deck tops as float32 triangles in the Godot frame),
+   `collision.json` (building footprints: the union of the bottom faces of all LOD1
+   solids of a building, all its parts, with courtyards as holes, or of its LOD2 ground
+   surfaces without LOD1, with their base and top heights; buildings without either are
+   counted in the notes; and the deck barriers; map frame) and `surfaces.json` (road
+   surfaces by class and level: `ground`, `bridge`, `expressway`, `overpass`,
+   `measured`; map frame), then check that every spawn point's vehicle footprint is on a
+   drivable surface at grade (carriageway or parking) and at least 0.5 m from a building
+   wall (`worlds/check.py`). A world that fails the check is not marked as prepared, and
+   the check runs again, with the run's vehicle, whenever a drive starts.
 
 **Accuracy.** Buildings and roads come from the same dataset and the same projection,
 so they line up as well as the data does (地図情報レベル2500). Checked on the built-in
@@ -118,26 +138,77 @@ of the data's sidewalks lie a median 1 px from edges in the rendered image (496 
 of the shadows across the road). The metric was validated by displacing the data on purpose: 1 m
 across the road gives 11 px, a 1 deg / 3 deg rotation 17 / 38 px (shifts along this east-west road
 change little, 0.5 m / 2 m east give 2 / 3 px). Display and physics share the same frame; `tests/integration/test_prepared_worlds.py` checks the data side
-(mesh vertices within 5 cm of every wall corner).
+(mesh vertices within 5 cm of every wall corner, building bases on the ground, no barrier blocking a
+road at grade). Building bases and the terrain come from different surveys and agree to a median
+0.04 m (95th percentile 0.21 m) in `kamata`, 0.03 / 0.16 m in `heiwajima` and 0.20 / 1.86 m in
+`nishishinjuku`, where buildings stand on plazas of the upper level (each world's notes give the
+numbers).
+
+## Heights: terrain, bridges and elevated roads
+
+PLATEAU road surfaces of LOD1/2 are 2D: by the survey manual their height is 0, and
+bridges (`brid`) are modelled only in some areas (none in the built-in worlds' tiles). So
+the converter (`elevation.py`, `decks.py`) places the roads:
+
+| Road | Height | Source |
+|---|---|---|
+| at grade (most) | the terrain | DEM (measured) |
+| measured (LOD3 with heights, e.g. Shinjuku) | its own surface where it rises more than `measured_deck` (1 m) above the terrain, else the terrain | data |
+| bridge (`sectionType` 3) | between the heights of the roads it joins at its ends (abutments), not the river bed | DEM at the abutments |
+| bridge over a road at grade | raised to `crossing_clearance` (5.5 m: 4.5 m 建築限界 of 道路構造令 第12条 + deck) above that road, `grade` ramps | **estimate** (the DEM smooths embankments) |
+| urban expressway (Road_function 5) | `expressway_height` (12 m) above the terrain over its whole length | **estimate** |
+| viaduct (`sectionType` 2, not an expressway) | up to `overpass_height` (7 m), `grade` (6 %) ramps to the roads it joins end-on | **estimate** |
+
+Road_function 5 is 都市高速道路 in the PLATEAU codelist (checked in the Shinjuku City 2023
+archive's `codelists/Road_function.xml`; Ota City's 2023 archive uses the code, but its codelist
+file omits the entry). In `heiwajima` the roads at grade end at the expressway's edges (no road
+surface under it in the data), so the ground under expressways and viaducts is painted as paved
+(part of the estimate).
+Expressway on/off ramps cannot be told apart in the data, so they stay at
+grade and the expressway is not reachable by car (a barrier runs along its edges). Piers are
+drawn only under roads with estimated heights, at assumed positions (every 25 m) and never on a
+road below; bridges and measured decks get none (the data does not say where their supports are).
+Estimated heights are listed in the manifest notes (`ESTIMATED: ...`), the manifest says
+`estimated_heights: true`, and the GUI then shows "Some elevated road and bridge heights and the
+piers are estimated (not in the data)" with the credits. The parameters are in each definition's `plateau.elevation` (`expressway_functions`,
+`viaduct_sections`, `bridge_sections`, `expressway_height`, `overpass_height`, `grade`,
+`end_contact`, `measured_deck`, `crossing_step`, `crossing_clearance`) and `plateau.terrain`
+(`enabled`, `resolution`, `paint_resolution`); without a DEM the ground is level, and the
+notes say so.
+
+A deck edge gets a **barrier** (a collision wall and a parapet) wherever the other side is not
+a road surface at the same height (within 0.5 m): along the sides of a bridge or an
+overpass, not where it joins a road. Where a deck is less than 2.5 m above the terrain the
+barrier reaches down to the ground (a 1 m slab and a car would not fit below); higher up, roads
+below pass under it.
+
 
 ## In the simulator
 
 * `SimulationScene.world` names the world. The Godot backend resolves it
   (`require_world`: a clear error if it was not prepared) and sends the layers,
   footprints and attribution with the reset request.
-* **Physics** (`simulator/godot/scripts/sim/world_walls.gd`): every footprint edge
-  is a 3 m static wall in one concave shape. Contacts count as collisions
-  (`collision_objects: building`). Nothing else of the world is physical: the
-  ground is the flat plane.
+* **Physics** (`simulator/godot/scripts/sim/world_walls.gd`, `world_ground.gd`): every
+  footprint edge is a static wall from 1 m below the building's base to its top (at
+  least 3 m), and every barrier a wall along its deck edge, in one concave shape.
+  Contacts count as collisions (`collision_objects: building`). The ground
+  (`ground.bin`) is a concave shape on its own collision layer that nothing collides
+  with: the vehicle casts rays at it under its rear and front axles every step,
+  follows the rear axle's height and feels the grade (`-m g sin(pitch)` along the
+  vehicle; the parking lock and the brakes hold against it). The dynamics stay
+  planar otherwise (no roll, no suspension, no airborne vehicle); steps up to 2 m
+  above or 4 m below the axle are followed. A drive starts on the lowest ground under
+  the start pose (at grade, never on a deck above it). The state reports the height
+  and the pitch (`VehicleState.pose`).
 * **Display** (`scripts/gui/world_view.gd`, GUI only): the GLB layers are loaded at
   runtime (Godot's glTF importer), facade textures get mipmaps and anisotropic
   filtering. Walls without a photo get generated storeys and windows
-  (`scripts/gui/facade.gdshader`), road surfaces a fine grain, and sidewalks and
-  islands are raised with kerbs (15 / 18 cm, display only: the physics stays planar).
-  City worlds use filmic (AgX) tone mapping, screen-space ambient occlusion and
-  indirect light, a brighter sun, 260 m shadows and distance haze; parking and road
-  scenes keep linear tone mapping so the overlay colours match the legend. Headless
-  runs never load the meshes.
+  (`scripts/gui/facade.gdshader`), the painted terrain and road surfaces a fine grain
+  (a detail layer), the car model is pitched on grades and the driven path follows
+  the ground. City worlds use filmic (AgX) tone mapping, screen-space ambient
+  occlusion and indirect light, a brighter sun, 260 m shadows and distance haze;
+  parking and road scenes keep linear tone mapping so the overlay colours match the
+  legend. Headless runs never load the meshes.
 
 ## Driving a world
 
@@ -177,7 +248,8 @@ For a reproducible drive without a keyboard, use a scripted operator
   (`worlds/registry.py`, entry point `doraware.world_sources`) with
   `prepare(out_dir, log) -> WorldManifest`. Write layers as GLB in the Godot / glTF
   axes (`worlds.mesh.map_to_godot`), footprints and surfaces in the map frame, and
-  a non-empty attribution. Nothing in the simulator changes.
+  a non-empty attribution, and optionally a ground file (Godot frame) for terrain and
+  decks. Nothing in the simulator changes.
 
 ## Towards autonomous driving in a world (not implemented)
 
@@ -190,7 +262,9 @@ The planners need a `LaneMap` and a route. Candidates for building one in a worl
   `nishishinjuku` has LOD3 road surfaces with the functions 1000 / 1020 / 2000 / 3000 only,
   i.e. carriageway, intersection, sidewalk, island, and no 1010 lane polygons), lane
   direction and connectivity at
-  intersections are not encoded and must be inferred, and the surfaces are 2D.
+  intersections are not encoded and must be inferred, and the surfaces are 2D except where
+  the dataset measured them (`nishishinjuku`); the lane map would also need the levels
+  (`surfaces.json` `level`) to keep the two levels of a crossing apart.
 * **PLATEAU road LOD2** (`surfaces.json`, carriageway polygons): enough for a
   drivable-area check or a costmap, not for lanes.
 * **Lanelet2 / OpenDRIVE maps** of the same area aligned to the world's origin

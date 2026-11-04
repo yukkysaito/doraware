@@ -58,8 +58,9 @@ the test strategy is in [`testing.md`](testing.md), and how to add packages is i
 
 A scene can be set in a **world** (a city model, `SimulationScene.world`;
 [worlds.md](worlds.md)): prepared offline by `doraware world prepare` into the
-cache, it is displayed by the GUI and its building footprints are static walls in
-the physics. Worlds are flat (the dynamics are planar).
+cache, it is displayed by the GUI, its building footprints and deck barriers are
+static walls in the physics, and the vehicle follows its ground (terrain, bridges,
+decks) with planar dynamics on the grade.
 
 Localization, perception and sensing are not implemented yet. The simulator
 currently provides ground truth in the contracts those components will use:
@@ -87,8 +88,9 @@ src/doraware/
   simulation/            sim bridge node, lockstep coordinator, ground truth, backend contract + registry.py
     plugins/godot/           Godot backend: process, protocol, frame conversion
   teleop/                manual driving: teleop node (OperatorInput -> commands), scripted/ operator node
-  worlds/                world sources (city models -> flat simulator worlds) + registry.py, manifest,
-                         projection, meshing, glTF writer, `doraware world`; plugins/plateau (PLATEAU CityGML)
+  worlds/                world sources (city models -> simulator worlds) + registry.py, manifest,
+                         projection, meshing, glTF writer, `doraware world`; plugins/plateau (PLATEAU CityGML,
+                         terrain, road heights, decks)
   evaluation/            evaluator node, metrics, judge
     scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road, city
     suite/                   runner (`doraware run`), reports, closed-loop regression
@@ -138,7 +140,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | Message | Key fields |
 |---|---|
 | `Header` | `stamp` [ns], `frame_id`, `sequence_id`, `clock` (`SIM`/`WALL`) |
-| `VehicleState` | pose (base_link in map), twist/accel (base_link frame), `steering_angle` (front-wheel equivalent), `gear` |
+| `VehicleState` | pose (base_link in map; `position.z` the height of the rear axle point on the ground and the orientation's pitch the grade, both 0 without a world ground), twist/accel (base_link frame), `steering_angle` (front-wheel equivalent), `gear` |
 | `Trajectory` | `start_time` [ns], `time_step` [s], `valid_until` [ns], per point: x, y, yaw, signed `longitudinal_velocity`, `longitudinal_acceleration`, `curvature`, `front_wheel_angle`, `gear` |
 | `ControlCommand` | `target_acceleration` [m/s², signed along base_link x], `target_steering_angle` [rad, front wheel], `gear_request`, `valid_until`, `emergency_stop` |
 | `ControlDebug` | MPC mode, solver status/time/iterations/cost, tracking errors, predicted trajectory (mode `manual` from the teleop node) |
@@ -203,7 +205,9 @@ Rules:
 
 * SI units, angles in rad, yaw wrapped to [-π, π).
 * `map`: x east, y north, z up, yaw CCW about +z.
-* `base_link`: **rear axle center** on the ground, x forward, y left, z up.
+* `base_link`: **rear axle center** on the ground, x forward, y left, z up. In a
+  world with a ground, `z` is the ground height under the rear axle (relative to the
+  world's `origin_height`) and base_link is pitched with the grade; elsewhere it is 0.
   All vehicle poses (planner start/goal, path, trajectory, vehicle state) are
   base_link poses. The simulator body origin is placed at the rear axle; the
   center of gravity is at `cog_x` ahead of it. Velocities reported by the
@@ -277,8 +281,10 @@ in the **Godot frame** (see §5), rear-axle reference.
 | `{"type":"screenshot","path":"…","camera":0}` | none |
 | `{"type":"quit"}` | none (Godot exits) |
 
-`state`: `{"type":"state","step","time","x","z","rot_y","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
-(`v_local`, `accel_local`: rear-axle point in vehicle local axes).
+`state`: `{"type":"state","step","time","x","z","rot_y","y","pitch","ground_misses","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
+(`v_local`, `accel_local`: rear-axle point in vehicle local axes; `y`: height of the
+rear axle point, `pitch`: nose-up grade angle, `ground_misses`: steps on which an axle
+found no ground within reach; 0, 0, 0 without a world ground).
 
 Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plugins.godot.client`):
 
@@ -294,9 +300,12 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   index in the `obstacles` list, `actor_<id>`, or `building` for the walls of a
   world) in order of first contact.
 * `reset.scene.world` (optional, a scene with a world): `layers` (`kind`, absolute
-  `file` of a GLB in the Godot frame; loaded by the GUI only), `walls` (building
-  footprints `[[x, z], …]`, static walls in the physics), `attribution` (shown by
-  the GUI), `name`, `title`. `reset.scene.goal` is omitted when the goal equals the
+  `file` of a GLB in the Godot frame; loaded by the GUI only), `ground` (absolute
+  path of the world's ground triangles, float32 in the Godot frame, or ""), `walls`
+  (`{points: [[x, z], …], bottom: [y, …], top: [y, …], closed}`: building footprints
+  from below their base to their top, and the open deck barriers; static walls in
+  the physics), `attribution` (shown by the GUI), `estimated` (the world has
+  estimated heights: the GUI says so with the credits), `name`, `title`. `reset.scene.goal` is omitted when the goal equals the
   start (free driving).
 * `reset.keyboard_operator` (GUI only): the GUI's keyboard reports the operator's
   controls in every `state` as `operator`: `{steering, accelerator, brake, gear,
@@ -333,7 +342,14 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
 
 * `RigidBody3D` chassis (Jolt), mass, yaw inertia and custom center of mass
   from `VehicleParameters`; planar motion (linear Y and angular X/Z locked,
-  gravity handled analytically through static axle loads).
+  gravity handled analytically through static axle loads). In a world with a ground
+  linear Y is free and set each step: rays under the rear and front axles find the
+  ground (`scripts/sim/world_ground.gd`, its own collision layer, looked for from 2 m
+  above to 4 m below the axle), the vertical velocity makes the step end at the rear
+  axle's ground height, and the grade adds `-m g sin(pitch)` along the body, inside
+  the implicit tire/brake solve so the parking lock and the brakes hold against it.
+  There is no roll, suspension or airborne motion. The start is the lowest ground
+  under the rear axle. Without a ground none of this runs (results are unchanged).
 * Four wheels at the axle corners. Each wheel produces a tire force applied
   at its contact point: lateral force from the slip angle (linear cornering
   stiffness, low-speed regularised and limited to never reverse the wheel's
@@ -359,10 +375,11 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   (an integration test compares them at every step). Contacts with them count as
   collisions. The ground truth (`ground_truth_objects`) includes them with their
   velocities (ids `1_000_000 + actor id`).
-* A world's building footprints are static walls (`scripts/sim/world_walls.gd`,
-  3 m high, one concave shape built once per reset, deterministic); contacts count
-  as collisions. The world's meshes are display only, and the ground stays the
-  flat plane (worlds are flattened, [worlds.md](worlds.md)).
+* A world's building footprints and deck barriers are static walls
+  (`scripts/sim/world_walls.gd`, building walls from 1 m below the base to the top,
+  at least 3 m; one concave shape built once per reset, deterministic); contacts
+  count as collisions. The world's meshes are display only; its ground is
+  `ground.bin` ([worlds.md](worlds.md)).
 * Obstacles are static boxes built from the planner's occupancy grid (merged
   occupied cells), so the simulated world and the planner's map coincide
   exactly. Contacts are counted from the physics engine; the evaluator

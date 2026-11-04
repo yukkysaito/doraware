@@ -267,7 +267,9 @@ A world is a static 3D environment that a scene loads by name
 file (`data/worlds/<name>.yaml`, or a directory in `$DORAWARE_WORLDS_PATH`); another
 format is a world source plugin with `prepare(out_dir, log) -> WorldManifest` that
 writes GLB layers (Godot / glTF axes, `worlds.mesh.map_to_godot`), building
-footprints and road surfaces (map frame) and a non-empty attribution. The simulator,
+footprints with base / top heights, optional deck barriers and road surfaces with their
+level (map frame), optionally a ground file (float32 triangles in the Godot frame: the
+vehicle follows it) and a non-empty attribution. The simulator,
 the city scenario source and manual driving work unchanged. Never commit source data
 or converted worlds; check the data's licence and keep its attribution with the world.
 Details, the PLATEAU pipeline and the licence terms: [worlds.md](worlds.md).
