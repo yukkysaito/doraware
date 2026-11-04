@@ -17,6 +17,7 @@ from doraware.worlds.gltf import read_glb_json
 from doraware.worlds.registry import available_worlds, load_definition, prepared_world, world_dir
 
 WORLDS = [w for w in available_worlds() if prepared_world(w) is not None]
+from doraware.worlds.plugins.plateau.elevation import ROOM  # noqa: E402  (vehicle box 1.55 m + 0.15 m)
 
 
 def _positions(path):
@@ -75,7 +76,7 @@ def test_layers_walls_surfaces_and_spawns_share_one_frame(name):
         off.append(col["polygons"][k]["base"] - _ground_heights(g, c.x, c.y).min())
     assert np.quantile(np.abs(off), 0.9) < 1.0, np.quantile(np.abs(off), [0.5, 0.9, 1.0])
     # no barrier stands across a road at grade (road at grade on both sides of it, 0.6 m away, and the
-    # wall spans the 2 m above the ground there: a car could not pass); barriers along the outer edge
+    # wall spans the ROOM above the ground there: a car could not pass); barriers along the outer edge
     # of the roads are what they are for, and walls high above or below the ground are no obstacle
     road = shapely.STRtree([shapely.Polygon(p["points"], p.get("holes") or []).buffer(0) for p in surfaces
                             if p["level"] == "ground" and p["class"] in ("carriageway", "parking")])
@@ -88,8 +89,10 @@ def test_layers_walls_surfaces_and_spawns_share_one_frame(name):
             if all(sides):                       # the wall spans the car on the ground there: a block
                 ground = _ground_heights(g, *mid).min()
                 top = np.asarray(b["top"])
-                blocks = min(bottom[k], bottom[k + 1]) < ground + 2.0 and max(top[k], top[k + 1]) > ground
+                blocks = min(bottom[k], bottom[k + 1]) < ground + ROOM and max(top[k], top[k + 1]) > ground
                 assert not blocks, (b["id"], mid, ground)
+    # the converter's own check: no barrier closes a joint between a deck and a road at grade
+    assert not [n for n in m.notes if n.startswith("CHECK:")]
     assert check_spawn_points(d, directory, m) == []
     # the origin is the landmark building of the definition (a station, an office): it is there
     assert min(w.distance(shapely.Point(0.0, 0.0)) for w in walls) < 5.0

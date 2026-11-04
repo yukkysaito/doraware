@@ -51,7 +51,8 @@ from doraware.worlds.manifest import WorldLayer, WorldManifest
 from doraware.worlds.mesh import map_to_godot, triangulate
 from doraware.worlds.plugins.plateau.citygml import CityObject, TextureCoords, read_citygml
 from doraware.worlds.plugins.plateau.decks import build_decks
-from doraware.worlds.plugins.plateau.elevation import BRIDGE, EXPRESSWAY, GROUND, MEASURED, OVERPASS, ElevationParams, RoadHeights
+from doraware.worlds.plugins.plateau.elevation import (BRIDGE, CLEARANCE, EXPRESSWAY, GROUND, MEASURED, OVERPASS,
+                                                       ElevationParams, RoadHeights)
 from doraware.worlds.plugins.plateau.fetch import RemoteZip
 from doraware.worlds.plugins.plateau.ground import densify, drape, merge, paint, rings_out, side_faces
 from doraware.worlds.plugins.plateau.terrain import HeightField, dem_file, flat_field, read_tin, terrain_field
@@ -279,7 +280,8 @@ class PlateauSource:
         (out_dir / "collision.json").write_text(json.dumps(
             {"frame": "map", "datum": "origin_height", "polygons": footprints, "barriers": decks.barriers},
             separators=(",", ":")), encoding="utf-8")
-        surfaces = [{"id": r.gml_id, "class": r.cls, "level": kinds[r.owner],
+        surfaces = [{"id": r.gml_id, "class": r.cls,
+                     "level": "unplaced" if r.owner in heights.unplaced else kinds[r.owner],
                      "points": np.round(np.asarray(r.poly.exterior.coords)[:-1], 3).tolist(),
                      "holes": [np.round(np.asarray(h.coords)[:-1], 3).tolist() for h in r.poly.interiors]}
                     for r in roads]
@@ -319,13 +321,22 @@ class PlateauSource:
                          f"rise more than {e.measured_deck} m above the terrain (the other measured roads are at grade).")
         if heights.unsupported:
             notes.append(f"{heights.unsupported} bridge roads (sectionType 3) reach no road at grade at their ends: "
-                         "they lie on the terrain.")
+                         "drawn on the terrain, level 'unplaced' in surfaces.json (no spawn surfaces).")
         if heights.steep:
             notes.append(f"ESTIMATED: {heights.steep} ramps are steeper than {e.grade:.0%} to clear the road they "
                          "cross.")
         if heights.junctions:
-            notes.append(f"ESTIMATED: {heights.junctions} bridge / viaduct roads overlap a road at grade right at their "
-                         "end: they come down to its height there (a junction, not a crossing).")
+            notes.append(f"ESTIMATED: {heights.junctions} bridge / viaduct roads are less than {CLEARANCE} m above a road "
+                         f"they overlap even with a {e.max_grade:.0%} ramp: they come down to its height there (a "
+                         "junction, not a crossing).")
+        if heights.reduced:
+            notes.append(f"ESTIMATED: {heights.reduced} bridge / viaduct roads clear a road below by less than "
+                         f"{e.crossing_clearance} m (ramps no steeper than {e.max_grade:.0%}).")
+        if heights.blended:
+            notes.append(f"ESTIMATED: {heights.blended} measured roads are blended into the terrain where they join "
+                         f"roads at grade (at most {e.max_grade:.0%}; the measured heights and the DEM differ).")
+        if decks.closed_joints:
+            notes.append(f"CHECK: {decks.closed_joints:.0f} m of barriers close joints between decks and roads at grade.")
         if n.get(EXPRESSWAY, 0) or n.get(OVERPASS, 0):
             notes.append(f"ESTIMATED heights (not in the data): {n.get(EXPRESSWAY, 0)} urban expressway roads "
                          f"(function 5) at {e.expressway_height} m above the terrain, {n.get(OVERPASS, 0)} viaduct "

@@ -346,7 +346,7 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   from `VehicleParameters`; planar motion (linear Y and angular X/Z locked,
   gravity handled analytically through static axle loads). In a world with a ground
   linear Y is free and set each step: rays under the rear and front axles find the
-  ground (`scripts/sim/world_ground.gd`, its own collision layer, looked for from 2 m
+  ground (`scripts/sim/world_ground.gd`, its own collision layer, looked for from 1 m
   above to 4 m below the axle), the vertical velocity makes the step end at the rear
   axle's ground height, and the grade adds `-m g sin(pitch)` along the body, inside
   the implicit tire/brake solve so the parking lock and the brakes hold against it.

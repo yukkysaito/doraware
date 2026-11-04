@@ -2,7 +2,7 @@
 
 Every road polygon whose road is not at grade (``elevation.RoadHeights``) becomes
 a deck: its top is draped onto the road's heights (``ground.drape``), with a slab
-of ``THICKNESS`` below it. A **barrier** (collision wall and parapet) runs along
+of ``THICKNESS`` below it (thinner, down to ``MIN_SLAB``, where a car needs the room). A **barrier** (collision wall and parapet) runs along
 every part of the deck's edge where the other side is not a road surface at the
 same height (within ``STEP``): along the sides of an overpass, around the ends
 of the data; not where the deck meets the road it joins at grade, or the next
@@ -26,16 +26,17 @@ import numpy as np
 import shapely
 from shapely import STRtree
 
-from doraware.worlds.plugins.plateau.elevation import EXPRESSWAY, GROUND, OVERPASS, RoadHeights
+from doraware.worlds.plugins.plateau.elevation import (CLEARANCE, EXPRESSWAY, GROUND, MIN_SLAB, OVERPASS, ROOM,
+                                                       RoadHeights)
 from doraware.worlds.plugins.plateau.ground import Triangles, densify, drape, rings_out, side_faces
 from doraware.worlds.plugins.plateau.terrain import HeightField
 
-THICKNESS = 1.0       # [m] deck slab below the road surface
+THICKNESS = 1.0       # [m] deck slab below the road surface (thinner, down to MIN_SLAB, to leave ROOM below)
 PARAPET = 1.1         # [m] barrier height above the road surface
-CLEARANCE = 2.5       # [m] decks lower than this above the terrain cannot be passed under (slab + car)
 STEP = 0.5            # [m] largest height difference across an open (drivable) deck edge
 PROBE = 0.6           # [m] distance from the edge at which the other side is looked at
 EDGE = 2.0            # [m] longest edge segment (barrier resolution)
+SAG = 0.1             # [m] terrain bulging between barrier points (EDGE apart): kept free as well
 PIER_SPACING = 25.0   # [m] lattice of the piers (display, estimate)
 PIER_SIZE = 1.6       # [m] square piers
 PIER_MIN = 2.5        # [m] no pier under lower deck parts
@@ -49,6 +50,7 @@ class Decks:
     parapets: List[Triangles] = field(default_factory=list)          # barrier display (double sided)
     barriers: List[Dict] = field(default_factory=list)               # collision.json barriers (map frame)
     buried_area: float = 0.0                                          # [m2] deck surface left out below the terrain
+    closed_joints: float = 0.0        # [m] barriers on a deck's joint with a road at grade (a self-check: 0)
     count: int = 0
 
 
@@ -83,13 +85,15 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
                 continue
         out.tops.setdefault(cls, []).append((v, t))
         under = v.copy()
-        under[:, 2] -= THICKNESS
+        under[:, 2] -= _slab(v, terrain)
         out.concrete.append((under, t[:, ::-1]))
         for ring in rings_out(poly):
             pts = densify(ring, EDGE, closed=True)
             zt = z_of(pts)
-            out.concrete.append(side_faces(pts, zt - THICKNESS, zt, closed=True, facing_right=True))
+            out.concrete.append(side_faces(pts, zt - _slab(np.column_stack([pts, zt]), terrain), zt, closed=True,
+                                           facing_right=True))
             for closed in _barrier_runs(pts, zt, n, tree, owner, heights):
+                out.closed_joints += _on_joints(pts[closed], heights.levels[i].contacts, tree, owner, kinds)
                 for run in _above_ground(closed, pts, zt, terrain):
                     _barrier(out, heights.ids[i] if heights.ids else str(i), pts[run], zt[run], terrain)
         if kinds[i] in (EXPRESSWAY, OVERPASS):
@@ -97,13 +101,42 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
     return out
 
 
+def _slab(v: np.ndarray, terrain: HeightField) -> np.ndarray:
+    """Slab thickness under deck points (x, y, z): THICKNESS, thinned down to MIN_SLAB
+    where that leaves the ROOM a car needs above the terrain (the data's roads pass
+    under decks the 1 m slab would close; the slab is an assumption, the room is not)."""
+    room = v[:, 2] - terrain.sample(v[:, 0], v[:, 1]) - ROOM - SAG
+    return np.clip(room, MIN_SLAB, THICKNESS)
+
+
 def _barrier(out: "Decks", rid: str, p: np.ndarray, zp: np.ndarray, terrain: HeightField) -> None:
     g = terrain.sample(p[:, 0], p[:, 1])
-    bottom = np.where(zp - g < CLEARANCE, np.minimum(g, zp) - 0.5, zp - THICKNESS)
+    bottom = np.where(zp - g < CLEARANCE, np.minimum(g, zp) - 0.5, zp - _slab(np.column_stack([p, zp]), terrain))
     top_z = zp + PARAPET
     out.parapets.append(side_faces(p, zp, top_z, closed=False, facing_right=True))
     out.barriers.append({"id": f"{rid}#{len(out.barriers)}", "points": np.round(p, 3).tolist(),
-                         "bottom": np.round(bottom, 3).tolist(), "top": np.round(top_z, 3).tolist()})
+                         "bottom": (np.ceil(bottom * 1000.0 - 1e-6) / 1000.0).tolist(), "top": np.round(top_z, 3).tolist()})
+
+
+def _on_joints(p: np.ndarray, contacts, tree: STRtree, owner: np.ndarray, kinds: List[str]) -> float:
+    """Length of the barrier ``p`` that closes the deck's joint with a road at grade
+    (on its contacts, a road at grade beyond): the heights are made to meet there,
+    so this is a self-check and should be 0."""
+    if contacts is None or len(p) < 2:
+        return 0.0
+    near = contacts.buffer(0.3)
+    total = 0.0
+    for a, b in zip(p[:-1], p[1:]):
+        d = b - a
+        length = float(np.hypot(*d))
+        if length < 1e-9:
+            continue
+        mid = (a + b) / 2.0
+        probe = mid + PROBE * np.array([d[1], -d[0]]) / length
+        if near.contains(shapely.Point(*mid)) and any(
+                kinds[owner[j]] == GROUND for j in tree.query(shapely.Point(*probe), predicate="within")):
+            total += length
+    return total
 
 
 def _above_ground(run: np.ndarray, pts: np.ndarray, zt: np.ndarray, terrain: HeightField) -> List[np.ndarray]:
@@ -138,7 +171,7 @@ def _barrier_runs(pts: np.ndarray, zt: np.ndarray, self_index: int, tree: STRtre
     for j in np.unique(owner[gi]):
         sel = owner[gi] == j
         k = pi[sel]
-        zj = heights.z(int(j), probe[k])
+        zj = heights.z(int(j), mid[k])                  # both heights at the joint, not 0.6 m apart on a slope
         open_[k[np.abs(zj - z_mid[k]) <= STEP]] = True
     if open_.all():
         return []

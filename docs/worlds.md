@@ -161,11 +161,11 @@ the converter (`elevation.py`, `decks.py`) places the roads:
 | Road | Height | Source |
 |---|---|---|
 | at grade (most) | the terrain | DEM (measured) |
-| measured (LOD3 with heights, e.g. Shinjuku) | per road: if any of its surfaces rises more than `measured_deck` (1 m) above the terrain, the whole road keeps its measured heights (also its parts at grade, which are then decks: not painted on the terrain, not spawn surfaces); else the terrain. Per surface does not work: the measured heights and the DEM differ by more than 0.5 m on thousands of Shinjuku surfaces | data |
-| bridge (`sectionType` 3; touching bridge roads are one bridge, PLATEAU splits roads) | the heights of the roads it joins at its ends (abutments, DEM), **interpolated** between them (inverse distance), not the river bed; a bridge that reaches no road at grade is not placed as one (on the terrain, counted in the notes) | DEM + **estimate** |
-| bridge over a road at grade | raised to `crossing_clearance` (5.5 m: 4.5 m 建築限界 of 道路構造令 第12条 + deck) above that road, ramping from zero at the abutments at `grade`, steeper if the crossing is too close (counted); if that would need more than `max_grade` (12 %), the road it overlaps is a junction instead: the deck comes down to its height over 15 m (counted) | **estimate** (the DEM smooths embankments) |
+| measured (LOD3 with heights, e.g. Shinjuku) | per road: if any of its surfaces rises more than `measured_deck` (1 m) above the terrain, the whole road keeps its measured heights (also its parts at grade, which are then decks: not painted on the terrain, not spawn surfaces), blended into the terrain where it joins roads at grade (over at least 10 m, at most `max_grade`; counted, **estimate**); else the terrain. Per surface does not work: the measured heights and the DEM differ by more than 0.5 m on thousands of Shinjuku surfaces | data (+ **estimate** at the joints) |
+| bridge (`sectionType` 3; touching bridge roads are one bridge, PLATEAU splits roads) | the heights of the roads it joins at its ends (abutments, DEM), **interpolated** between them (inverse distance), not the river bed; where it overlaps a road at that road's level (a junction) it takes that road's height, blended out at most at `max_grade`; a bridge that reaches no road at grade is not placed as one (drawn on the terrain, level `unplaced`, counted) | DEM + **estimate** |
+| bridge over a road at grade (overlap in plan, deck more than `crossing_step` above it) | lifted towards `crossing_clearance` (5.5 m: 4.5 m 建築限界 of 道路構造令 第12条 + deck) above that road, the lift zero at the abutments and junctions and its ramps no steeper than `max_grade` (12 %); less clearance where that is all a 12 % ramp reaches (counted). If even then a car would not fit below (`CLEARANCE`, see below), the road is a junction: the deck comes down to its height at no more than 12 % and still meets its approach roads (counted) | **estimate** (the DEM smooths embankments) |
 | urban expressway (Road_function 5) | `expressway_height` (12 m) above the terrain over its whole length | **estimate** |
-| viaduct (`sectionType` 2, not an expressway) | up to `overpass_height` (7 m), `grade` (6 %) ramps to the roads it joins end-on, steeper where it must clear a road it crosses near its end (up to `max_grade`; beyond, that road is one of its ends; counted) | **estimate** |
+| viaduct (`sectionType` 2, not an expressway) | up to `overpass_height` (7 m), `grade` (6 %) ramps to the roads it joins end-on, steeper where it must clear a road it crosses near its end (up to `max_grade`, less clearance if that is all it reaches; if a car would not fit below even so, that road is one of its ends; counted) | **estimate** |
 
 Road_function 5 is 都市高速道路 in the PLATEAU codelist (checked in the Shinjuku City 2023
 archive's `codelists/Road_function.xml`; Ota City's 2023 archive uses the code, but its codelist
@@ -188,9 +188,13 @@ mostly the margin around the world).
 
 A deck edge gets a **barrier** (a collision wall and a parapet) wherever the other side is not
 a road surface at the same height (within 0.5 m): along the sides of a bridge or an
-overpass, not where it joins a road. Where a deck is less than 2.5 m above the terrain the
-barrier reaches down to the ground (a 1 m slab and a car would not fit below); higher up, roads
-below pass under it. Deck parts more than 0.5 m below the terrain (measured underpasses and tunnels
+overpass, not where it joins a road. Decks have a 1 m slab, thinned down to 0.3 m where a car
+needs the room below (1.7 m: the vehicle's 1.55 m collision box + 0.15 m, + 0.1 m for the terrain
+between barrier points): the data's roads pass under decks that a 1 m slab would close. Where a
+deck is less than `CLEARANCE` (2.1 m) above the terrain the barrier reaches down to the ground (a
+car would not fit below); higher up, roads below pass under it. The converter checks that no
+barrier closes a joint between a deck and a road at grade (`CHECK:` in the notes otherwise; the
+prepared-world test fails on it), and the test checks that no wall stands across a road at grade. Deck parts more than 0.5 m below the terrain (measured underpasses and tunnels
 that the DEM does not show: 7,713 m² in `nishishinjuku`) are left out, so the car stays on the
 terrain above them.
 
@@ -208,8 +212,8 @@ terrain above them.
   with: the vehicle casts rays at it under its rear and front axles every step,
   follows the rear axle's height and feels the grade (`-m g sin(pitch)` along the
   vehicle; the parking lock and the brakes hold against it). The dynamics stay
-  planar otherwise (no roll, no suspension, no airborne vehicle); steps up to 2 m
-  above or 4 m below the axle are followed. A step on which an axle finds no ground
+  planar otherwise (no roll, no suspension, no airborne vehicle); steps up to 1 m
+  above or 4 m below the axle are followed (decks are at least 2.1 m above a road below). A step on which an axle finds no ground
   keeps the last height and is counted (`SimulationStatus.ground_misses`); any such
   step fails the run ("lost the world's ground"). A drive starts on the lowest ground
   under the start pose (at grade, never on a deck above it); a ground file that cannot

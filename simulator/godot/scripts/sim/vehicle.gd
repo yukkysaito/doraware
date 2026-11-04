@@ -18,7 +18,7 @@ enum { GEAR_NONE = 0, GEAR_PARK = 1, GEAR_REVERSE = 2, GEAR_NEUTRAL = 3, GEAR_DR
 enum { TURN_OFF = 0, TURN_LEFT = 1, TURN_RIGHT = 2 }
 const G := 9.81
 const GROUND_LAYER := 4                # world_ground.gd
-const GROUND_ABOVE := 2.0              # [m] ground ray from this far above the axle ...
+const GROUND_ABOVE := 1.0              # [m] ground ray from this far above the axle (decks are >= 2 m up) ...
 const GROUND_BELOW := 4.0              # [m] ... to this far below it (larger steps are not followed)
 
 var p: Dictionary = {}                 # VehicleParameters
