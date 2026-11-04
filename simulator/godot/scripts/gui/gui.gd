@@ -79,7 +79,7 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	var w: Dictionary = scene.get("world", {})
 	var credits: Array = w.get("attribution", []).duplicate()
 	if bool(w.get("estimated", false)):
-		credits.append("一部の高架・橋・道路下の地形の高さと橋脚は推定 / Some elevated road, bridge and road terrain heights and the piers are estimated (not in the data)")
+		credits.append("一部の地形・高架・橋の高さと橋脚は推定 / Some terrain, elevated road and bridge heights and the piers are estimated (not in the data)")
 	if not world.failed_layers.is_empty():   # never show a partial city silently
 		credits.append("WARNING: world layers failed to load (see simulator.log): %s"
 			% ", ".join(PackedStringArray(world.failed_layers)))
