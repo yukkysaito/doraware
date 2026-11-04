@@ -199,6 +199,10 @@ bridge decks are grade-limited (see "Heights"); what is left is given there.
   embankments and sunken streets beside a road with it.
 * Tunnels are open cuts: a passage under a road at grade (1 in `kamata`) is not cut there and runs
   over that road's terrain; bridges with less than 5.5 m clearance are noted (8 in `heiwajima`).
+* A passage counts as having two ends when it meets roads at grade on opposite sides of its centre:
+  a hairpin (both ends on one side) counts as a dead end and is not carved, and a dead-end stub much
+  wider than it is long, with carriageways far apart at its end, is carved to their height. Neither
+  occurs in the built-in worlds; both are noted in the notes' carving counts.
 * A road crossed right at a bridge's abutment, with a step of the terrain inside it, can leave a
   barrier on the joint (the abutment and the road differ by more than the joint slack). The
   joint self-check reports it as `CHECK:`; none of the built-in worlds has one.
