@@ -13,7 +13,7 @@ list up to date when a dependency is added or changed.
 | [Godot Engine](https://godotengine.org) | 4.7.2-stable | MIT (Jolt Physics inside: MIT) | simulator; downloaded by `scripts/setup.sh`, not redistributed |
 | [Dora](https://github.com/dora-rs/dora) (`dora-rs`, `dora-rs-cli`) | 1.1.0 | Apache-2.0 (repository LICENSE; the 1.1.0 wheels' metadata says MIT) | dataflow runtime (PyPI) |
 | numpy | 2.5.4 | BSD-3-Clause (bundled parts: 0BSD, MIT, Zlib, CC0-1.0) | PyPI |
-| scipy | 1.18.1 | BSD-3-Clause | numerics; world terrain and road-height interpolation (PyPI) |
+| scipy | 1.18.1 | BSD-3-Clause | numerics; world terrain and road-height interpolation, terrain smoothing under roads (PyPI) |
 | osqp | 1.1.3 | Apache-2.0 | MPC solver (PyPI) |
 | pyarrow | 26.0.0 | Apache-2.0 | message codec (PyPI) |
 | PyYAML | 6.0.x | MIT | configuration (PyPI) |
