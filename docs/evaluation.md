@@ -159,7 +159,12 @@ By class (fixed scenarios + seed 42):
   with reported retries).
 * **Message stalls under parallel load.** With 8 concurrent closed loops, one control command
   once arrived more than 10 s (wall) late (N-038 in the 2026-11-03 run). On 2026-11-05 one run (N-028) waited
-  more than the 30 s liveness timeout and failed; it did not reproduce (see the latest check). In lockstep, sim time is
+  more than the 30 s liveness timeout and failed; it did not reproduce (see the latest check). Its
+  logs show a lost message, not a slow node: the controller sends `control_command` and then
+  `control_debug` in the same step (`control/node.py`); the sim bridge received `control_debug` for
+  21.94 s but `control_command` only up to 21.92 s, no send blocked for more than 0.5 s, and the
+  command never arrived. The middleware did not deliver one message; the liveness check detected it
+  and failed the run, as it should (no state was written by doraware to cover it). In lockstep, sim time is
   paused while a node waits, so such a delay cannot change results, but the former 10 s liveness
   timeout declared the controller dead and failed the run. The liveness timeout is now 30 s
   (`timing.lockstep_wall_timeout`), and every wait longer than `timing.lockstep_stall_warning`
