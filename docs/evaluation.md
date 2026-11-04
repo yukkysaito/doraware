@@ -23,7 +23,18 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-05, final code `6bfd9df`: joints within 0.1 m, test tolerances restored, the GUI
+Latest check (2026-11-05, final code `a754571`: decks take exactly the height of a road they overlap at
+its level, every test tolerance as before the round or tighter; 8 parallel workers): ruff; 357 unit +
+integration tests (prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests;
+regression passed; 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest
+lockstep wait 0.12 s) and **8 / 8** road scenarios. A fresh clone of `a754571` set up with
+`scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB; manifests identical to the
+long-lived cache), passes the prepared-world test, and its screenshots (top, overview, chase) align
+with the data at 0 px. Scripted drives from all five spawn points (97-132 m) and keyboard drives with
+real key events (kamata 58 m, heiwajima 48 m) are collision-free, without command timeouts or script
+errors.
+
+Check on `6bfd9df` (2026-11-05: joints within 0.1 m, test tolerances restored, the GUI
 estimate credit naming the terrain under roads; 8 parallel workers): ruff; 357 unit + integration tests
 (prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression passed;
 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest lockstep wait 0.07 s)
