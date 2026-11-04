@@ -263,7 +263,7 @@ def test_deck_parts_under_the_terrain_are_left_out():
 
 def test_a_measured_road_meets_the_roads_at_grade_it_joins():
     t = _field(lambda x, y: np.zeros_like(x), (-60.0, 60.0, -40.0, 40.0))
-    deck = np.array([[x, y, z] for x, z in ((-40.0, 1.5), (40.0, 6.0)) for y in (-4.0, 4.0)])   # 1.5 m off at -40
+    deck = np.array([[x, y, z] for x, z in ((-40.0, 1.0), (40.0, 6.0)) for y in (-4.0, 4.0)])   # 1 m off at -40
     polys = [shapely.box(-40, -4, 40, 4), shapely.box(-60, -4, -40, 4)]
     h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[deck, None])
     assert h.kinds() == [MEASURED, GROUND] and h.blended == 1
@@ -345,3 +345,41 @@ def test_a_measured_surface_too_low_over_another_is_a_check_failure():
     h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[upper, lower])
     d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t, [upper, lower])
     assert d.low_area > 40.0
+
+
+def test_a_measured_deck_beside_a_lower_street_keeps_its_measured_heights():
+    # the two-level streets of Nishi-Shinjuku: an upper deck alongside a lower street (5 m below)
+    t = _field(lambda x, y: np.where(y < 8.0, -5.0, 0.0), (-80.0, 80.0, -40.0, 40.0), res=1.0)   # DEM: the lower level
+    upper = np.array([[x, y, 0.8] for x in (-60.0, 60.0) for y in (0.0, 8.0)])
+    polys = [shapely.box(-60, 0, 60, 8), shapely.box(-60, -10, 60, 0)]
+    h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[upper, None])
+    assert h.kinds()[0] == MEASURED and h.blended == 0
+    assert np.allclose(h.surface_z(0, upper, np.array([[0.0, 0.5], [50.0, 4.0]])), 0.8)
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t, [upper, None])
+    assert d.measured_changed == 0
+    side = sum(shapely.LineString(b["points"]).intersection(shapely.box(-60, -0.1, 60, 0.1)).length
+               for b in d.barriers)
+    assert side > 110.0                                               # walled along the drop to the street
+
+
+def test_a_sliver_overlap_neither_flattens_a_viaduct_nor_removes_its_barrier():
+    flat = _field(lambda x, y: np.zeros_like(x), (-150.0, 150.0, -40.0, 40.0))
+    polys = [shapely.box(-100, -5, 100, 5), shapely.box(-150, -5, -100, 5),
+             shapely.box(-100, 4.9, 100, 12)]                         # a frontage road overlapping by 0.1 m
+    h = RoadHeights(["3"] * 3, ["2", "1", "1"], polys, flat, ElevationParams())
+    assert h.junctions == 0 and h.z(0, np.array([[50.0, 0.0]]))[0] == pytest.approx(7.0)
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, flat)
+    side = sum(shapely.LineString(b["points"]).intersection(shapely.box(-90, 4.5, 100, 5.5)).length
+               for b in d.barriers)
+    assert side > 180.0                                              # the side along the frontage road
+
+
+def test_a_bridge_corner_overlap_does_not_sag_the_deck():
+    t = _field(lambda x, y: np.where((x > 45.0) & (x < 55.0), -4.0, np.where(y > 6.0, -1.0, 2.0)),
+               (0.0, 100.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 60, 4), shapely.box(20, -4, 40, 4), shapely.box(60, -4, 80, 4),
+             shapely.box(58.5, 2.5, 70, 30)]                          # a cross street clipping a corner
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
+    assert d.sagging == 0
+    assert h.z(0, np.array([[57.0, 0.0]]))[0] > 1.5

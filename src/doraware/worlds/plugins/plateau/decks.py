@@ -26,8 +26,8 @@ import numpy as np
 import shapely
 from shapely import STRtree
 
-from doraware.worlds.plugins.plateau.elevation import (CLEARANCE, EXPRESSWAY, GROUND, MIN_SLAB, OVERPASS, ROOM, STEP,
-                                                       RoadHeights)
+from doraware.worlds.plugins.plateau.elevation import (CLEARANCE, EXPRESSWAY, GROUND, JOIN_TOLERANCE, MEASURED,
+                                                       MIN_SLAB, OVERPASS, ROOM, STEP, RoadHeights)
 from doraware.worlds.plugins.plateau.ground import Triangles, densify, drape, rings_out, side_faces
 from doraware.worlds.plugins.plateau.terrain import HeightField
 
@@ -51,6 +51,8 @@ class Decks:
     buried_area: float = 0.0                                          # [m2] deck surface left out below the terrain
     closed_joints: float = 0.0        # [m] barriers on a deck's joint with a road at grade (a self-check: 0)
     low_area: float = 0.0             # [m2] deck less than CLEARANCE above a road at grade below it (self-check: 0)
+    measured_changed: int = 0         # measured surfaces moved more than JOIN_TOLERANCE from the data (self-check: 0)
+    sagging: int = 0                  # bridge surfaces below every road they join (self-check: 0)
     steep_area: float = 0.0           # [m2] deck surface steeper than max_grade (reported)
     count: int = 0
 
@@ -93,6 +95,12 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
             if not len(t):
                 continue
         out.tops.setdefault(cls, []).append((v, t))
+        if rings[n] is not None and kinds[i] == MEASURED:   # the data's heights, kept (bar joint blends)
+            if float(np.max(np.abs(z_of(rings[n][:, :2]) - rings[n][:, 2]))) > JOIN_TOLERANCE + 1e-6:
+                out.measured_changed += 1
+        floor = heights.floor(i)
+        if floor is not None and float(v[np.unique(t), 2].min()) < floor:
+            out.sagging += 1
         tri = v[t]
         e1, e2 = tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
         nrm = np.cross(e1, e2)
@@ -109,7 +117,7 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
             for closed in _barrier_runs(pts, zt, n, tree, zpoly):
                 out.closed_joints += _on_joints(pts[closed], heights.joints(i), tree, owner, kinds)
                 for run in _above_ground(closed, pts, zt, terrain):
-                    for bp, bz in _off_roads(pts[run], z_of, terrain, tree, owner, kinds, polys):
+                    for bp, bz in _off_roads(pts[run], z_of, terrain, heights.levels[i]):
                         _barrier(out, heights.ids[i] if heights.ids else str(i), bp, bz, terrain)
         if kinds[i] in (EXPRESSWAY, OVERPASS):
             out.concrete += _piers(poly, z_of, terrain, tree, owner, kinds)
@@ -133,16 +141,16 @@ def _barrier(out: "Decks", rid: str, p: np.ndarray, zp: np.ndarray, terrain: Hei
                          "bottom": (np.ceil(bottom * 1000.0 - 1e-6) / 1000.0).tolist(), "top": np.round(top_z, 3).tolist()})
 
 
-def _off_roads(p: np.ndarray, z_of, terrain: HeightField, tree: STRtree, owner: np.ndarray, kinds: List[str],
-               polys: List[shapely.Polygon]) -> List[Tuple[np.ndarray, np.ndarray]]:
+def _off_roads(p: np.ndarray, z_of, terrain: HeightField, lv) -> List[Tuple[np.ndarray, np.ndarray]]:
     """A barrier polyline cut where it would stand, low (reaching the ground), inside a road
-    at grade: the 2 m edge segments are judged at their midpoints, so a closed segment can
-    reach up to 1 m into the road it straddles. Returns (points, deck heights) pieces."""
-    line = shapely.LineString(p)
-    near = [polys[j] for j in tree.query(line, predicate="intersects") if kinds[owner[j]] == GROUND]
-    if not near:
+    the deck meets at its height (a level junction or a junction it comes down to): the 2 m
+    edge segments are judged at their midpoints, so a closed segment can reach up to 1 m
+    into such a road. Elsewhere (a road beside the deck, a sliver overlap) the barrier
+    stays. Returns (points, deck heights) pieces."""
+    meets = [g for g in (lv.level, lv.junction) if g is not None]
+    if not meets:
         return [(p, z_of(p))]
-    inside = shapely.union_all(near).buffer(-0.05)       # the road's interior, not its edge
+    inside = shapely.union_all(meets).buffer(0.3)        # the overlap and its edges (the deck's edge lies on them)
     q = densify(p, 0.25, closed=False)
     zq = z_of(q)
     low = zq - terrain.sample(q[:, 0], q[:, 1]) < CLEARANCE

@@ -339,7 +339,8 @@ class PlateauSource:
                          f"{e.crossing_clearance} m (ramps no steeper than {e.max_grade:.0%}).")
         if heights.blended:
             notes.append(f"ESTIMATED: {heights.blended} measured roads are blended into the terrain where they join "
-                         f"roads at grade (at most {e.max_grade:.0%}; the measured heights and the DEM differ).")
+                         f"roads at grade end-on (heights within 1.5 m; at most {e.max_grade:.0%}; the measured "
+                         "heights and the DEM differ).")
         if decks.closed_joints:
             notes.append(f"CHECK: {decks.closed_joints:.0f} m of barriers close joints between decks and roads at grade.")
         if n.get(EXPRESSWAY, 0) or n.get(OVERPASS, 0):
@@ -353,6 +354,11 @@ class PlateauSource:
         if decks.steep_area:
             notes.append(f"{decks.steep_area:.0f} m2 of deck surface are steeper than {e.max_grade:.0%} (interpolated "
                          "bridge decks, measured surfaces).")
+        if decks.measured_changed:
+            notes.append(f"CHECK: {decks.measured_changed} measured road surfaces moved more than 1.5 m from the "
+                         "data.")
+        if decks.sagging:
+            notes.append(f"CHECK: {decks.sagging} bridge surfaces sag below every road they join.")
         if decks.low_area:
             notes.append(f"CHECK: {decks.low_area:.0f} m2 of deck lie less than {CLEARANCE} m above a road at grade "
                          "below them.")

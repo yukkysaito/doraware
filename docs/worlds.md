@@ -161,8 +161,8 @@ the converter (`elevation.py`, `decks.py`) places the roads:
 | Road | Height | Source |
 |---|---|---|
 | at grade (most) | the terrain | DEM (measured) |
-| measured (LOD3 with heights, e.g. Shinjuku) | per road: if any of its surfaces rises more than `measured_deck` (1 m) above the terrain, the whole road keeps its measured heights (also its parts at grade, which are then decks: not painted on the terrain, not spawn surfaces), blended into the terrain where it joins roads at grade (over at least 10 m, at most `max_grade`; counted, **estimate**); else the terrain. Per surface does not work: the measured heights and the DEM differ by more than 0.5 m on thousands of Shinjuku surfaces | data (+ **estimate** at the joints) |
-| bridge (`sectionType` 3; touching bridge roads are one bridge, PLATEAU splits roads) | the heights of the roads it joins at its ends (abutments: the DEM on the joined road's side), **interpolated** between them (inverse distance), not the river bed; where it overlaps a road at that road's level (a junction) it takes that road's height, blended out at most at `max_grade`; a bridge that reaches no road at grade is not placed as one (drawn on the terrain, level `unplaced`, counted) | DEM + **estimate** |
+| measured (LOD3 with heights, e.g. Shinjuku) | per road: if any of its surfaces rises more than `measured_deck` (1 m) above the terrain, the whole road keeps its measured heights (also its parts at grade, which are then decks: not painted on the terrain, not spawn surfaces), blended into the terrain only where it joins a road at grade end-on and their heights already agree within 1.5 m (over at least 10 m, at most `max_grade`; counted, **estimate**); never along a road beside it at another level (the lower street beside an upper deck); else the terrain. Per surface does not work: the measured heights and the DEM differ by more than 0.5 m on thousands of Shinjuku surfaces | data (+ **estimate** at the joints) |
+| bridge (`sectionType` 3; touching bridge roads are one bridge, PLATEAU splits roads) | the heights of the roads it joins at its ends (abutments: the DEM on the joined road's side), **interpolated** between them (inverse distance), not the river bed; where it overlaps a road (at least a car wide) at that road's level (a junction) it takes that road's height, blended out at most at `max_grade`; a bridge that reaches no road at grade is not placed as one (drawn on the terrain, level `unplaced`, counted) | DEM + **estimate** |
 | bridge over a road at grade (overlap in plan, deck more than `crossing_step` above it) | lifted towards `crossing_clearance` (5.5 m: 4.5 m 建築限界 of 道路構造令 第12条 + deck) above that road, the lift zero at the abutments and junctions and its ramps no steeper than `max_grade` (12 %); less clearance where that is all a 12 % ramp reaches (counted). If even then a car would not fit below (`CLEARANCE`, see below), the road is a junction: the deck comes down to its height at 12 %, steeper if an abutment is closer than that allows (the grade is noted); a road it overlaps right at its end (within 0.5 m of an abutment) is met at its height like a level junction (counted) | **estimate** (the DEM smooths embankments) |
 | urban expressway (Road_function 5) | `expressway_height` (12 m) above the terrain over its whole length | **estimate** |
 | viaduct (`sectionType` 2, not an expressway) | up to `overpass_height` (7 m), `grade` (6 %) ramps to the roads it joins end-on, steeper where it must clear a road it crosses near its end (up to `max_grade`, less clearance if that is all it reaches; if a car would not fit below even so, that road is one of its ends; counted) | **estimate** |
@@ -194,11 +194,14 @@ between barrier points): the data's roads pass under decks that a 1 m slab would
 deck is less than `CLEARANCE` (2.1 m) above the terrain the barrier reaches down to the ground (a
 car would not fit below); higher up, roads below pass under it. The converter checks itself
 and writes `CHECK:` notes (the prepared-world test fails on any): barriers on a joint where a deck is
-meant to meet a road at grade (its ends, level junctions, junctions), decks less than
-`CLEARANCE` above another road surface they overlap (at grade or a deck; overlaps at least 1.5 m
+meant to meet a road at grade (its ends, level junctions, junctions), measured surfaces
+moved more than 1.5 m from the data, bridge decks sagging below every road they join, decks less
+than `CLEARANCE` above another road surface they overlap (at grade or a deck; overlaps at least 1.5 m
 wide: the data's polygon edges overlap by slivers), and junction descents steeper than 30 % (not
-drivable). Barriers are cut where they would stand, low, inside a road at grade (deck edges are
-judged in 2 m pieces, which would otherwise reach up to 1 m into a road they straddle), and the
+drivable). Barriers are cut where they would stand, low, inside a road the deck meets at its height (a
+level junction or a junction; deck edges are judged in 2 m pieces, which would otherwise reach up
+to 1 m into it), nowhere else; overlaps narrower than a car (slivers where the data's polygon
+edges meet) are neither crossings nor junctions, and the
 test measures any low barrier length inside the roads at grade.
 
 The terrain is the DEM on a 4 m grid: kerbs, retaining walls and banks become slopes, and an
