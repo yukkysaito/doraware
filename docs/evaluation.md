@@ -23,7 +23,12 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-04, code `5dbb5bc`: 3D city worlds (terrain from the PLATEAU DEM, buildings
+Latest check (2026-11-04, final code `a586ba0`, after seven review rounds and an independent
+documentation cross-check; 8 parallel workers; clean tree): ruff; 332 unit + integration tests
+(including the prepared-world checks on the three real worlds); 30 end-to-end tests; regression
+passed; 301 planner tests; **207 / 207** parking scenarios and **8 / 8** road scenarios pass.
+
+Check on `5dbb5bc` (2026-11-04: 3D city worlds (terrain from the PLATEAU DEM, buildings
 at their surveyed heights, bridges, measured and estimated elevated roads, deck barriers), the vehicle
 following a world's ground (height, grade force), after seven review rounds; 8 parallel workers; clean
 tree): ruff; 331 unit + integration tests (including the prepared-world checks on the three real
