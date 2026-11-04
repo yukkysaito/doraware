@@ -23,7 +23,24 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-05, final code `a754571`: decks take exactly the height of a road they overlap at
+Latest check (2026-11-05, final code `e92c81c`, after the fifth review round's findings were fixed
+and re-reviewed with nothing blocking left; 8 parallel workers): ruff; 360 unit + integration tests
+(prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests; regression
+passed; 301 planner tests; **8 / 8** road scenarios. Parking: the first run passed **206 / 207**:
+N-074 aborted because the middleware never connected its nodes (632 zenoh transport errors "Received a
+close message (reason INVALID)" towards one local port for the whole run), so its planning request
+was lost, the trajectory generator ignored a planning result without a request, and the vehicle
+waited at step 0 until the time limit; the evaluator failed it, as it should (an infrastructure
+failure, not a planning or control one; parking runs load no world). No stray process was left. It
+did not reproduce: 5 single reruns of N-074 reach the goal identically (19 mm, as in the two earlier
+full runs), and a second full run passes **207 / 207** (no command timeouts, longest lockstep wait
+0.07 s). A fresh clone of `e92c81c` set up with `scripts/setup.sh` prepares kamata and heiwajima from
+an empty cache (310 MB; manifests identical to the long-lived cache), passes the prepared-world test,
+and its screenshots (top, overview, chase) align with the data at 0 px. Scripted drives from all five
+spawn points (97-132 m) and keyboard drives with real key events (kamata 60 m, heiwajima 48 m) are
+collision-free, without command timeouts or script errors.
+
+Check on `a754571` (2026-11-05: decks take exactly the height of a road they overlap at
 its level; 8 parallel workers; an independent review then found that two test tolerances were still looser than before the round and that some new tests could not fail: fixed in 4aca534 and later, checked in the check above this one): ruff; 357 unit +
 integration tests (prepared-world checks on the three worlds: no `CHECK` notes); 30 end-to-end tests;
 regression passed; 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest
@@ -191,6 +208,11 @@ By class (fixed scenarios + seed 42):
   scenarios with 12 workers, a second 207-scenario run, or 48 runs of N-038 with 16 in parallel
   (all identical, longest lockstep wait 0.08 s, no slow send). If it recurs, nodes now log any
   `send_output` that blocks for more than 0.5 s, which names the stalled node and output.
+* **Middleware transport failures under parallel load** (2026-11-05, N-074): the nodes of one run
+  could not open their zenoh transport to a local port for the whole run; one message was lost and
+  the run failed (evaluator: aborted). Not reproduced in 5 single reruns and a second full run. If it
+  recurs, it belongs to Dora / zenoh (port reuse between concurrent dataflows is a suspicion, not
+  verified).
 * The kinematic MPC model (no tire slip) is meant for parking speeds (≤ 1.5 m/s).
 
 ## 5. Reproduction
