@@ -178,8 +178,8 @@ image (top 4 % gradients, capped at 10 px); moving the data 1 m across the road 
 
 Maintainer decisions (2026-11-04): no world images are published, README included, until the Survey
 Act question is settled; the estimated heights below (expressway, bridges, crossings, piers) are
-accepted as labelled estimates; the unreachable `heiwajima` expressway is accepted as a known
-limitation.
+accepted as labelled estimates; the unreachable `heiwajima` expressway, the steep terrain of the
+4 m grid and the deck surfaces steeper than 12 % are accepted as known limitations.
 
 
 * Scripted actors and the scenario's static obstacles do not follow a world's ground yet, so a scene
