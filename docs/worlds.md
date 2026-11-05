@@ -82,6 +82,12 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
   linked LGPL code (shapely's wheels ship GEOS, LGPL-2.1, as a separate shared
   library: see the notices).
 
+Repository check (2026-11-05): every git object of every branch, unreachable ones included (1,081
+files), was scanned by type and content. No PLATEAU data and no prebuilt native binaries are in the
+history; the only CityGML-like content is the hand-written test fixture, and the only binary files
+are the two documentation screenshots of the parking and road scenes (`docs/images/`), which the
+maintainer confirmed are not the binaries this rule is about.
+
 ## How a PLATEAU world is made
 
 `worlds/plugins/plateau/source.py`, parameters in `data/worlds/kamata.yaml`:
