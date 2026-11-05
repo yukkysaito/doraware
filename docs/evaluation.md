@@ -23,7 +23,21 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-05, final code `e60af92`: the code of `779eac2` with one test made able to fail;
+Latest check (2026-11-05, final code `2082243` (`93b5b31` adds docs only), after a final review of the
+whole round whose findings were fixed: tests for the self-checks and labels, notes, docs; 8 parallel
+workers): ruff; 373 unit + integration tests (prepared-world checks on the three worlds: no `CHECK`
+notes); 30 end-to-end tests; regression passed; 301 planner tests; **207 / 207** parking scenarios (no
+command timeouts, longest lockstep wait 0.06 s) and **8 / 8** road scenarios. A fresh clone of `93b5b31`
+set up with `scripts/setup.sh` prepares kamata and heiwajima from an empty cache (310 MB; manifests
+identical to the long-lived cache), passes the prepared-world test, and its screenshots were measured
+with the alignment check of docs/worlds.md (top view and overview carriageways best at 0 px; chase-view
+carriageway edges a mean 1.1 / 0.0 px from image edges in kamata / heiwajima). Scripted drives from all
+five spawn points (97-132 m) are collision-free. Keyboard drives with real key events: kamata 46 m;
+heiwajima first 1.6 m twice (the key events did not reach the window: xdotool could not activate it),
+then 11 m with the window focused directly; all collision-free, without command timeouts or script
+errors.
+
+Check on `e60af92` (2026-11-05: the code of `779eac2` with one test made able to fail;
 an independent check confirmed the test and the record of the check below; 8 parallel workers): ruff;
 369 unit + integration tests; 30 end-to-end tests; regression passed; 301 planner tests; **207 / 207**
 parking scenarios (no command timeouts, longest lockstep wait 0.10 s) and **8 / 8** road scenarios.
