@@ -1052,3 +1052,18 @@ def test_a_lift_only_the_grade_limit_cuts_is_counted_as_reduced_clearance(monkey
     assert lv.crossing is not None and lv.lift == pytest.approx(4.0, abs=0.05)   # 5.5 m over -1.5: in full
     assert h.reduced == 1                                             # counted because the limit cut it
     assert float(h.z(0, np.array([[53.0, 0.0]]))[0]) < 0.12 * 14.0   # the deck stays within the limit
+
+
+def test_a_deck_steep_only_in_the_raw_data_is_not_counted_where_the_blend_flattens_it(monkeypatch):
+    """Data rising 40 % over its first 2 m from 0.3 m above the road it joins: blended into
+    that road over 40 m (forced here), the deck is gentle there; neither area counts it."""
+    import doraware.worlds.plugins.plateau.elevation as elev
+    monkeypatch.setattr(elev, "MEASURED_BLEND", 40.0)
+    t = _field(lambda x, y: np.zeros_like(x), (-40.0, 80.0, -40.0, 40.0), res=1.0)
+    m = np.array([[x, y, z] for x, z in ((0.0, 0.3), (2.0, 1.1), (40.0, 1.1)) for y in (-4.0, 4.0)])
+    poly = shapely.box(0, -4, 40, 4)
+    polys = [poly, shapely.box(-20, -4, 0, 4)]
+    h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[m, None])
+    assert h.blended == 1
+    d = build_decks([(0, "carriageway", poly), (1, "carriageway", polys[1])], h, t, [m, None])
+    assert d.steep_area == pytest.approx(0.0) and d.steep_data == pytest.approx(0.0)

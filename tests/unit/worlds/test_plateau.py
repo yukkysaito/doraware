@@ -229,6 +229,29 @@ def test_a_vanished_deck_is_a_check_note(tmp_path, monkeypatch):
     assert any(n.startswith("CHECK:") and "wholly below the terrain" in n for n in m.notes)
 
 
+def test_steep_deck_notes_say_what_is_undrivable_and_what_is_in_the_data(tmp_path, monkeypatch):
+    """A deck left steeper than drivable is a CHECK note; the steep deck area names the part
+    that is as steep in the measured data."""
+    from doraware.worlds.plugins.plateau import source as src_mod
+    real_decks = src_mod.build_decks
+
+    def steep_decks(*a, **k):
+        d = real_decks(*a, **k)
+        d.steep_area, d.steep_data = 10.0, 5.0
+        return d
+
+    class Steep(src_mod.RoadHeights):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            self.steep_bridge = 0.5
+    monkeypatch.setattr(src_mod, "build_decks", steep_decks)
+    monkeypatch.setattr(src_mod, "RoadHeights", Steep)
+    _, _, m = _prepare(tmp_path, monkeypatch)
+    assert any(n.startswith("CHECK:") and "keeps a grade of up to 50%" in n for n in m.notes)
+    assert any("10 m2 of deck surface are steeper" in n and "5 m2 of them as steep in the measured data" in n
+               for n in m.notes)
+
+
 def test_parameters_are_validated(tmp_path):
     d = fx.definition(tmp_path / "x.zip")
     with pytest.raises(ValueError, match="unknown parameters"):

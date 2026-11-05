@@ -83,7 +83,7 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
   library: see the notices).
 
 Repository check (2026-11-05): every git object of every branch, unreachable ones included (1,081
-files), was scanned by type and content. No PLATEAU data and no prebuilt native binaries are in the
+files at the time of the check), was scanned by type and content. No PLATEAU data and no prebuilt native binaries are in the
 history; the only CityGML-like content is the hand-written test fixture, and the only binary files
 are the two documentation screenshots of the parking and road scenes (`docs/images/`), which the
 maintainer confirmed are not the binaries this rule is about.
