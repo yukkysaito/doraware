@@ -29,9 +29,10 @@ verified in closed loop on a simulated vehicle, reproducibly.
   per-node processes, and Python, Rust or C++ nodes in the same system.
 * **Interfaces first.** The typed messages in `doraware.interfaces` are the only contract between
   components. You can replace any component without touching the others.
-* **Everything is a plugin.** Planners, controllers, simulator backends, scenario sources and world sources are selected
-  from registries (by configuration; world sources by the world definition), and separately installed packages can add their own through Python
-  entry points. A planner can be classical (search, sampling) or learning-based.
+* **Everything is a plugin.** Planners, controllers, simulator backends, scenario sources and world
+  sources are selected from registries (by configuration; world sources by the world definition), and
+  separately installed packages can add their own through Python entry points. A planner can be
+  classical (search, sampling) or learning-based.
 * **Verification built in.** Lockstep simulation with Godot (Jolt physics) is bit-identical with or without
   the GUI. Metrics and verdicts are computed from the simulated vehicle, never from the plan. Every run is
   recorded and can be replayed.
