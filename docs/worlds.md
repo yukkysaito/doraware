@@ -183,7 +183,10 @@ Act question is settled; the estimated heights below (expressway, bridges, cross
 accepted as labelled estimates; the unreachable `heiwajima` expressway is accepted as a known
 limitation. The steep terrain of the 4 m grid and the deck surfaces steeper than 12 % were first
 accepted too, then fixed on the maintainer's request: the terrain under roads is conditioned and
-bridge decks are grade-limited (see "Heights"); what is left is given there.
+bridge decks are grade-limited (see "Heights"); what is left is given there. On 2026-11-05 the maintainer,
+shown screenshots of each, accepted the limitations below (the tunnel ramped over the road crossing
+it, the bridges with less than 5.5 m clearance, embankments partly levelled by the smoothing) and the
+rule that measured roads rising more than 1 m above the DEM keep their heights as decks.
 
 
 * Scripted actors and the scenario's static obstacles do not follow a world's ground yet, so a scene
