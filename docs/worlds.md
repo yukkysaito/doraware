@@ -365,6 +365,10 @@ keyboard as the operator and real-time pacing.
 | X | hazard lights |
 | 1-4, G, H | cameras, grid, help (as in every run) |
 
+The cameras follow the mouse as in every run (README, "The simulator GUI"): drag to orbit around
+the vehicle or the city, middle drag to pan, the wheel to zoom; the camera's key again
+resets its view.
+
 The keyboard is a device that reports `OperatorInput` (the positions of the
 controls); the teleop node turns it into the same `ControlCommand` and
 `VehicleSignalCommand` the controller and the signal decider send, so the vehicle,

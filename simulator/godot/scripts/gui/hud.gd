@@ -192,6 +192,9 @@ func _ready() -> void:
 	_build_operator_panel()
 	_build_help()
 	_build_top_column()
+	# Display only: let every mouse event through to the cameras.
+	for c in find_children("*", "Control", true, false):
+		(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 ## Manual driving: operator panel and driving keys instead of the controller panel.
@@ -507,7 +510,10 @@ func _build_help() -> void:
 		v.add_child(row)
 		_legend_rows.append([row, item[0] == "driven path"])
 	var keys := _style_label(Label.new(), 12, MUTED)
-	keys.text = "\n[1] top   [2] chase   [3] free   [4] overview\n[G] grid   [H] help   wheel: zoom   RMB: look (free)"
+	keys.text = ("\n[1] top   [2] chase   [3] free   [4] overview   (again: reset view)\n"
+		+ "mouse   drag  rotate   middle / Shift+drag  pan   wheel  zoom\n"
+		+ "free    W A S D  Q / E  move   Shift  faster\n"
+		+ "[G] grid   [H] help")
 	v.add_child(keys)
 	_drive_keys = _style_label(Label.new(), 12, TEXT)
 	_drive_keys.text = ("drive   ↑ / ↓  accelerator / brake\n"

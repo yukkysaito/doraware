@@ -123,9 +123,13 @@ instrument cluster with speed, gear, acceleration, steering angle, turn indicato
 
 | Key | Action |
 |---|---|
-| `1` / `2` / `3` / `4` | top view / chase / free fly / overview camera |
-| mouse wheel | zoom (top, overview), distance (chase), speed (free fly) |
-| `W` `A` `S` `D` `Q` `E`, right mouse button | move and look (free fly) |
+| `1` / `2` / `3` / `4` | top view / chase / free fly / overview camera; the current camera's key again resets its view |
+| drag (left or right button) | rotate: orbit around the vehicle (chase) or the map (overview), look (free fly), pan (top) |
+| middle drag, or `Shift` + left drag | pan (top, overview, free fly) |
+| mouse wheel | zoom: at the cursor (top), distance (chase, overview), forward / back (free fly) |
+| `W` `A` `S` `D` `Q` `E` (`Shift`: faster) | move (free fly) |
+
+The chase camera stays in front of a building or the ground that would hide the vehicle.
 | `G` / `H` | toggle the grid / the legend and help |
 
 Lanes are drawn as road surface (route lanes lighter) with boundary and centre lines, scripted traffic

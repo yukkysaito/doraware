@@ -1,4 +1,4 @@
-"""GDScript unit tests of the GUI (keyboard operator, runtime glTF loading of buildings, roads and the
+"""GDScript unit tests of the GUI (keyboard operator, camera mouse controls, runtime glTF loading of buildings, roads and the
 painted terrain), run headless."""
 import subprocess
 import sys
