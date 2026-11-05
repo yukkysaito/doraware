@@ -184,8 +184,8 @@ accepted as labelled estimates; the unreachable `heiwajima` expressway is accept
 limitation. The steep terrain of the 4 m grid and the deck surfaces steeper than 12 % were first
 accepted too, then fixed on the maintainer's request: the terrain under roads is conditioned and
 bridge decks are grade-limited (see "Heights"); what is left is given there. On 2026-11-05 the maintainer,
-shown screenshots of each, accepted the limitations below (the tunnel ramped over the road crossing
-it, the bridges with less than 5.5 m clearance, embankments partly levelled by the smoothing) and the
+shown screenshots of each, accepted the limitations below (the sunken underpass in `kamata` raised towards
+the roads crossing over it, the bridges with less than 5.5 m clearance, embankments partly levelled by the smoothing) and the
 rule that measured roads rising more than 1 m above the DEM keep their heights as decks.
 
 
@@ -207,8 +207,8 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   a hairpin (both ends on one side) counts as a dead end and is not carved, and a dead-end stub much
   wider than it is long, with carriageways far apart at its end, is carved to their height. Neither
   occurs in the built-in worlds; both are noted in the notes' carving counts.
-* The joint self-check looks 0.6 m past a deck edge; where the data leaves a gap of 0.6-1 m between
-  a deck and the road it joins, a barrier on that joint is not counted (as before this change).
+* The joint self-check looks 0.6 m past a deck edge; where the data leaves a gap of about 0.55-1 m
+  between a deck and the road it joins, a barrier on that joint is not counted.
 * A road crossed right at a bridge's abutment, with a step of the terrain inside it, can leave a
   barrier on the joint (the abutment and the road differ by more than the joint slack). The
   joint self-check reports it as `CHECK:`; none of the built-in worlds has one.
@@ -283,9 +283,10 @@ it (`source.py`, all noted):
   terrain there (no tunnel geometry; 1 of the 2 in `kamata`, noted);
 * under the other roads the terrain is smoothed over `road_smoothing` (12 m, a Gaussian over the
   grid points on roads only, so a bank beside the road does not pull it; **estimate**). Carved
-  passages are smoothed too: their cut stays where no road crosses over them, and next to a road at
-  grade crossing over one the cut is ramped up to that road (in `kamata` at about 14 %, counted in
-  the steep figures below). 99 % of the
+  passages are smoothed too: their cut stays where no road crosses over them, but a sunken underpass
+  that roads at grade cross over is raised towards those roads (in `kamata` by up to 4.3 m above the
+  DEM, nearly to the crossing roads' level, at grades of at most 3.5 %): it is driven at about their
+  level, not under them. 99 % of the
   points move by less than 1.6 / 2.5 / 2.9 m in `kamata` / `heiwajima` / `nishishinjuku` (up to
   4.9 / 4.4 / 6.7 m where an embankment or a sunken street lies beside a road: those are partly
   levelled with it). The surfaces of measured decks that leave the terrain (an upper deck, the

@@ -33,9 +33,9 @@ identical to the long-lived cache), passes the prepared-world test, and its scre
 with the alignment check of docs/worlds.md (top view and overview carriageways best at 0 px; chase-view
 carriageway edges a mean 1.1 / 0.0 px from image edges in kamata / heiwajima). Scripted drives from all
 five spawn points (97-132 m) are collision-free. Keyboard drives with real key events: kamata 46 m;
-heiwajima first 1.6 m twice (the key events did not reach the window: xdotool could not activate it),
-then 11 m with the window focused directly; all collision-free, without command timeouts or script
-errors.
+heiwajima first 1.6 m twice (the key events did not reach the window: xdotool could not activate it;
+those two runs' output was overwritten by the third, only the console output shows them), then 11 m with
+the window focused directly; all collision-free, without command timeouts or script errors.
 
 Check on `e60af92` (2026-11-05: the code of `779eac2` with one test made able to fail;
 an independent check confirmed the test and the record of the check below; 8 parallel workers): ruff;
