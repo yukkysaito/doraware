@@ -1014,3 +1014,25 @@ def test_measured_decks_are_decided_on_the_datum_of_the_world(tmp_path, monkeypa
     t = _field(lambda x, y: np.zeros_like(x), (-40.0, 40.0, -20.0, 20.0), res=1.0)
     ring = lambda z: np.array([[-10.0, -3.0, z], [10.0, -3.0, z], [10.0, 3.0, z], [-10.0, 3.0, z]])   # noqa: E731
     assert src._measured_decks(t, {0: [ring(41.5)], 1: [ring(40.5)]}) == {0}   # 1.5 m / 0.5 m above the DEM
+
+
+def test_a_narrow_bridge_does_not_join_a_road_alongside_on_an_embankment():
+    """A one-lane canal bridge (5 m wide): its two end joints total less than 20 m, yet a road
+    alongside it 3 m up is not one of its ends."""
+    t = _field(lambda x, y: np.where(y > 2.5, 3.0, 0.0), (0.0, 120.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -2.5, 80, 2.5), shapely.box(20, -2.5, 40, 2.5), shapely.box(80, -2.5, 100, 2.5),
+             shapely.box(42, 2.5, 78, 8.5)]
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    assert not h.joined_roads(0).intersects(polys[3].buffer(-0.5))
+    assert float(h.z(0, np.array([[60.0, 0.0]]))[0]) == pytest.approx(0.0, abs=0.1)
+
+
+def test_a_wide_short_bridges_ends_are_told_from_side_roads_by_the_roads_direction():
+    """20 m span, 40 m wide, side roads 2 m lower along both sides (their joints longer than
+    the bridge's span): the approach roads run across its long axis, so they are its ends."""
+    t = _field(lambda x, y: np.where(np.abs(y) > 20, 1.0, np.where((x > 40) & (x < 60), -4.0, 3.0)),
+               (-40.0, 140.0, -60.0, 60.0), res=1.0)
+    polys = [shapely.box(40, -20, 60, 20), shapely.box(-20, -20, 40, 20), shapely.box(60, -20, 120, 20),
+             shapely.box(38, 20, 62, 26), shapely.box(38, -26, 62, -20)]
+    h = RoadHeights(["3"] * 5, ["3", "1", "1", "1", "1"], polys, t, ElevationParams())
+    assert float(h.z(0, np.array([[50.0, 0.0]]))[0]) > 2.5

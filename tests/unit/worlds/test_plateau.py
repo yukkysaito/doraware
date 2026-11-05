@@ -216,6 +216,19 @@ def test_prepare_classifies_measured_decks_on_the_dem_for_the_road_heights(tmp_p
     assert [i for i, d in enumerate(seen["passed"]) if d] == sorted(seen["decks"])
 
 
+def test_a_vanished_deck_is_a_check_note(tmp_path, monkeypatch):
+    from doraware.worlds.plugins.plateau import source as src_mod
+    real = src_mod.build_decks
+
+    def vanishing(*a, **k):
+        d = real(*a, **k)
+        d.vanished = 1
+        return d
+    monkeypatch.setattr(src_mod, "build_decks", vanishing)
+    _, _, m = _prepare(tmp_path, monkeypatch)
+    assert any(n.startswith("CHECK:") and "wholly below the terrain" in n for n in m.notes)
+
+
 def test_parameters_are_validated(tmp_path):
     d = fx.definition(tmp_path / "x.zip")
     with pytest.raises(ValueError, match="unknown parameters"):

@@ -302,9 +302,11 @@ class RoadHeights:
             q = inside_road(h, pts)
             samples.append(np.column_stack([pts, self.t.sample(q[:, 0], q[:, 1])]))
         ends = [p for p, a in zip(samples, along) if not a]
-        short = sum(c.length for (c, _), a in zip(self._joined, along) if not a) < self.p.end_contact
-        if ends and not short:                            # (only short side joints otherwise: those are not its
-                                                          # ends, the long ones may be: nothing is dropped)
+        box = shapely.get_coordinates(g.minimum_rotated_rectangle)
+        narrow = float(min(np.hypot(*(box[1] - box[0])), np.hypot(*(box[2] - box[1]))))   # its width (a wide,
+        short = sum(c.length for (c, _), a in zip(self._joined, along) if not a) < narrow   # short bridge: its
+        if ends and not short:                            # ends lie along its long axis; its other joints are
+                                                          # then shorter than its narrow side: nothing is dropped)
             ref = RoadLevel(BRIDGE, abutments=[tuple(r) for r in np.concatenate(ends)])
             self._joined = [(c, h) for (c, h), a, p in zip(self._joined, along, samples)
                             if not a or float(np.median(np.abs(p[:, 2] - _idw(ref, p[:, :2])))) <= JOIN_TOLERANCE]
