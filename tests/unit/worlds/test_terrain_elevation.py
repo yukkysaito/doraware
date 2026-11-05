@@ -939,3 +939,78 @@ def test_a_carved_passage_is_not_refilled_by_the_smoothing_and_never_raised(tmp_
                (-60.0, 60.0, -40.0, 40.0), res=4.0)
     src._carve_passages(t, roads, owners, [])
     assert float(t.sample(-12.0, 0.0)) == pytest.approx(-1.0)        # the dip: not raised to the ends' 0 m
+
+
+def test_a_wide_short_bridge_keeps_its_ends_and_a_side_road_conflict_is_reported():
+    """20 m span, 40 m wide: its 40 m end joints run across its long axis. A side road at
+    another height must not replace them as its ends (the deck would sink to that road)."""
+    t = _field(lambda x, y: np.where(y > 20, 1.0, np.where((x > 40) & (x < 60), -4.0, 3.0)), (0.0, 100.0, -60.0, 60.0),
+               res=1.0)
+    polys = [shapely.box(40, -20, 60, 20), shapely.box(0, -20, 40, 20), shapely.box(60, -20, 100, 20),
+             shapely.box(30, 20, 44, 26)]                             # a side road 2 m lower at one corner
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    assert float(h.z(0, np.array([[50.0, 0.0]]))[0]) > 2.5           # spans between its 3 m ends
+    d = build_decks([(i, "carriageway", p) for i, p in enumerate(polys)], h, t)
+    assert d.closed_joints > 0.0 or h.steep_bridge > DRIVABLE_GRADE  # the conflict is a CHECK, not hidden
+
+
+def test_an_estimated_deck_wholly_below_the_terrain_is_a_check():
+    from doraware.worlds.plugins.plateau.terrain import HeightField
+    t = _field(lambda x, y: np.zeros_like(x), (0.0, 120.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 80, 4), shapely.box(20, -4, 40, 4), shapely.box(80, -4, 100, 4)]
+    h = RoadHeights(["3"] * 3, ["3", "1", "1"], polys, t, ElevationParams())
+    roads = [(i, "carriageway", p) for i, p in enumerate(polys)]
+    assert build_decks(roads, h, t).vanished == 0
+    d = h.levels[0].deck
+    h.levels[0].deck = HeightField(d.x0, d.y0, d.res, d.z - 10.0)   # heights gone wrong: 10 m under
+    assert build_decks(roads, h, t).vanished == 1
+
+
+def test_a_lift_no_ramp_from_the_joints_can_reach_is_lowered_and_counted():
+    """A road crossed 30 m from the low end of a bridge rising 12 m: the lift that clearance
+    asks for is beyond what the grade limit allows from the joints; it is lowered (counted as
+    less clearance), not forced (which leaves the deck at 17 %)."""
+    t = _field(lambda x, y: np.where(x >= 140.0, 12.0, 0.0), (0.0, 180.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 140, 4), shapely.box(20, -4, 40, 4), shapely.box(140, -4, 160, 4),
+             shapely.box(70, -40, 76, 40)]
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    assert h.reduced == 1 and h.steep_bridge < 0.15
+    assert float(h.z(0, np.array([[73.0, 0.0]]))[0]) < ElevationParams().crossing_clearance
+
+
+def test_a_junction_met_at_its_level_is_checked_where_that_road_leaves_the_deck():
+    from doraware.worlds.plugins.plateau.decks import _on_joints
+    def ground(x, y):
+        return np.where(x <= 41.0, 2.0, np.where(x <= 52.0, 1.0, np.where(x < 78.0, -4.0, 2.0)))
+    t = _field(ground, (0.0, 120.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 80, 4), shapely.box(20, -4, 40, 4), shapely.box(80, -4, 100, 4),
+             shapely.box(42, -30, 44, 30)]                            # 1 m from the abutment: met at its level
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    assert h.joined == 1 and h.joined_roads(0).contains(shapely.Point(43.0, 20.0))
+    zones = (h.joints(0).buffer(0.3), h.joined_roads(0).buffer(0.05))
+    assert _on_joints(np.array([[44.0, 4.0], [42.0, 4.0]]), zones) == pytest.approx(2.0)   # where it leaves
+
+
+def test_carving_alone_marks_the_terrain_as_estimated_and_a_bridge_over_it_does_not_stop_it(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from doraware.worlds.plugins.plateau.source import _Road
+    src = _source(tmp_path, monkeypatch)
+    t = _field(lambda x, y: np.where(np.abs(x) < 10.0, 5.0, 0.0), (-60.0, 60.0, -40.0, 40.0), res=1.0)
+    owners = [SimpleNamespace(section="6", function="3"), SimpleNamespace(section="1", function="3"),
+              SimpleNamespace(section="1", function="3"), SimpleNamespace(section="3", function="3")]
+    roads = [_Road(0, "carriageway", shapely.box(-15, -3, 15, 3), "tunnel"),
+             _Road(1, "carriageway", shapely.box(-40, -3, -15, 3), "west"),
+             _Road(2, "carriageway", shapely.box(15, -3, 40, 3), "east"),
+             _Road(3, "carriageway", shapely.box(-3, -40, 3, 40), "a bridge over it")]
+    assert not src.terrain_estimated
+    src._carve_passages(t, roads, owners, [])
+    assert src.terrain_estimated and float(t.sample(0.0, 0.0)) == pytest.approx(0.0, abs=0.05)
+
+
+def test_measured_decks_are_decided_on_the_datum_of_the_world(tmp_path, monkeypatch):
+    """Measured heights are T.P. (Shinjuku: about 40 m); the terrain is relative to the datum."""
+    src = _source(tmp_path, monkeypatch)
+    src.datum = 40.0
+    t = _field(lambda x, y: np.zeros_like(x), (-40.0, 40.0, -20.0, 20.0), res=1.0)
+    ring = lambda z: np.array([[-10.0, -3.0, z], [10.0, -3.0, z], [10.0, 3.0, z], [-10.0, 3.0, z]])   # noqa: E731
+    assert src._measured_decks(t, {0: [ring(41.5)], 1: [ring(40.5)]}) == {0}   # 1.5 m / 0.5 m above the DEM

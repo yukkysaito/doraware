@@ -10,7 +10,9 @@ Pipeline (``prepare``):
    keep the objects whose centre is inside ``extent``, and subtract the height
    datum: the terrain height at the origin (``origin_height``).
 3. **Terrain** (``terrain.py``): the DEM's TIN resampled to a grid of
-   ``terrain.resolution``; displayed as a mesh textured with the at-grade road
+   ``terrain.resolution``; under the roads it is conditioned (measured surfaces
+   at grade burnt in, tunnels carved, the rest smoothed, lowered under bridges:
+   estimates, noted); displayed as a mesh textured with the at-grade road
    surfaces painted onto it (``ground.paint``), and the vehicle's ground.
 4. **Roads** (``elevation.py``): PLATEAU road surfaces have no heights
    (LOD1/2: z = 0 by specification), so roads at grade lie on the terrain,
@@ -322,7 +324,8 @@ class PlateauSource:
         notes = [
             f"Buildings LOD <= {self.p.building_lod}" + (" with textures" if self.p.textures else "")
             + f", roads LOD <= {self.p.road_lod}; mesh codes {', '.join(self.p.mesh_codes)}.",
-            "Heights are relative to the terrain height at the origin (origin_height, T.P.). Buildings stand at "
+            "Heights are relative to the DEM height at the origin (origin_height, T.P.; before the terrain is "
+            "conditioned under roads). Buildings stand at "
             "their surveyed heights.",
             "Road surfaces without measured heights (PLATEAU LOD1/2 roads are 2D) lie on the terrain; "
             f"{n.get(BRIDGE, 0)} bridge roads (sectionType 3) span between the heights of the roads at their ends "
@@ -363,6 +366,9 @@ class PlateauSource:
                          f"{EXPRESSWAY_SMOOTHING:g} m (its lie, not each bank), {n.get(OVERPASS, 0)} viaduct "
                          f"roads (sectionType 2) at up to {e.overpass_height} m with {e.grade:.0%} ramps to their "
                          "ends; their piers are drawn at assumed positions.")
+        if decks.vanished:
+            notes.append(f"CHECK: {decks.vanished} bridge / viaduct / expressway surfaces lie wholly below the terrain "
+                         "(their estimated heights went wrong).")
         if decks.buried_area:
             notes.append(f"{decks.buried_area:.0f} m2 of deck surface lie more than 0.5 m below the terrain "
                          "(measured underpasses and tunnels, decks beside embankments the DEM does not show): left out.")

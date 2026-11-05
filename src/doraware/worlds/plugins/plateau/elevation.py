@@ -5,20 +5,23 @@ PLATEAU road surfaces are 2D by specification (heights 0, 3D都市モデル整�
 
 * roads whose data has **measured** heights (LOD3 of some cities, e.g. Shinjuku)
   keep them, as a whole (all their surfaces), if somewhere they rise more than
-  ``measured_deck`` above the terrain (decks, ramps); the others are at grade;
+  ``measured_deck`` above the DEM (decided by the caller before it conditions the
+  terrain, ``decks``; decks, ramps); the others are at grade;
 * ordinary roads lie on the terrain (the DEM height field);
 * **bridges** (``sectionType`` 3, 橋梁) span rivers, canals and roads whose
   DEM is below the road: the deck takes the height of the roads it connects to
   at its abutments (inverse-distance weighted), not the river bed. Where a
   bridge crosses over a road at grade (overlap in plan, deck more than
   ``crossing_step`` above it) it is raised to ``crossing_clearance`` above that
-  road (the 4.5 m clearance of 道路構造令 第12条 plus the deck), coming down
-  at ``grade`` towards the abutments: the DEM smooths the embankments, so the
-  interpolated deck would be too low;
+  road (the 4.5 m clearance of 道路構造令 第12条 plus the deck), with ramps
+  planned at ``bridge_ramp`` (max_grade / sqrt 2) towards the abutments: the DEM
+  smooths the embankments, so the interpolated deck would be too low. The deck
+  is then grade-limited to ``max_grade`` on a grid (``_limit_grade``);
 * **elevated roads** are not in the data as heights, only as attributes. Roads
   whose function is an urban expressway (``function`` 5, 都市高速道路, e.g. the
   Shuto Expressway, which is elevated in the built-in areas) are placed
-  ``expressway_height`` above the terrain over their whole length; roads with
+  ``expressway_height`` above the terrain smoothed over EXPRESSWAY_SMOOTHING
+  (its lie, not each bank) over their whole length; roads with
   ``sectionType`` 2 (高架橋) are placed ``overpass_height`` above it and come
   down at a constant ``grade`` to the ends where they meet roads at grade
   end-on (a shared boundary shorter than ``end_contact``, no overlap: a road
@@ -287,16 +290,21 @@ class RoadHeights:
         members = set(group)
         self._joined = []                                 # its ends, and roads alongside at its height (merging
         self._contacts(g, members, end_on=False)          # lanes), not a road alongside at another height (on an
-        axis = long_axis(g)                              # embankment): a long contact parallel to it and more
-        along = [c.length >= self.p.end_contact and abs(float(np.dot(_direction(c), axis))) >= np.cos(np.radians(30))
-                 for c, _ in self._joined]                # than JOIN_TOLERANCE from the height its ends give it
+        par = np.cos(np.radians(30))                      # embankment): a long contact parallel to the bridge
+        axis = long_axis(g)                               # and to the road it joins (an end meets a road
+        along = [c.length >= self.p.end_contact           # across it), more than JOIN_TOLERANCE from the height
+                 and abs(float(np.dot(_direction(c), axis))) >= par   # its ends give it there
+                 and abs(float(np.dot(_direction(c), long_axis(h)))) >= par
+                 for c, h in self._joined]
         samples = []                                      # there (interpolated between them)
         for c, h in self._joined:
             pts = shapely.get_coordinates(shapely.segmentize(c, 2.0))
             q = inside_road(h, pts)
             samples.append(np.column_stack([pts, self.t.sample(q[:, 0], q[:, 1])]))
         ends = [p for p, a in zip(samples, along) if not a]
-        if ends:
+        short = sum(c.length for (c, _), a in zip(self._joined, along) if not a) < self.p.end_contact
+        if ends and not short:                            # (only short side joints otherwise: those are not its
+                                                          # ends, the long ones may be: nothing is dropped)
             ref = RoadLevel(BRIDGE, abutments=[tuple(r) for r in np.concatenate(ends)])
             self._joined = [(c, h) for (c, h), a, p in zip(self._joined, along, samples)
                             if not a or float(np.median(np.abs(p[:, 2] - _idw(ref, p[:, :2])))) <= JOIN_TOLERANCE]
@@ -514,7 +522,7 @@ class RoadHeights:
             w = np.clip(shapely.distance(pts, lv.level) / lv.blend, 0.0, 1.0)
             z = w * z + (1.0 - w) * target
         if lv.junction is not None:                       # down to the crossed road's height (junction_slope:
-            d_j = shapely.distance(pts, lv.junction)      # max_grade or what the abutments need)
+            d_j = shapely.distance(pts, lv.junction)      # bridge_ramp or what the abutments need)
             z = np.minimum(z, lv.junction_z + lv.junction_slope * d_j)
         return z
 

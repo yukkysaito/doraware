@@ -26,7 +26,7 @@ import numpy as np
 import shapely
 from shapely import STRtree
 
-from doraware.worlds.plugins.plateau.elevation import (CLEARANCE, EXPRESSWAY, GROUND, JOIN_TOLERANCE, MEASURED,
+from doraware.worlds.plugins.plateau.elevation import (BRIDGE, CLEARANCE, EXPRESSWAY, GROUND, JOIN_TOLERANCE, MEASURED,
                                                        MIN_SLAB, OVERPASS, ROOM, STEP, RoadHeights)
 from doraware.worlds.plugins.plateau.ground import Triangles, densify, drape, rings_out, side_faces
 from doraware.worlds.plugins.plateau.terrain import HeightField
@@ -49,6 +49,7 @@ class Decks:
     parapets: List[Triangles] = field(default_factory=list)          # barrier display (double sided)
     barriers: List[Dict] = field(default_factory=list)               # collision.json barriers (map frame)
     buried_area: float = 0.0                                          # [m2] deck surface left out below the terrain
+    vanished: int = 0                 # bridge / viaduct / expressway roads wholly below the terrain (a self-check: 0)
     closed_joints: float = 0.0        # [m] barriers on a deck's joint with a road at grade (a self-check: 0)
     low_area: float = 0.0             # [m2] deck less than CLEARANCE above a road at grade below it (self-check: 0)
     measured_changed: int = 0         # measured surfaces moved more than JOIN_TOLERANCE from the data (self-check: 0)
@@ -95,6 +96,8 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
             out.buried_area += float(np.sum(e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]) / 2.0)
             t = t[~buried]
             if not len(t):
+                if kinds[i] in (BRIDGE, OVERPASS, EXPRESSWAY):   # an estimated deck below the terrain everywhere:
+                    out.vanished += 1                    # its heights went wrong (measured ones may be tunnels)
                 continue
         out.tops.setdefault(cls, []).append((v, t))
         if rings[n] is not None and kinds[i] == MEASURED:   # the data's heights, kept (bar joint blends)
