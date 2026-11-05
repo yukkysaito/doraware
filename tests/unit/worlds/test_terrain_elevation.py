@@ -966,10 +966,11 @@ def test_an_estimated_deck_wholly_below_the_terrain_is_a_check():
     assert build_decks(roads, h, t).vanished == 1
 
 
-def test_a_lift_no_ramp_from_the_joints_can_reach_is_lowered_and_counted():
-    """A road crossed 30 m from the low end of a bridge rising 12 m: the lift that clearance
-    asks for is beyond what the grade limit allows from the joints; it is lowered (counted as
-    less clearance), not forced (which leaves the deck at 17 %)."""
+def test_a_lift_beyond_what_the_grade_limit_allows_is_lowered_not_forced():
+    """A road crossed 30 m from the low end of a bridge rising 12 m: the deck is not forced up
+    to the planned lift where no ramp from the joints reaches it (that leaves it at 17 %); the
+    clearance stays below 5.5 m and the bridge is counted as reduced (here already when the lift
+    is planned; the count when only the grade limit cuts a full lift is a rarer case)."""
     t = _field(lambda x, y: np.where(x >= 140.0, 12.0, 0.0), (0.0, 180.0, -40.0, 40.0), res=1.0)
     polys = [shapely.box(40, -4, 140, 4), shapely.box(20, -4, 40, 4), shapely.box(140, -4, 160, 4),
              shapely.box(70, -40, 76, 40)]
