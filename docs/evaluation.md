@@ -23,7 +23,7 @@ criteria are defined in [testing.md](testing.md).
 | pytest (148 unit, 23 Godot integration, 17 end-to-end) | 188 / 188 pass |
 | closed-loop regression vs. baseline | passed |
 
-Latest check (2026-11-05, final code `d1edb62`, after a review of the whole change at its final state and
+Latest check (2026-11-05, final code `d1edb62` (`9b2be28` adds one unit test, 345 unit tests then), after a review of the whole change at its final state and
 of its last fixes, with nothing left; 8 parallel workers): ruff; 382 unit + integration tests
 (prepared-world checks on the three re-prepared worlds: no `CHECK` notes); 30 end-to-end tests;
 regression passed; 301 planner tests; **207 / 207** parking scenarios (no command timeouts, longest
