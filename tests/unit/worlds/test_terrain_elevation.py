@@ -1037,3 +1037,18 @@ def test_a_wide_short_bridges_ends_are_told_from_side_roads_by_the_roads_directi
              shapely.box(38, 20, 62, 26), shapely.box(38, -26, 62, -20)]
     h = RoadHeights(["3"] * 5, ["3", "1", "1", "1", "1"], polys, t, ElevationParams())
     assert float(h.z(0, np.array([[50.0, 0.0]]))[0]) > 2.5
+
+
+def test_a_lift_only_the_grade_limit_cuts_is_counted_as_reduced_clearance(monkeypatch):
+    """Planned with a steeper ramp than the grade limit allows (forced here: in the built-in
+    worlds the plan always fits), the full lift is planned, the grade limit cuts it, and only
+    that cut counts the bridge as reduced clearance."""
+    monkeypatch.setattr(ElevationParams, "bridge_ramp", property(lambda self: 0.5))
+    t = _field(lambda x, y: np.where((x > 49.0) & (x < 57.0), -1.5, 0.0), (0.0, 160.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 120, 4), shapely.box(20, -4, 40, 4), shapely.box(120, -4, 140, 4),
+             shapely.box(50, -40, 56, 40)]                            # in a cutting, 10 m from an end
+    h = RoadHeights(["3"] * 4, ["3", "1", "1", "1"], polys, t, ElevationParams())
+    lv = h.levels[0]
+    assert lv.crossing is not None and lv.lift == pytest.approx(4.0, abs=0.05)   # 5.5 m over -1.5: in full
+    assert h.reduced == 1                                             # counted because the limit cut it
+    assert float(h.z(0, np.array([[53.0, 0.0]]))[0]) < 0.12 * 14.0   # the deck stays within the limit
