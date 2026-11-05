@@ -109,7 +109,8 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
    distances are true to 1e-4 within the few kilometres of a world. x east, y north.
 4. **Heights** (see [Heights](#heights-terrain-bridges-and-elevated-roads)): the terrain
    is resampled to a grid (`terrain.resolution`, 4 m), and everything is placed
-   relative to the terrain height at the origin (`origin_height`): buildings at their
+   relative to the terrain height at the origin (`origin_height`: the DEM there, before the terrain is
+   conditioned under roads): buildings at their
    surveyed heights, roads on the terrain, bridges and elevated roads above it.
    Structures without walls (building class 3003 / 3004 普通・堅ろう無壁舎: canopies,
    arcades, carports) are shown by their roofs only and are not walls, so the road
@@ -203,6 +204,8 @@ bridge decks are grade-limited (see "Heights"); what is left is given there.
   a hairpin (both ends on one side) counts as a dead end and is not carved, and a dead-end stub much
   wider than it is long, with carriageways far apart at its end, is carved to their height. Neither
   occurs in the built-in worlds; both are noted in the notes' carving counts.
+* The joint self-check looks 0.6 m past a deck edge; where the data leaves a gap of 0.6-1 m between
+  a deck and the road it joins, a barrier on that joint is not counted (as before this change).
 * A road crossed right at a bridge's abutment, with a step of the terrain inside it, can leave a
   barrier on the joint (the abutment and the road differ by more than the joint slack). The
   joint self-check reports it as `CHECK:`; none of the built-in worlds has one.
@@ -269,14 +272,17 @@ it (`source.py`, all noted):
   (a footway beside a carriageway keeps its height; 12,979 grid points in `nishishinjuku`; data);
 * roads through underpasses and tunnels (`passage_sections`; touching ones are one passage) are
   carved to the heights of the roads at their ends (an open cut, only lowered, linear between two
-  ends; one that does not meet roads at grade at both of its ends (two joints on opposite sides of
+  ends before the smoothing below; one that does not meet roads at grade at both of its ends (two joints on opposite sides of
   its centre; lanes or carriageways side by side at one end count as one end; bridges, viaducts and
   expressways are not ends: they are not at the terrain under them) is not carved, nor is an
   expressway section in a tunnel (its own estimated height), both noted; 2 roads in `kamata`;
   **estimate**). A road at grade crossing over the passage is kept; the passage then runs over the
   terrain there (no tunnel geometry; 1 of the 2 in `kamata`, noted);
 * under the other roads the terrain is smoothed over `road_smoothing` (12 m, a Gaussian over the
-  grid points on roads only, so a bank beside the road does not pull it; **estimate**). 99 % of the
+  grid points on roads only, so a bank beside the road does not pull it; **estimate**). Carved
+  passages are smoothed too: their cut stays where no road crosses over them, and next to a road at
+  grade crossing over one the cut is ramped up to that road (in `kamata` at about 14 %, counted in
+  the steep figures below). 99 % of the
   points move by less than 1.6 / 2.5 / 2.9 m in `kamata` / `heiwajima` / `nishishinjuku` (up to
   4.9 / 4.4 / 6.7 m where an embankment or a sunken street lies beside a road: those are partly
   levelled with it). The surfaces of measured decks that leave the terrain (an upper deck, the

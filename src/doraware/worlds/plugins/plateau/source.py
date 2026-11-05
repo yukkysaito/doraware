@@ -394,7 +394,9 @@ class PlateauSource:
                          f"comes down at up to {heights.steep_junction:.0%} (its abutment is that close to the road it "
                          "meets).")
         notes.append(f"Roads at grade over terrain steeper than 12 % / 25 % / 50 %: {steep[0]:.0f} / {steep[1]:.0f} / "
-                     f"{steep[2]:.0f} m2 (after the smoothing and carving above).")
+                     f"{steep[2]:.0f} m2 ("
+                     + ("after the conditioning above)." if not self.level_ground and self.p.road_smoothing > 0.0
+                        else "the terrain not smoothed under roads)."))
         if decks.barriers:
             notes.append(f"{len(decks.barriers)} barriers along deck edges that do not continue into a road at the "
                          "same height.")
@@ -569,7 +571,8 @@ class PlateauSource:
                          "ends (an open cut: the DEM is the surface above them, the data has no tunnel).")
             self.terrain_estimated = True
         if under:
-            notes.append(f"{under} of them pass under a road at grade, which is kept: there they run over the terrain "
+            notes.append(f"{under} tunnel / underpass roads pass under a road at grade, which is kept: there they run "
+                         "over the terrain "
                          "(no tunnel geometry).")
         if skipped:
             notes.append(f"{skipped} tunnel / underpass roads are expressway sections: not carved (they have their "

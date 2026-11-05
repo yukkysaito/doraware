@@ -5,7 +5,7 @@ import pytest
 import shapely
 
 from doraware.worlds.plugins.plateau.decks import CLEARANCE, PARAPET, SAG, THICKNESS, build_decks
-from doraware.worlds.plugins.plateau.elevation import DRIVABLE_GRADE, JOINT_SLACK, MIN_SLAB, ROOM
+from doraware.worlds.plugins.plateau.elevation import DRIVABLE_GRADE, MIN_SLAB, ROOM
 from doraware.worlds.plugins.plateau.elevation import (BRIDGE, EXPRESSWAY, GROUND, MEASURED, OVERPASS,
                                                        ElevationParams, RoadHeights)
 from doraware.worlds.plugins.plateau.ground import drape, paint
@@ -719,10 +719,6 @@ def test_a_junction_on_a_sloping_road_takes_its_heights():
     assert h.junctions == 1 and _off_road(h, t, polys[3], polys[0]) == pytest.approx(0.0, abs=1e-6)
 
 
-def test_joints_move_by_at_most_a_tenth_of_a_metre():
-    assert JOINT_SLACK == 0.1                                       # a joint, not a step (0.4 m was a step)
-
-
 def test_without_a_dem_the_level_ground_is_not_conditioned(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from doraware.worlds.plugins.plateau.source import _Road
@@ -876,3 +872,70 @@ def test_heights_just_beyond_a_bridge_outline_are_the_grade_limited_decks():
     for x in (45.0, 60.0, 75.0):                                     # 1.0 -> 1.4 m beyond (grid cells past
         z = h.z(0, np.array([[x, 5.0], [x, 5.4]]))                  # the grade-limited ones): no jump
         assert abs(z[1] - z[0]) <= 0.12 * 0.4 + 1e-6
+
+
+def test_the_closed_joint_self_check_fires_through_build_decks():
+    """A deck that does not meet its end road (here shifted 1 m up on purpose) leaves a
+    barrier on the joint, and build_decks counts it (the CHECK note)."""
+    from doraware.worlds.plugins.plateau.terrain import HeightField
+    t = _field(lambda x, y: np.zeros_like(x), (0.0, 120.0, -40.0, 40.0), res=1.0)
+    polys = [shapely.box(40, -4, 80, 4), shapely.box(20, -4, 40, 4), shapely.box(80, -4, 100, 4)]
+    h = RoadHeights(["3"] * 3, ["3", "1", "1"], polys, t, ElevationParams())
+    roads = [(i, "carriageway", p) for i, p in enumerate(polys)]
+    assert build_decks(roads, h, t).closed_joints == 0.0
+    d = h.levels[0].deck
+    h.levels[0].deck = HeightField(d.x0, d.y0, d.res, d.z + 1.0)
+    assert build_decks(roads, h, t).closed_joints > 0.0
+
+
+def test_a_measured_roads_blended_joint_is_checked_against_the_road_it_joins():
+    t = _field(lambda x, y: np.zeros_like(x), (-40.0, 80.0, -40.0, 40.0), res=1.0)
+    m = np.array([[x, y, z] for x, z in ((0.0, 0.5), (40.0, 3.0)) for y in (-4.0, 4.0)])
+    polys = [shapely.box(0, -4, 40, 4), shapely.box(-20, -4, 0, 4)]
+    h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[m, None])
+    assert h.blended == 1 and h.joined_roads(0) is not None and h.joined_roads(0).contains(shapely.Point(-10, 0))
+
+
+def test_steep_deck_from_the_blend_is_not_counted_as_steep_in_the_data():
+    """Data rising at 10 % from 1.4 m above the road it joins: blended down to that road over
+    about 12 m, the deck gets steeper than 12 %; the data itself is not."""
+    t = _field(lambda x, y: np.zeros_like(x), (-40.0, 80.0, -40.0, 40.0), res=1.0)
+    m = np.array([[x, y, 1.4 + 0.1 * x] for x in (0.0, 40.0) for y in (-4.0, 4.0)])
+    poly = shapely.box(0, -4, 40, 4)
+    polys = [poly, shapely.box(-20, -4, 0, 4)]
+    h = RoadHeights(["3", "3"], ["1", "1"], polys, t, ElevationParams(), measured=[m, None])
+    d = build_decks([(0, "carriageway", poly), (1, "carriageway", polys[1])], h, t, [m, None])
+    assert d.steep_area > 1.0 and d.steep_data == pytest.approx(0.0)
+
+
+def test_smoothing_alone_marks_the_terrain_as_estimated(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from doraware.worlds.plugins.plateau.source import _Road
+    src = _source(tmp_path, monkeypatch)
+    t = _field(lambda x, y: np.where(np.abs(y) < 1.0, 1.0, 0.0), (-40.0, 40.0, -20.0, 20.0), res=1.0)
+    assert not src.terrain_estimated
+    src._smooth_roads(t, [_Road(0, "carriageway", shapely.box(-20, -3, 20, 3), "road")],
+                      [SimpleNamespace(section="1", function="3")], set(), [])
+    assert src.terrain_estimated
+
+
+def test_a_carved_passage_is_not_refilled_by_the_smoothing_and_never_raised(tmp_path, monkeypatch):
+    """With no road over it, the smoothing (road points only) leaves the cut through a 5 m bank
+    at the ends' height; the carving only lowers: a dip below the ends' heights stays. (Under
+    a road crossing over it the cut is ramped up to that road: documented.)"""
+    from types import SimpleNamespace
+    from doraware.worlds.plugins.plateau.source import _Road
+    src = _source(tmp_path, monkeypatch)
+    src.datum = 0.0
+    t = _field(lambda x, y: np.where(np.abs(x) < 10.0, 5.0, np.where(np.abs(x) < 14.0, -1.0, 0.0)),
+               (-60.0, 60.0, -40.0, 40.0), res=4.0)
+    owners = [SimpleNamespace(section="6", function="3")] + [SimpleNamespace(section="1", function="3")] * 2
+    roads = [_Road(0, "carriageway", shapely.box(-20, -3, 20, 3), "tunnel"),
+             _Road(1, "carriageway", shapely.box(-50, -3, -20, 3), "west"),
+             _Road(2, "carriageway", shapely.box(20, -3, 50, 3), "east")]
+    src._condition_terrain(t, roads, owners, {}, [])
+    assert float(t.sample(0.0, 0.0)) < 0.5                           # the cut stays (not refilled to the bank)
+    t = _field(lambda x, y: np.where(np.abs(x) < 10.0, 5.0, np.where(np.abs(x) < 14.0, -1.0, 0.0)),
+               (-60.0, 60.0, -40.0, 40.0), res=4.0)
+    src._carve_passages(t, roads, owners, [])
+    assert float(t.sample(-12.0, 0.0)) == pytest.approx(-1.0)        # the dip: not raised to the ends' 0 m
