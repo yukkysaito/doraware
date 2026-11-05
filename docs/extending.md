@@ -283,7 +283,7 @@ clock, one message per `vehicle_state` stamp (see `teleop/scripted/node.py`), an
 connected to the teleop node in a dataflow variant:
 
 ```yaml
-extends: manual.yml
+extends: manual.yml        # resolved next to this file: put the variant in dataflows/
 connect:
   teleop/operator_input: my_joystick/operator_input
 nodes:
@@ -315,7 +315,10 @@ Implement `SimulatorBackend` (`simulation/backend.py`) in
 settings under `simulation.<name>`. A backend works in interface types and the map
 frame (convert frames inside the plugin), advances exactly `n` physics steps per
 `step` call, latches vehicle signals, and is deterministic for a given seed. The sim
-bridge keeps owning time and the lockstep.
+bridge keeps owning time and the lockstep. With worlds and manual driving it also loads
+`SimulationScene.world` (ground, walls, layers for display), counts `ground_misses`,
+reports the keyboard's controls as `SimFrame.operator` when `simulation.keyboard_operator`
+is set, and answers `closed_by_user()` (see the docstrings in `simulation/backend.py`).
 
 ## Add a scenario source
 

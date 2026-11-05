@@ -89,8 +89,8 @@ src/doraware/
     plugins/godot/           Godot backend: process, protocol, frame conversion
   teleop/                manual driving: teleop node (OperatorInput -> commands), scripted/ operator node
   worlds/                world sources (city models -> simulator worlds) + registry.py, manifest,
-                         projection, meshing, glTF writer, `doraware world`; plugins/plateau (PLATEAU CityGML,
-                         terrain, road heights, decks)
+                         projection (geo.py), meshing, texture atlases, glTF writer, spawn point checks,
+                         `doraware world`; plugins/plateau (PLATEAU CityGML, terrain, road heights, decks)
   evaluation/            evaluator node, metrics, judge
     scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road, city
     suite/                   runner (`doraware run`), reports, closed-loop regression
@@ -140,7 +140,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | Message | Key fields |
 |---|---|
 | `Header` | `stamp` [ns], `frame_id`, `sequence_id`, `clock` (`SIM`/`WALL`) |
-| `VehicleState` | pose (base_link in map; `position.z` the height of the rear axle point on the ground and the orientation's pitch the grade, both 0 without a world ground), twist/accel (base_link frame; on a grade the simulator reports the horizontal motion in the yaw-only frame, an error of 1 - cos(pitch), 0.2 % at 6 %), `steering_angle` (front-wheel equivalent), `gear` |
+| `VehicleState` | pose (base_link in map; `position.z` the height of the rear axle point on the ground and the orientation's pitch the grade (REP 103: a positive pitch is nose down, so uphill is negative), both 0 without a world ground), twist/accel (base_link frame; on a grade the simulator reports the horizontal motion in the yaw-only frame, an error of 1 - cos(pitch), 0.2 % at 6 %), `steering_angle` (front-wheel equivalent), `gear` |
 | `Trajectory` | `start_time` [ns], `time_step` [s], `valid_until` [ns], per point: x, y, yaw, signed `longitudinal_velocity`, `longitudinal_acceleration`, `curvature`, `front_wheel_angle`, `gear` |
 | `ControlCommand` | `target_acceleration` [m/s², signed along base_link x], `target_steering_angle` [rad, front wheel], `gear_request`, `valid_until`, `emergency_stop` |
 | `ControlDebug` | MPC mode, solver status/time/iterations/cost, tracking errors, predicted trajectory (mode `manual` from the teleop node) |
@@ -263,9 +263,10 @@ steps t → t + Δ (n = physics_hz / controller_hz steps) → state(t + Δ).
 
 The sim bridge drives the simulator through the `SimulatorBackend` contract
 (`simulation/backend.py`): `reset(scene, seed)`, `step(n, command, signals)`
-and the GUI-only `send_viz` / `screenshot`, all in interface types and the
-map frame. A step returns a `SimFrame` (`VehicleState`, `VehicleSignalStatus`,
-contacts). The Godot backend (`simulation/plugins/godot/`) implements it with
+and the GUI-only `send_viz` / `screenshot`, plus `closed_by_user()` and
+`close()`, all in interface types and the map frame. A step returns a `SimFrame`
+(`VehicleState`, `VehicleSignalStatus`, contacts, `ground_misses`, and the
+keyboard's `operator` controls when `simulation.keyboard_operator` is set). The Godot backend (`simulation/plugins/godot/`) implements it with
 the protocol below; `frame.py` is the only place where the map and Godot
 frames meet.
 
@@ -326,7 +327,8 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   `gear_refusals` (cumulative gear requests refused because the car was moving).
 * `viz` (GUI only) updates the overlays: `planned` (trajectory window),
   `predicted` (controller prediction), and, only when it changed, `path` (the
-  planned geometric path) with `path_gear` (Gear per point). `info` holds HUD
+  planned geometric path) with `path_gear` (Gear per point), `objects`
+  (perceived objects, when wired) and `lanes` (the lane map). `info` holds HUD
   values (scenario, planning status, controller mode and solver, tracking
   errors, command, emergency).
 * `screenshot` (GUI only) queues a PNG of a rendered frame from camera 0 top,

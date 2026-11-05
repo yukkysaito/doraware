@@ -30,7 +30,7 @@ verified in closed loop on a simulated vehicle, reproducibly.
 * **Interfaces first.** The typed messages in `doraware.interfaces` are the only contract between
   components. You can replace any component without touching the others.
 * **Everything is a plugin.** Planners, controllers, simulator backends, scenario sources and world sources are selected
-  by configuration from registries, and separately installed packages can add their own through Python
+  from registries (by configuration; world sources by the world definition), and separately installed packages can add their own through Python
   entry points. A planner can be classical (search, sampling) or learning-based.
 * **Verification built in.** Lockstep simulation with Godot (Jolt physics) is bit-identical with or without
   the GUI. Metrics and verdicts are computed from the simulated vehicle, never from the plan. Every run is
@@ -80,7 +80,8 @@ doraware world prepare nishishinjuku && doraware drive nishishinjuku   # the Nis
 ```
 
 ↑ / ↓ accelerator and brake, ← / → steering, `P` `R` `N` `D` gear, `Z` / `C` indicators, `X` hazard lights,
-space for a full brake. Close the window to end the drive. The city model is open data from
+space for a full brake (the letter keys drive only while the free-fly camera is off). Close the window to
+end the drive; it is written to `results/drives/<timestamp>/`. The city model is open data from
 [Project PLATEAU](https://www.mlit.go.jp/plateau/) (MLIT Japan; Ota City and Shinjuku City, FY2023) under the
 [PLATEAU site policy](https://www.mlit.go.jp/plateau/site-policy/); it is downloaded and converted on your
 machine and is **not** part of this repository. The GUI shows its attribution; keep it with anything you publish.
