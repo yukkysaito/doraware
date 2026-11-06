@@ -13,7 +13,7 @@ from typing import Dict, List, Optional, Protocol, Sequence, Tuple
 
 import numpy as np
 
-from doraware.interfaces import (ControlCommand, LaneMap, OperatorInput, PerceivedObjects, SimulationScene,
+from doraware.interfaces import (ControlCommand, LaneMap, OperatorInput, PerceivedObjects, PointCloud, SimulationScene,
                                  VehicleSignalCommand, VehicleSignalStatus, VehicleState)
 
 Polyline = Sequence[Tuple[float, float]]
@@ -43,6 +43,7 @@ class SimFrame:
     step_wall_time: float = 0.0              # [s, wall] of the last request
     ground_misses: int = 0                   # cumulative steps on which an axle found no world ground
     operator: Optional[OperatorInput] = None # controls of a GUI input device (keyboard_operator), else None
+    point_cloud: Optional[PointCloud] = None # a LiDAR scan at the end of a step that asked for one
 
 
 @dataclass
@@ -93,9 +94,10 @@ class SimulatorBackend(Protocol):
         """Rebuild the world for ``scene`` (deterministically for a given seed), with ``traffic``."""
 
     def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None,
-             traffic: Optional[TrafficFrame] = None) -> SimFrame:
+             traffic: Optional[TrafficFrame] = None, sense: bool = False) -> SimFrame:
         """Apply ``command`` for ``n`` physics steps; ``signals`` is latched (None = keep).
-        ``traffic``: the traffic's poses at the end of these steps (moved there linearly)."""
+        ``traffic``: the traffic's poses at the end of these steps (moved there linearly).
+        ``sense``: take the sensors' measurements at the end (``SimFrame.point_cloud``)."""
 
     def send_viz(self, viz: VizFrame) -> None:
         """Update the GUI overlay (no-op when headless)."""

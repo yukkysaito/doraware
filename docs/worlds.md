@@ -109,6 +109,10 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
   contacts, 0 red light runs, with 1, 5 and 0 `deadlock_breaks`; the longest standstill of a vehicle
   was 46, 101 and 36 s (dense traffic queues through more than one signal cycle).
+* **LiDAR** (`--set simulation.sensors.lidar.enabled=true`; `[L]` shows the points in the GUI) sees
+  what the physics has: the ground (sidewalks and blocks are raised for display only, so their
+  points are at road level), building walls, tree trunks and poles to 3 m (no crowns), the
+  traffic's boxes and the vehicles' boxes.
 * **Limits**: vehicles keep to lane centre lines (no swerving, no passing on two-lane roads: they
   wait behind a stopped ego vehicle there); a vehicle already turning through a junction when the
   ego vehicle comes does not stop for it (as on a real road, the ego has to wait); signals are fixed-time (no actuation); pedestrians cross

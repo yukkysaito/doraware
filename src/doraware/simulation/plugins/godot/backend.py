@@ -20,7 +20,7 @@ def to_frame(state: Dict[str, Any]) -> SimFrame:
                     contact_names=list(state.get("contact_names", [])),
                     step_wall_time=float(state.get("step_wall_time", 0.0)),
                     ground_misses=int(state.get("ground_misses", 0)),
-                    operator=gf.state_to_operator(state))
+                    operator=gf.state_to_operator(state), point_cloud=gf.state_to_point_cloud(state))
 
 
 CAMERAS = {"top": 0, "chase": 1, "free": 2, "overview": 3}    # gui/camera_rig.gd modes
@@ -37,6 +37,8 @@ class GodotBackend:
         self.physics_hz = float(physics_hz)
         self.actuator = dict(cfg["vehicle"].get("actuator") or {})
         self.keyboard_operator = bool(cfg["simulation"].get("keyboard_operator", False))
+        lidar = dict((cfg["simulation"].get("sensors") or {}).get("lidar") or {})
+        self.lidar = {k: v for k, v in lidar.items() if k != "enabled"} if lidar.get("enabled") else None
         if self.keyboard_operator and bool(sim_cfg.get("headless", True)):
             raise ValueError("simulation.keyboard_operator needs the GUI (doraware run --gui / doraware drive)")
         self.sim = GodotSimulator(sim_cfg, log_path=log_path, physics_hz=self.physics_hz)
@@ -50,17 +52,19 @@ class GodotBackend:
             world = gf.world_request(*require_world(scene.world))
         self._signals = dict(traffic.frame.signals) if traffic is not None else {}
         return to_frame(self.sim.reset(scene, self.actuator, self.physics_hz, seed, world=world,
-                                       keyboard_operator=self.keyboard_operator, traffic=traffic))
+                                       keyboard_operator=self.keyboard_operator, traffic=traffic,
+                                       lidar=self.lidar))
 
     def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None,
-             traffic: Optional[TrafficFrame] = None) -> SimFrame:
+             traffic: Optional[TrafficFrame] = None, sense: bool = False) -> SimFrame:
         poses = None
         if traffic is not None:
             changed = traffic.signals != self._signals        # signal states only when they change
             self._signals = dict(traffic.signals)
             poses = gf.traffic_poses(traffic, signals=changed)
         return to_frame(self.sim.step(n, command.target_acceleration, command.target_steering_angle,
-                                      int(command.gear_request), bool(command.emergency_stop), signals, poses))
+                                      int(command.gear_request), bool(command.emergency_stop), signals, poses,
+                                      sense and self.lidar is not None))
 
     def send_viz(self, viz: VizFrame) -> None:
         if not self.headless:

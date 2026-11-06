@@ -28,6 +28,7 @@ import numpy as np
 
 # Array field annotations understood by the codec (dtype is part of the schema).
 F64Array = Annotated[np.ndarray, "float64"]
+F32Array = Annotated[np.ndarray, "float32"]
 I8Array = Annotated[np.ndarray, "int8"]
 U8Array = Annotated[np.ndarray, "uint8"]
 I64Array = Annotated[np.ndarray, "int64"]

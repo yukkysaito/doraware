@@ -46,6 +46,10 @@ var _trail_mesh := ArrayMesh.new()
 var _objects_mesh := ArrayMesh.new()
 var _lanes_mesh := ArrayMesh.new()
 var _object_labels := Node3D.new()
+var _points_mesh := ArrayMesh.new()       # the last LiDAR scan (sim/lidar.gd), [L] toggles it
+var _points_mi := MeshInstance3D.new()
+const POINT_COLORS := [Color(0.8, 0.8, 0.8), Color(0.35, 0.4, 0.45), Color(0.3, 0.85, 1.0), Color(1.0, 0.75, 0.2),
+	Color(1.0, 0.3, 0.5), Color(0.7, 0.5, 1.0)]
 var _trail: Array[Vector3] = []           # world points of the rear axle
 var _overlay_mat := D.vertex_color_mat()
 var _shots: Array = []        # pending screenshots: [path, camera]
@@ -65,6 +69,15 @@ func _ready() -> void:
 		mi.mesh = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		world.add_child(mi)
+	_points_mi.mesh = _points_mesh
+	_points_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.vertex_color_use_as_albedo = true
+	pm.use_point_size = true
+	pm.point_size = 2.5
+	_points_mi.material_override = pm
+	world.add_child(_points_mi)
 	add_child(rig)
 	add_child(hud)
 	add_child(operator)
@@ -112,6 +125,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					world.grid.visible = not world.grid.visible
 			KEY_H:
 				hud.toggle_help()
+			KEY_L:
+				_points_mi.visible = not _points_mi.visible
 
 
 ## Reset: rebuild the world, the car model and the actor models for the new scene.
@@ -155,6 +170,29 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	var z1 := float(bounds[3])
 	rig.set_target(vehicle, Vector3((x0 + x1) / 2.0, 0, (z0 + z1) / 2.0), Vector2(x1 - x0, z1 - z0))
 	hud.set_limits(float(vp.get("max_acceleration", 1.5)), float(vp.get("max_deceleration", 3.0)))
+
+
+## A LiDAR scan (state `lidar`): points coloured by their label, in the world.
+func update_points(scan: Dictionary) -> void:
+	_points_mesh.clear_surfaces()
+	var xyz := Marshalls.base64_to_raw(str(scan.get("xyz", ""))).to_float32_array()
+	var labels := Marshalls.base64_to_raw(str(scan.get("label", "")))
+	if labels.is_empty():
+		return
+	var pose: Array = scan.get("pose", [0, 0, 0, 0])
+	var xf := Transform3D(Basis(Vector3.UP, float(pose[3])), Vector3(float(pose[0]), float(pose[1]), float(pose[2])))
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	verts.resize(labels.size())
+	cols.resize(labels.size())
+	for i in labels.size():
+		verts[i] = xf * Vector3(xyz[3 * i], xyz[3 * i + 2], -xyz[3 * i + 1])
+		cols[i] = POINT_COLORS[mini(labels[i], POINT_COLORS.size() - 1)]
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_COLOR] = cols
+	_points_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arr)
 
 
 ## Signal states of the world's traffic (group -> [vehicle, pedestrian]; those that changed).

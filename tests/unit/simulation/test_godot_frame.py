@@ -158,3 +158,24 @@ def test_step_request_signals_and_signal_status():
                                     "left_lamp_on": True, "right_lamp_on": False})
     assert st.header.stamp == 500_000_000 and st.turn_indicator == TurnIndicator.LEFT
     assert (st.hazard_lights, st.left_lamp_on, st.right_lamp_on) == (False, True, False)
+
+
+def test_a_lidar_scan_is_decoded_into_a_point_cloud():
+    import base64
+    import math
+    import numpy as np
+    from doraware.interfaces import PointCloud, decode, encode
+    xyz = np.array([[10.0, 0.5, -1.9], [3.0, -2.0, 0.1]], dtype="<f4")
+    state = {"time": 1.5, "lidar": {"n": 2, "xyz": base64.b64encode(xyz.tobytes()).decode(),
+                                    "label": base64.b64encode(bytes([1, 3])).decode(),
+                                    "ring": base64.b64encode(bytes([0, 7])).decode(),
+                                    "pose": [2.0, 1.9, -5.0, 0.5]}}
+    pc = gf.state_to_point_cloud(state)
+    assert pc.header.stamp == 1_500_000_000 and pc.header.frame_id == "lidar"
+    assert (pc.sensor_pose.position.x, pc.sensor_pose.position.y, pc.sensor_pose.position.z) == (2.0, 5.0, 1.9)
+    assert math.isclose(pc.sensor_pose.yaw, 0.5, abs_tol=1e-9)
+    assert pc.x.dtype == np.float32 and list(pc.x) == [10.0, 3.0] and list(pc.ring) == [0, 7]
+    assert list(pc.label) == [1, 3]
+    back = decode(encode(pc), PointCloud)
+    assert np.array_equal(back.z, pc.z) and back.z.dtype == np.float32
+    assert gf.state_to_point_cloud({"time": 0.0}) is None

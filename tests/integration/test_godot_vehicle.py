@@ -611,3 +611,45 @@ def test_traffic_is_deterministic_in_the_simulator(sim):
             out.append(o)
         return out
     assert run() == run()
+
+
+# ------------------------------------------------------------------ LiDAR
+LIDAR = {"channels": 16, "fov_up": 10.0, "fov_down": -25.0, "azimuth_step": 1.0, "range": 60.0,
+         "mount": [1.4, 0.0, 1.9]}
+
+
+def test_lidar_scans_hit_the_ground_and_boxes_where_the_geometry_says(sim):
+    """A box 10 m ahead of the sensor and the level ground: the lowest beam meets the ground
+    at height / tan(25 deg), the box's face is 10 m ahead, labels say what was hit, and
+    only steps that ask for a scan get one (deterministically)."""
+    from doraware.interfaces import PointLabel
+    # box centre 10 m + 0.5 m ahead of the sensor (base_link x 1.4), 1 m deep, 6 m wide
+    s = scene(0.0, 0.0, 0.0, obstacles=[[1.4 + 10.5, 0.0, 0.0, 1.0, 6.0]])
+    sim.reset(s, actuator(), HZ, 0, lidar=LIDAR)
+    assert "lidar" not in sim.step(2, 0.0, 0.0, 0)
+    a = gf.state_to_point_cloud(sim.step(2, 0.0, 0.0, 0, sense=True))
+    b = gf.state_to_point_cloud(sim.step(2, 0.0, 0.0, 0, sense=True))
+    assert a is not None and np.array_equal(a.x, b.x) and np.array_equal(a.label, b.label)
+    assert a.header.frame_id == "lidar" and a.sensor_pose.position.x == pytest.approx(1.4, abs=1e-4)
+    assert a.sensor_pose.position.z == pytest.approx(1.9, abs=1e-4)
+    ground = a.label == int(PointLabel.GROUND)
+    assert np.allclose(a.z[ground], -1.9, atol=1e-3)
+    ring0 = ground & (a.ring == 0)
+    r0 = np.hypot(a.x[ring0], a.y[ring0])
+    assert np.allclose(r0, 1.9 / math.tan(math.radians(25.0)), atol=0.01)
+    box = a.label == int(PointLabel.OBSTACLE)
+    ahead = box & (np.abs(a.y) < 0.5)
+    assert ahead.sum() > 3 and np.allclose(a.x[ahead], 10.0, atol=0.02)
+    assert np.all(a.z[box] <= -1.9 + 1.5 + 1e-3)          # not above the box (1.5 m high)
+    assert np.all(np.sqrt(a.x ** 2 + a.y ** 2 + a.z ** 2) <= 60.0 + 1e-3)
+
+
+def test_lidar_labels_traffic(sim):
+    from doraware.interfaces import PointLabel
+    from doraware.simulation.backend import TrafficFrame
+    sim.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, lidar=LIDAR,
+              traffic=_traffic([[15.0, 0.0, 0.0, 0.0, 0]], [[8.0, 4.0, 0.0, 0.0, 0.0]]))
+    pc = gf.state_to_point_cloud(sim.step(2, 0.0, 0.0, 0, sense=True, traffic=gf.traffic_poses(TrafficFrame(
+        np.array([[15.0, 0.0, 0.0, 0.0, 0]]), np.array([[8.0, 4.0, 0.0, 0.0, 0.0]]), {}))))
+    labels = set(np.unique(pc.label).tolist())
+    assert {int(PointLabel.VEHICLE), int(PointLabel.PEDESTRIAN), int(PointLabel.GROUND)} <= labels

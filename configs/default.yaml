@@ -165,6 +165,15 @@ simulation:
   screenshot_times: []           # [s, sim] GUI only: save PNGs into the run directory at these times
   screenshot_cameras: [top, chase]   # cameras per screenshot time (names of the backend; godot: top, chase, free, overview)
   keyboard_operator: false       # GUI only: report the keyboard's driving controls (OperatorInput; configs/drive.yaml)
+  sensors:
+    lidar:                       # a rotating LiDAR by ray casts (sim/lidar.gd), published at timing.planner_hz
+      enabled: false             # sim_bridge/lidar_points (PointCloud); large recordings: enable when needed
+      channels: 16
+      fov_up: 10.0               # [deg]
+      fov_down: -25.0            # [deg]
+      azimuth_step: 0.5          # [deg]
+      range: 100.0               # [m]
+      mount: [1.4, 0.0, 1.9]     # [m] base_link x, y, z of the sensor (yaw 0)
   traffic:                       # NPC vehicles and pedestrians of worlds with a lane graph (simulation/traffic)
     vehicles: null               # null = the world's default (its definition's `traffic`), 0 = none
     pedestrians: null

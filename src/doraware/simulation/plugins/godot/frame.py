@@ -24,7 +24,7 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from doraware.core.geometry import wrap_angle
-from doraware.interfaces import (Gear, Header, LaneMap, OperatorInput, PerceivedObjects, Pose, Quaternion,
+from doraware.interfaces import (Gear, Header, LaneMap, OperatorInput, PerceivedObjects, PointCloud, Pose, Quaternion,
                                  SimulationScene,
                                  TurnIndicator, Twist,
                                  Vector3,
@@ -199,7 +199,7 @@ def world_request(directory, manifest) -> Dict:
 
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
                   initial_gear: Optional[int] = None, world: Optional[Dict] = None,
-                  keyboard_operator: bool = False, traffic=None) -> Dict:
+                  keyboard_operator: bool = False, traffic=None, lidar: Optional[Dict] = None) -> Dict:
     """Build the ``reset`` request (architecture §7) from a map-frame scene;
     ``world``: :func:`world_request` of the scene's world, if it has one. A goal
     equal to the start pose (free driving) is not sent: there is no goal to show."""
@@ -226,6 +226,7 @@ def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, see
         },
         "initial": init,
         "keyboard_operator": bool(keyboard_operator),
+        **({"lidar": dict(lidar)} if lidar else {}),
     }
 
 
@@ -251,6 +252,23 @@ def traffic_spec(agents) -> Dict:
 
 
 # ------------------------------------------------------------------ state
+def state_to_point_cloud(state: Dict) -> Optional[PointCloud]:
+    """The ``lidar`` scan of a ``state`` reply -> :class:`PointCloud` stamped ``state.time``
+    (points stay in the sensor frame; the sensor pose goes to the map frame); None if none."""
+    import base64
+    sc = state.get("lidar")
+    if sc is None:
+        return None
+    xyz = np.frombuffer(base64.b64decode(sc["xyz"]), dtype="<f4").reshape(-1, 3)
+    gx, gy, gz, rot = (float(v) for v in sc["pose"])
+    x, y, yaw = godot_to_map_pose(gx, gz, rot)
+    return PointCloud(header=Header(stamp=to_ns(float(state["time"])), frame_id="lidar"),
+                      sensor_pose=Pose(Vector3(x, y, gy), Quaternion.from_yaw(yaw)),
+                      x=xyz[:, 0].copy(), y=xyz[:, 1].copy(), z=xyz[:, 2].copy(),
+                      ring=np.frombuffer(base64.b64decode(sc["ring"]), dtype=np.uint8).copy(),
+                      label=np.frombuffer(base64.b64decode(sc["label"]), dtype=np.uint8).copy())
+
+
 def state_to_operator(state: Dict, header: Optional[Header] = None) -> Optional[OperatorInput]:
     """The ``operator`` of a ``state`` reply (GUI keyboard) -> :class:`OperatorInput`
     stamped ``state.time``; None if the reply has none. Steering is +left in both frames."""
@@ -330,7 +348,8 @@ def state_to_signal_status(state: Dict, header: Optional[Header] = None) -> Vehi
 
 
 def step_request(n: int, accel: float, steer: float, gear: int, emergency: bool = False,
-                 signals: Optional[VehicleSignalCommand] = None, traffic: Optional[Dict] = None) -> Dict:
+                 signals: Optional[VehicleSignalCommand] = None, traffic: Optional[Dict] = None,
+                 sense: bool = False) -> Dict:
     """``step`` request. accel: signed along base_link x; steer: bicycle angle, +left
     (same sign in Godot); gear: :class:`Gear` integer (0 = keep). ``signals``:
     the signal command to latch before these steps (None = keep the latched one).
@@ -342,6 +361,8 @@ def step_request(n: int, accel: float, steer: float, gear: int, emergency: bool 
     msg = {"type": "step", "n": int(n), "command": command}
     if traffic is not None:
         msg["traffic"] = traffic
+    if sense:
+        msg["sense"] = True
     return msg
 
 

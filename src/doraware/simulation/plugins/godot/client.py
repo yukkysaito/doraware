@@ -130,23 +130,24 @@ class GodotSimulator:
     # ------------------------------------------------------------ API
     def reset(self, scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
               initial_gear: Optional[int] = None, world: Optional[Dict] = None,
-              keyboard_operator: bool = False, traffic=None) -> Dict:
+              keyboard_operator: bool = False, traffic=None, lidar: Optional[Dict] = None) -> Dict:
         """Rebuild the scene; returns the raw ``state`` reply (step 0). ``world``:
         :func:`frame.world_request` of the scene's world; ``keyboard_operator``:
         the GUI reports the keyboard's controls with every state."""
         self.physics_dt = 1.0 / float(physics_hz)
         state = self.request(gf.reset_request(scene, actuator, physics_hz, seed, initial_gear, world,
-                                              keyboard_operator, traffic))
+                                              keyboard_operator, traffic, lidar))
         if state.get("error"):
             raise RuntimeError(f"simulator reset failed: {state['error']}")
         return state
 
     def step(self, n: int, accel: float, steer: float, gear: int, emergency: bool = False,
-             signals: Optional[VehicleSignalCommand] = None, traffic: Optional[Dict] = None) -> Dict:
+             signals: Optional[VehicleSignalCommand] = None, traffic: Optional[Dict] = None,
+             sense: bool = False) -> Dict:
         """Apply the command for ``n`` physics steps; returns the raw ``state`` after them.
         ``signals`` (turn indicator / hazard lights) is latched; None keeps the current one.
         ``traffic``: the traffic's poses at the end of the steps (``frame.traffic_poses``)."""
-        return self.request(gf.step_request(n, accel, steer, gear, emergency, signals, traffic))
+        return self.request(gf.step_request(n, accel, steer, gear, emergency, signals, traffic, sense))
 
     def send_viz(self, planned=(), predicted=(), path=None, info=None, path_gear=(), objects=None, lanes=None,
                  route_lane_ids=()) -> None:

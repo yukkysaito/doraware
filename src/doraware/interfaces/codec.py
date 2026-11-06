@@ -25,7 +25,8 @@ import pyarrow as pa
 SCHEMA_VERSION = 1
 T = TypeVar("T")
 
-_ARRAY_DTYPES = {"float64": (pa.float64(), np.float64), "int8": (pa.int8(), np.int8),
+_ARRAY_DTYPES = {"float64": (pa.float64(), np.float64), "float32": (pa.float32(), np.float32),
+                 "int8": (pa.int8(), np.int8),
                  "uint8": (pa.uint8(), np.uint8), "int64": (pa.int64(), np.int64)}
 
 

@@ -73,7 +73,9 @@ window shows the same menu on Esc. A choice there ends the run (the window close
 normally) and the app starts the next one; a run that ends on its own returns to
 the menu; closing a window ends the app (§7, "App menu").
 
-Localization, perception and sensing are not implemented yet. The simulator
+Localization and perception are not implemented yet; of sensing, the simulator has a LiDAR
+(`simulation.sensors.lidar`: ray casts into the physics world, published as `PointCloud` on
+`sim_bridge/lidar_points` at `planner_hz`; a camera is next). The simulator
 currently provides ground truth in the contracts those components will use:
 `VehicleState`, and `PerceivedObjects` on `sim_bridge/ground_truth_objects`
 (at `planner_hz`). The planner receives the map directly. A perception node's
@@ -161,6 +163,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `OperatorInput` | a human driver's controls, device independent: `steering` [-1, 1] (+left, 1 = full lock), `accelerator` / `brake` [0, 1], `gear` (selector, `NONE` = keep), `turn_indicator`, `hazard_lights`, `active` (an operator is in control), `device` |
 | `VehicleSignalCommand` | `turn_indicator` (`TurnIndicator`: `OFF`/`LEFT`/`RIGHT`), `hazard_lights` |
 | `VehicleSignalStatus` | active `turn_indicator` / `hazard_lights`, instantaneous `left_lamp_on` / `right_lamp_on` |
+| `PointCloud` (`sensing`) | a LiDAR scan: points in the sensor frame (`lidar`: x forward, y left, z up; float32), `ring` (beam), `label` (`PointLabel`: what a simulated ray hit; UNKNOWN from a real sensor), the sensor's map pose at the stamp |
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |
 | `VehicleParameters` | Autoware VehicleInfo geometry + mass, CoG, yaw inertia, friction, actuator limits |
 | `OccupancyGrid` | row-major `data[iy*width+ix]`, resolution, origin |
@@ -297,6 +300,14 @@ in the **Godot frame** (see §5), rear-axle reference.
 | `{"type":"viz","planned":[[x,z],…],"predicted":[[x,z],…],"path":[[x,z],…],"path_gear":[…],"info":{…}}` | none |
 | `{"type":"screenshot","path":"…","camera":0}` | none |
 | `{"type":"quit"}` | none (Godot exits) |
+
+A `step` may carry `"sense": true` (the sim bridge asks for a scan at its planner ticks when
+`simulation.sensors.lidar.enabled`; the `reset` then carries `lidar`: `channels`, `fov_up`,
+`fov_down`, `azimuth_step`, `range`, `mount`): its `state` has `lidar`: `{n, xyz, label, ring,
+pose}`, base64 little-endian float32 `x, y, z` triples in the sensor frame and uint8 labels and
+rings, and the sensor pose `[x, y, z, rot_y]` (Godot frame). The scan is instantaneous at the end
+of the step (`scripts/sim/lidar.gd`: one ray per beam and azimuth against the walls, obstacles,
+actors, traffic and the world's ground, else the level plane; no noise, no motion distortion).
 
 `state`: `{"type":"state","step","time","x","z","rot_y","y","pitch","ground_misses","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes; `y`: height of the

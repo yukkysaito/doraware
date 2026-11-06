@@ -20,6 +20,7 @@ const Actor = preload("res://scripts/sim/actor.gd")
 const WorldWalls = preload("res://scripts/sim/world_walls.gd")
 const WorldGround = preload("res://scripts/sim/world_ground.gd")
 const Traffic = preload("res://scripts/sim/traffic.gd")
+const Lidar = preload("res://scripts/sim/lidar.gd")
 const Gui = preload("res://scripts/gui/gui.gd")
 const Menu = preload("res://scripts/gui/menu.gd")
 
@@ -45,6 +46,8 @@ var last_state: Dictionary = {}
 var world_walls: Node = null           # static walls of the scene's world (buildings, deck barriers)
 var world_ground: Node = null          # drivable ground of the scene's world (terrain, decks)
 var traffic: Node = null               # the world's NPC vehicles and pedestrians (sim/traffic.gd)
+var lidar: RefCounted = null           # sim/lidar.gd when the reset configured one
+var scan_pending := false              # the current step asked for a scan at its end
 var reset_error := ""                  # why the last reset could not build the scene ("" = fine)
 var keyboard_operator := false         # report the GUI keyboard's controls with each state
 
@@ -110,6 +113,7 @@ func _physics_process(_delta: float) -> void:
 			"step":
 				command = msg.get("command", {})
 				steps_left = int(msg.get("n", 1))
+				scan_pending = bool(msg.get("sense", false)) and lidar != null
 				if traffic != null and msg.has("traffic"):
 					traffic.set_target(msg["traffic"], steps_left)
 					if gui != null and msg["traffic"].has("signals"):
@@ -179,6 +183,11 @@ func _send_state() -> void:
 	s["step_wall_time"] = (Time.get_ticks_usec() - _chunk_t0) * 1e-6
 	if keyboard_operator and gui != null:
 		s["operator"] = gui.operator.snapshot()
+	if scan_pending and vehicle != null:
+		s["lidar"] = lidar.scan(vehicle, get_world_3d().direct_space_state)
+		scan_pending = false
+		if gui != null:
+			gui.update_points(s["lidar"])
 	proto.send(s)
 	last_state = s
 	if gui != null and vehicle != null:
@@ -228,6 +237,11 @@ func _reset(msg: Dictionary) -> void:
 				reset_error = "world ground %s could not be read" % str(world.ground)
 			add_child(world_ground)
 	keyboard_operator = bool(msg.get("keyboard_operator", false)) and gui != null
+	lidar = null
+	scan_pending = false
+	if msg.has("lidar"):
+		lidar = Lidar.new()
+		lidar.setup(msg["lidar"])
 	var i := 0
 	for ob in scene.get("obstacles", []):
 		obstacles.append(_make_obstacle(ob, i))
