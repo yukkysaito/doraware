@@ -94,7 +94,8 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   25 s of waiting only vehicles inside the zone or less than 2 s from it are waited for, counted as
   `deadlock_breaks`), pedestrians on the crosswalks they cross and on the road in their corridor, a
   full exit lane (no blocking of the junction), and the ego vehicle: in their corridor, or about to
-  cross their path through a junction (its motion extrapolated 4.5 s; the ego always has priority). They choose a movement at every
+  cross their path through a junction (its motion extrapolated 4.5 s: a vehicle that has not entered the
+  junction waits at its stop line; one already in it does not stop in the ego's way). They choose a movement at every
   junction, indicate their turns, show brake lights, and change lanes on four-lane roads to pass a
   stopped ego vehicle or a slow vehicle.
 * **Pedestrians** walk the sidewalks (keeping to a side, following slower people), cross only on
@@ -516,7 +517,9 @@ successors and same-direction neighbours), the route is a list of its lanes, the
 ground truth objects and the lights as `TrafficLights` (`sim_bridge/traffic_lights`: per lane ending
 at a stop line). The lane_follow reference planner stops its front 0.5 m before a red or (when it
 comfortably could when it turned yellow; decided once) yellow light, queues behind vehicles waiting at a
-red or yellow light instead of passing them,
+red or yellow light instead of passing them, yields to traffic crossing its path (its footprint against
+their extrapolated motion over 7 s, unless it is clear of the crossing 2 s before they get there; a
+vehicle waiting at a green light counts as moving off, so a far turn waits for the oncoming traffic),
 and passes a stopped vehicle only where no faster vehicle comes up behind in the other lane.
 
 ```bash

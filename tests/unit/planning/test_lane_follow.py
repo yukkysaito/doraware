@@ -137,7 +137,7 @@ def _lights(lane_id, state):
     return TrafficLights(lane_id=np.array([lane_id], dtype=np.int64), state=np.array([state], dtype=np.int8))
 
 
-def _town_planner():
+def _town_planner(turn: str = "straight", start_y: float = 5.375):
     """lane_follow on a route through a signalised junction of a small generated town."""
     from doraware.evaluation.scenarios.town import plan_route
     from doraware.maps.plugins.traffic_lanes import lane_map_from_traffic
@@ -150,7 +150,7 @@ def _town_planner():
     net = build_network(p)
     traffic = to_json(net, build_layout(net).walkways_json())
     lanes = lane_map_from_traffic(traffic)
-    route, start, goal = plan_route(traffic, lanes, (-80.0, 5.375), ["straight"])
+    route, start, goal = plan_route(traffic, lanes, (-80.0, start_y), [turn])
     b = SRC.build("R1", 42, ROAD)
     req = PlanningRequest(request_id="t", start=start, goal=goal, map=b.request.map, vehicle=b.request.vehicle,
                           lanes=lanes, route=Route(lane_ids=np.asarray(route, dtype=np.int64)))
@@ -240,3 +240,46 @@ def test_lane_follow_does_not_change_lanes_in_front_of_a_faster_vehicle_behind()
     obs.velocity_x[1] = 2.0
     lf.trajectory_at(_state(x0, line[1], 0.0, 1.1, 2.0), to_ns(1.1))
     assert len(lf.lane_changes) == 1                                   # a slow one: room enough
+
+
+def _car(x, y, vx, vy, yaw):
+    return PerceivedObjects(
+        header=Header(), object_id=np.array([3]), classification=np.array([1], np.int8),
+        class_probability=np.ones(1), existence_probability=np.ones(1), x=np.array([x]), y=np.array([y]),
+        z=np.array([0.75]), yaw=np.array([yaw]), length=np.array([4.5]), width=np.array([1.8]),
+        height=np.array([1.5]), velocity_x=np.array([vx]), velocity_y=np.array([vy]), yaw_rate=np.zeros(1))
+
+
+def test_lane_follow_yields_to_traffic_crossing_its_path_but_not_to_oncoming_traffic_beside_it():
+    lf, req, first, line = _town_planner()
+    vp = req.vehicle
+    front = vp.wheel_base + vp.front_overhang
+    x0 = float(line[0]) - front + 9.0                         # the front 9 m past the stop line, in the junction
+    lf.on_input("objects", _car(4.0, -20.0, 0.0, 8.0, math.pi / 2))   # crossing northwards through the junction
+    tr = lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0))
+    assert tr.longitudinal_velocity[-1] == 0.0
+    assert tr.x[-1] + front < 4.0 - 2.0                        # stops short of where it crosses
+    lf, req, first, line = _town_planner()
+    lf.on_input("objects", _car(float(line[0]) + 30.0, line[1] - 3.25, -8.0, 0.0, math.pi))   # oncoming, beside
+    assert lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0)).longitudinal_velocity[-1] > 2.0
+    lf.on_input("objects", _car(4.0, -60.0, 0.0, 8.0, math.pi / 2))   # crossing, but far later than the ego
+    lf.window = None
+    assert lf.trajectory_at(_state(x0, line[1], 0.0, 1.1, 2.0), to_ns(1.1)).longitudinal_velocity[-1] > 2.0
+
+
+def test_lane_follow_turning_across_oncoming_traffic_yields_to_it():
+    # left-hand traffic: the far (right) turn crosses the oncoming lane; where the turn
+    # starts the ego still heads nearly against the oncoming car, which must not make it
+    # count as traffic along the path
+    lf, req, first, line = _town_planner("far", 2.125)          # the inner lane turns far
+    vp = req.vehicle
+    front = vp.wheel_base + vp.front_overhang
+    x0 = float(line[0]) - front - 1.0                          # the front 1 m before the stop line
+    lf.on_input("objects", _car(float(line[0]) + 30.0, -line[1], -8.0, 0.0, math.pi))   # inner oncoming lane
+    tr = lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 3.0), to_ns(1.0))
+    assert tr.longitudinal_velocity[-1] == 0.0
+    ys = tr.y + np.sin(tr.yaw) * front                           # its front stays out of the oncoming lane
+    assert np.all(ys - (-line[1]) > 0.9 + 0.4)
+    lf, req, first, line = _town_planner("far", 2.125)
+    lf.on_input("objects", _car(float(line[0]) + 120.0, -line[1], -8.0, 0.0, math.pi))   # far away
+    assert lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 3.0), to_ns(1.0)).longitudinal_velocity[-1] > 1.0

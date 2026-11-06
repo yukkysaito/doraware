@@ -11,7 +11,7 @@ snapshot, then all moves (so the vehicles' order does not matter).
   cannot stop comfortably on yellow goes), conflicting junction traffic it must yield
   to, pedestrians on crosswalks it crosses, a full exit lane (no blocking of the
   junction), the ego vehicle in its corridor or about to cross its path through a
-  junction (the ego always has priority), and the curve speed ahead;
+  junction (waited for at the stop line, not inside the junction), and the curve speed ahead;
 * junctions: priority by movement (straight > near turn > far turn); among equals
   the one that reaches the conflict first (then the lower id). A vehicle yields if a
   vehicle is inside the conflict zone, or a priority vehicle will reach it within
@@ -478,9 +478,11 @@ class TrafficModel:
 
     def _ego_crossing(self, v: Vehicle, ln, off: float, front: float, ego: Optional[Ego]):
         """The ego vehicle about to cross this connector (its motion extrapolated over T_GAP):
-        a waiting point before where it would pass, or None. The ego has priority; ego
-        traffic in this vehicle's own direction is car following (``_box_obstacle``)."""
-        if ego is None or ego.speed < 0.3:
+        wait at the stop line (the connector's start), or None. Only a vehicle that has not
+        entered the junction waits for it so: one already in the junction does not stop in the
+        ego's way (it reacts to the ego only in its corridor, ``_box_obstacle``), which would
+        lock both. Ego traffic in this vehicle's own direction is car following."""
+        if ego is None or ego.speed < 0.3 or off - front < 0.5:
             return None
         my_front = front - off
         pts, ss = ln.points, ln.s
@@ -499,7 +501,7 @@ class TrafficModel:
             for k in hit:
                 if math.cos(ego.yaw - hs[k]) > 0.85:      # same direction: following, not crossing
                     continue
-                return (off + float(ss[k]) - front - 2.0, 0.0, STOP_GAP)
+                return (off - front - 0.5, 0.0, STOP_GAP)
         return None
 
     def _approaching(self, lid: int, occ, t: float):
