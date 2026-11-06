@@ -1,0 +1,372 @@
+## Visual models of the world's traffic (display only), attached to the kinematic
+## bodies of sim/traffic.gd: vehicles by kind (sedan, kei car, minivan, taxi, box truck,
+## bus; meshes built once per kind and shared) with paint from a Japanese street's
+## palette, spinning wheels, brake lights and blinking indicators from the simulated
+## state; pedestrians with clothes by their look and a walking animation driven by
+## their speed. Body origin: the box centre on the ground, local +X forward.
+extends Node
+
+const PALETTE := [   # car paint (linear-ish albedo) and weight
+	[Color(0.86, 0.86, 0.84), 30], [Color(0.03, 0.03, 0.035), 15], [Color(0.55, 0.56, 0.58), 18],
+	[Color(0.30, 0.31, 0.33), 8], [Color(0.06, 0.10, 0.25), 6], [Color(0.55, 0.06, 0.05), 5],
+	[Color(0.12, 0.25, 0.55), 4], [Color(0.62, 0.55, 0.42), 4], [Color(0.10, 0.25, 0.15), 3],
+	[Color(0.30, 0.18, 0.10), 3], [Color(0.85, 0.65, 0.10), 2], [Color(0.60, 0.75, 0.80), 2]]
+const TOPS := [Color(0.85, 0.85, 0.82), Color(0.08, 0.10, 0.20), Color(0.05, 0.05, 0.05), Color(0.45, 0.45, 0.47),
+	Color(0.70, 0.62, 0.48), Color(0.55, 0.10, 0.10), Color(0.25, 0.40, 0.65), Color(0.40, 0.55, 0.40),
+	Color(0.80, 0.70, 0.60), Color(0.35, 0.25, 0.40)]
+const BOTTOMS := [Color(0.12, 0.18, 0.32), Color(0.05, 0.05, 0.06), Color(0.35, 0.35, 0.37),
+	Color(0.55, 0.48, 0.36), Color(0.18, 0.22, 0.30)]
+const SKINS := [Color(0.80, 0.64, 0.52), Color(0.72, 0.56, 0.44), Color(0.86, 0.70, 0.58), Color(0.60, 0.45, 0.35)]
+const HAIRS := [Color(0.03, 0.03, 0.03), Color(0.10, 0.07, 0.05), Color(0.25, 0.17, 0.10), Color(0.5, 0.5, 0.5)]
+
+var traffic: Node = null
+var _cars: Array = []        # per vehicle: {wheels, brake, ind_l, ind_r, r}
+var _peds: Array = []        # per pedestrian: {legs, arms, body, phase}
+var _meshes := {}
+var _mats := {}
+var _blink := 0.0
+
+
+func build(t: Node) -> void:
+	traffic = t
+	_cars.clear()
+	_peds.clear()
+	if t == null:
+		return
+	for i in t.vehicles.size():
+		_cars.append(_car(t.vehicles[i], t.vehicle_specs[i]))
+	for j in t.pedestrians.size():
+		_peds.append(_person(t.pedestrians[j], t.pedestrian_specs[j]))
+
+
+func _process(delta: float) -> void:
+	if traffic == null or not is_instance_valid(traffic):
+		return
+	_blink += delta
+	var blink_on := fmod(_blink, 0.8) < 0.4
+	var rows: Array = traffic.vehicle_rows
+	for i in mini(_cars.size(), rows.size()):
+		var c: Dictionary = _cars[i]
+		var r: Array = rows[i]
+		var speed := float(r[3])
+		var lights := int(r[4])
+		c.spin += speed * delta / c.r
+		for w in c.wheels:
+			w.rotation.z = -c.spin
+		var braking := (lights & 1) != 0
+		for b in c.brake:
+			b.material_override = _light("brake_on" if braking else "brake_off")
+		var ind := (lights >> 1) & 3
+		for b in c.ind_l:
+			b.material_override = _light("ind_on" if ind == 1 and blink_on else "ind_off")
+		for b in c.ind_r:
+			b.material_override = _light("ind_on" if ind == 2 and blink_on else "ind_off")
+	var prow: Array = traffic.pedestrian_rows
+	for j in mini(_peds.size(), prow.size()):
+		var p: Dictionary = _peds[j]
+		var speed := float(prow[j][3])
+		var amp := clampf(speed / 1.3, 0.0, 1.0)
+		p.amp = lerpf(p.amp, amp, clampf(delta * 6.0, 0.0, 1.0))
+		p.phase += delta * speed / p.stride * PI
+		var sw: float = sin(p.phase) * 0.5 * p.amp
+		p.legs[0].rotation.z = sw
+		p.legs[1].rotation.z = -sw
+		p.arms[0].rotation.z = -sw * 0.7
+		p.arms[1].rotation.z = sw * 0.7
+		p.body.position.y = abs(cos(p.phase)) * 0.025 * p.amp
+
+
+func _light(kind: String) -> StandardMaterial3D:
+	if _mats.has(kind):
+		return _mats[kind]
+	var spec := {"brake_on": [Color(1.0, 0.05, 0.03), 4.0], "brake_off": [Color(0.45, 0.03, 0.03), 0.5],
+		"ind_on": [Color(1.0, 0.55, 0.05), 5.0], "ind_off": [Color(0.45, 0.30, 0.10), 0.0],
+		"head": [Color(0.95, 0.95, 0.90), 0.6]}
+	var m := StandardMaterial3D.new()
+	m.albedo_color = spec[kind][0]
+	if float(spec[kind][1]) > 0.0:
+		m.emission_enabled = true
+		m.emission = spec[kind][0]
+		m.emission_energy_multiplier = float(spec[kind][1])
+	m.roughness = 0.3
+	_mats[kind] = m
+	return m
+
+
+func _mat(key: String, c: Color, rough := 0.8, metal := 0.0, coat := false) -> StandardMaterial3D:
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
+	if coat:
+		m.clearcoat_enabled = true
+		m.clearcoat = 0.7
+		m.clearcoat_roughness = 0.15
+	_mats[key] = m
+	return m
+
+
+static func _pick(palette: Array, k: int) -> Color:
+	var total := 0
+	for p in palette:
+		total += int(p[1])
+	var x := k % total
+	for p in palette:
+		x -= int(p[1])
+		if x < 0:
+			return p[0]
+	return palette[0][0]
+
+
+## ------------------------------------------------------------------ vehicles
+## A side profile (x forward, y up) extruded across `width` (centred on z = 0).
+static func _extrude(profile: PackedVector2Array, width: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tri := Geometry2D.triangulate_polygon(profile)
+	var hz := width / 2.0
+	for side in [1.0, -1.0]:
+		var n := Vector3(0, 0, side)
+		for i in range(0, tri.size(), 3):
+			var ids := [tri[i], tri[i + 1], tri[i + 2]]
+			if side < 0.0:
+				ids = [tri[i], tri[i + 2], tri[i + 1]]
+			for k in ids:
+				st.set_normal(n)
+				st.add_vertex(Vector3(profile[k].x, profile[k].y, hz * side))
+	var ccw := Geometry2D.is_polygon_clockwise(profile) == false
+	for i in profile.size():
+		var a := profile[i]
+		var b := profile[(i + 1) % profile.size()]
+		var e := (b - a).normalized()
+		var n := Vector3(e.y, -e.x, 0) if ccw else Vector3(-e.y, e.x, 0)
+		var q := [Vector3(a.x, a.y, hz), Vector3(b.x, b.y, hz), Vector3(b.x, b.y, -hz), Vector3(a.x, a.y, -hz)]
+		var order := [0, 1, 2, 0, 2, 3] if ccw else [0, 2, 1, 0, 3, 2]
+		for k in order:
+			st.set_normal(n)
+			st.add_vertex(q[k])
+	return st.commit()
+
+
+func _kind_meshes(kind: String, L: float, W: float, H: float) -> Dictionary:
+	var key := "%s_%.2f_%.2f_%.2f" % [kind, L, W, H]
+	if _meshes.has(key):
+		return _meshes[key]
+	var x0 := -L / 2.0
+	var x1 := L / 2.0
+	var body: PackedVector2Array
+	var glass: PackedVector2Array
+	var roof := Vector4.ZERO            # x0, x1, y0, y1 of a painted roof slab (0: none)
+	var extra := []                     # [mesh, material key, transform]
+	match kind:
+		"kei":
+			body = PackedVector2Array([Vector2(x0 + 0.05, 0.22), Vector2(x1 - 0.05, 0.22), Vector2(x1, 0.35),
+				Vector2(x1, 0.62), Vector2(x1 - 0.32, 0.86), Vector2(x0 + 0.05, 0.88), Vector2(x0, 0.75), Vector2(x0, 0.3)])
+			glass = PackedVector2Array([Vector2(x0 + 0.08, 0.86), Vector2(x1 - 0.38, 0.86), Vector2(x1 - 0.85, H - 0.06),
+				Vector2(x0 + 0.14, H - 0.06)])
+			roof = Vector4(x0 + 0.12, x1 - 0.86, H - 0.07, H)
+		"minivan":
+			body = PackedVector2Array([Vector2(x0 + 0.08, 0.24), Vector2(x1 - 0.08, 0.24), Vector2(x1, 0.4),
+				Vector2(x1, 0.66), Vector2(x1 - 0.55, 0.95), Vector2(x0 + 0.05, 0.98), Vector2(x0, 0.85), Vector2(x0, 0.32)])
+			glass = PackedVector2Array([Vector2(x0 + 0.1, 0.96), Vector2(x1 - 0.6, 0.96), Vector2(x1 - 1.35, H - 0.07),
+				Vector2(x0 + 0.22, H - 0.07)])
+			roof = Vector4(x0 + 0.2, x1 - 1.36, H - 0.08, H)
+		"truck":
+			body = PackedVector2Array([Vector2(x1 - 1.75, 0.45), Vector2(x1, 0.45), Vector2(x1, 1.3), Vector2(x1 - 0.12, 2.25),
+				Vector2(x1 - 1.75, 2.3)])
+			glass = PackedVector2Array([Vector2(x1 - 0.55, 1.35), Vector2(x1 - 0.06, 1.35), Vector2(x1 - 0.14, 2.05),
+				Vector2(x1 - 0.55, 2.08)])
+			var cargo := BoxMesh.new()
+			cargo.size = Vector3(L - 1.85, H - 0.75, W)
+			extra.append([cargo, "cargo", Transform3D(Basis(), Vector3(x0 + (L - 1.85) / 2.0, 0.75 + (H - 0.75) / 2.0, 0))])
+			var chassis := BoxMesh.new()
+			chassis.size = Vector3(L - 0.4, 0.25, W - 0.3)
+			extra.append([chassis, "trim", Transform3D(Basis(), Vector3(0, 0.55, 0))])
+		"bus":
+			body = PackedVector2Array([Vector2(x0, 0.32), Vector2(x1, 0.32), Vector2(x1, H - 0.15), Vector2(x1 - 0.15, H),
+				Vector2(x0 + 0.1, H), Vector2(x0, H - 0.1)])
+			glass = PackedVector2Array([Vector2(x0 + 0.35, 1.05), Vector2(x1 - 0.05, 1.05), Vector2(x1 - 0.05, 2.45),
+				Vector2(x0 + 0.35, 2.45)])
+			var band := BoxMesh.new()
+			band.size = Vector3(L - 0.4, 0.25, W + 0.02)
+			extra.append([band, "bus_band", Transform3D(Basis(), Vector3(0, 0.75, 0))])
+		_:   # sedan, taxi
+			body = PackedVector2Array([Vector2(x0 + 0.1, 0.25), Vector2(x1 - 0.1, 0.25), Vector2(x1, 0.4),
+				Vector2(x1, 0.62), Vector2(x1 - 0.25, 0.76), Vector2(x1 - 1.15, 0.86), Vector2(x0 + 0.9, 0.9),
+				Vector2(x0 + 0.05, 0.86), Vector2(x0, 0.7), Vector2(x0, 0.35)])
+			glass = PackedVector2Array([Vector2(x0 + 0.95, 0.88), Vector2(x1 - 1.2, 0.86), Vector2(x1 - 1.95, H - 0.05),
+				Vector2(x0 + 1.55, H - 0.05)])
+			roof = Vector4(x0 + 1.55, x1 - 1.96, H - 0.06, H)
+			if kind == "taxi":
+				var sign := BoxMesh.new()
+				sign.size = Vector3(0.18, 0.16, 0.42)
+				extra.append([sign, "taxi_sign", Transform3D(Basis(), Vector3(x0 + 2.0, H + 0.08, 0))])
+	var out := {"body": _extrude(body, W - 0.04), "glass": _extrude(glass, W * (0.995 if kind == "bus" else 0.86)),
+		"extra": extra, "roof": null}
+	if roof != Vector4.ZERO:
+		var rm := BoxMesh.new()
+		rm.size = Vector3(roof.y - roof.x, roof.w - roof.z, W * 0.84)
+		out["roof"] = [rm, Transform3D(Basis(), Vector3((roof.x + roof.y) / 2.0, (roof.z + roof.w) / 2.0, 0))]
+	_meshes[key] = out
+	return out
+
+
+func _car(body: Node3D, spec: Dictionary) -> Dictionary:
+	var kind := str(spec.get("kind", "sedan"))
+	var L := float(spec.length)
+	var W := float(spec.width)
+	var H := float(spec.height)
+	var k := int(spec.get("color", 0))
+	var paint_c := _pick(PALETTE, k)
+	if kind == "taxi":
+		paint_c = [Color(0.03, 0.03, 0.035), Color(0.80, 0.62, 0.06), Color(0.10, 0.30, 0.18)][k % 3]
+	elif kind == "bus":
+		paint_c = Color(0.88, 0.88, 0.86)
+	elif kind == "truck":
+		paint_c = [Color(0.88, 0.88, 0.86), Color(0.20, 0.35, 0.65), Color(0.12, 0.40, 0.20)][k % 3]
+	var paint := _mat("paint_%s" % paint_c.to_html(), paint_c, 0.3, 0.45, true)
+	var glass := _mat("glass", Color(0.05, 0.07, 0.09), 0.08, 0.3)
+	var trim := _mat("trim", Color(0.06, 0.06, 0.065), 0.7)
+	var m := _kind_meshes(kind, L, W, H)
+	var root := Node3D.new()
+	body.add_child(root)
+	_mi(root, m.body, paint)
+	_mi(root, m.glass, glass)
+	if m.roof != null:
+		_mi(root, m.roof[0], paint, m.roof[1])
+	for e in m.extra:
+		var mat: Material = trim
+		match str(e[1]):
+			"cargo":
+				mat = _mat("cargo", Color(0.78, 0.79, 0.80), 0.45, 0.6)
+			"bus_band":
+				mat = _mat("bus_band", Color(0.10, 0.45, 0.30), 0.4)
+			"taxi_sign":
+				mat = _mat("taxi_sign", Color(0.95, 0.92, 0.80), 0.4)
+		_mi(root, e[0], mat, e[2])
+	var r := 0.45 if kind in ["truck", "bus"] else 0.31
+	var wheel := _wheel_mesh(r)
+	var wheels := []
+	var axle_f := L / 2.0 - (1.3 if kind == "bus" else (1.0 if kind == "truck" else maxf(0.65, L * 0.18)))
+	var axle_r := -L / 2.0 + (2.0 if kind == "bus" else (1.6 if kind == "truck" else maxf(0.6, L * 0.17)))
+	for ax in [axle_f, axle_r]:
+		for z in [W / 2.0 - 0.16, -W / 2.0 + 0.16]:
+			var w := _mi(root, wheel, _mat("tyre", Color(0.04, 0.04, 0.045), 0.9), Transform3D())
+			w.position = Vector3(ax, r, z)
+			wheels.append(w)
+	var lamp := BoxMesh.new()
+	lamp.size = Vector3(0.04, 0.12, 0.26)
+	var y_lamp := 0.72 if kind not in ["truck", "bus"] else 0.9
+	var brake := []
+	var ind_l := []
+	var ind_r := []
+	for z in [W / 2.0 - 0.2, -W / 2.0 + 0.2]:
+		_mi(root, lamp, _light("head"), Transform3D(Basis(), Vector3(L / 2.0 + 0.005, y_lamp - 0.08, z)))
+		brake.append(_mi(root, lamp, _light("brake_off"), Transform3D(Basis(), Vector3(-L / 2.0 - 0.005, y_lamp, z))))
+		var small := BoxMesh.new()
+		small.size = Vector3(0.05, 0.08, 0.12)
+		for x in [L / 2.0 + 0.008, -L / 2.0 - 0.008]:
+			var corner := signf(z) * (W / 2.0 - 0.08)
+			var ind := _mi(root, small, _light("ind_off"), Transform3D(Basis(), Vector3(x, y_lamp + 0.12, corner)))
+			if z < 0.0:
+				ind_l.append(ind)        # local -Z is the vehicle's left (Godot vehicle axes)
+			else:
+				ind_r.append(ind)
+	return {"wheels": wheels, "brake": brake, "ind_l": ind_l, "ind_r": ind_r, "r": r, "spin": 0.0}
+
+
+func _wheel_mesh(r: float) -> Mesh:
+	var key := "wheel_%.2f" % r
+	if _meshes.has(key):
+		return _meshes[key]
+	var c := CylinderMesh.new()
+	c.top_radius = r
+	c.bottom_radius = r
+	c.height = 0.22
+	c.radial_segments = 14
+	c.rings = 1
+	var st := SurfaceTool.new()
+	st.append_from(c, 0, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO))   # axis along Z
+	var m := st.commit()
+	_meshes[key] = m
+	return m
+
+
+func _mi(parent: Node3D, mesh: Mesh, mat: Material, xf := Transform3D()) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.transform = xf
+	parent.add_child(mi)
+	return mi
+
+
+## ------------------------------------------------------------------ pedestrians
+func _person(body: Node3D, spec: Dictionary) -> Dictionary:
+	var look := int(spec.get("look", 0))
+	var h := float(spec.get("height", 1.7))
+	var s := h / 1.72
+	var top := _mat("top_%d" % (look % TOPS.size()), TOPS[look % TOPS.size()], 0.9)
+	var bottom := _mat("bot_%d" % ((look / 7) % BOTTOMS.size()), BOTTOMS[(look / 7) % BOTTOMS.size()], 0.9)
+	var skin := _mat("skin_%d" % ((look / 31) % SKINS.size()), SKINS[(look / 31) % SKINS.size()], 0.7)
+	var hair := _mat("hair_%d" % ((look / 113) % HAIRS.size()), HAIRS[(look / 113) % HAIRS.size()], 0.8)
+	var root := Node3D.new()
+	root.scale = Vector3(s, s, s)
+	body.add_child(root)
+	var torso_root := Node3D.new()
+	root.add_child(torso_root)
+	var legs := []
+	for z in [0.09, -0.09]:
+		var hip := Node3D.new()
+		hip.position = Vector3(0, 0.88, z)
+		torso_root.add_child(hip)
+		_mi(hip, _capsule(0.075, 0.9), bottom, Transform3D(Basis(), Vector3(0, -0.44, 0)))
+		_mi(hip, _shoe(), _mat("shoe", Color(0.08, 0.08, 0.08), 0.8), Transform3D(Basis(), Vector3(0.05, -0.86, 0)))
+		legs.append(hip)
+	_mi(torso_root, _capsule(0.17, 0.66), top, Transform3D(Basis().scaled(Vector3(0.75, 1.0, 1.0)), Vector3(0, 1.18, 0)))
+	_mi(torso_root, _sphere(0.105), skin, Transform3D(Basis(), Vector3(0, 1.6, 0)))
+	_mi(torso_root, _sphere(0.11), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.8, 1.0)), Vector3(-0.015, 1.65, 0)))
+	var arms := []
+	for z in [0.21, -0.21]:
+		var sh := Node3D.new()
+		sh.position = Vector3(0, 1.43, z)
+		torso_root.add_child(sh)
+		_mi(sh, _capsule(0.05, 0.62), top, Transform3D(Basis(), Vector3(0, -0.29, 0)))
+		_mi(sh, _sphere(0.045), skin, Transform3D(Basis(), Vector3(0, -0.62, 0)))
+		arms.append(sh)
+	return {"legs": legs, "arms": arms, "body": torso_root, "phase": float(look % 100) * 0.1, "amp": 0.0,
+		"stride": 0.75 * s}
+
+
+func _capsule(r: float, h: float) -> Mesh:
+	var key := "cap_%.3f_%.3f" % [r, h]
+	if not _meshes.has(key):
+		var c := CapsuleMesh.new()
+		c.radius = r
+		c.height = h
+		c.radial_segments = 8
+		c.rings = 2
+		_meshes[key] = c
+	return _meshes[key]
+
+
+func _sphere(r: float) -> Mesh:
+	var key := "sph_%.3f" % r
+	if not _meshes.has(key):
+		var c := SphereMesh.new()
+		c.radius = r
+		c.height = r * 2.0
+		c.radial_segments = 10
+		c.rings = 6
+		_meshes[key] = c
+	return _meshes[key]
+
+
+func _shoe() -> Mesh:
+	if not _meshes.has("shoe"):
+		var b := BoxMesh.new()
+		b.size = Vector3(0.24, 0.07, 0.1)
+		_meshes["shoe"] = b
+	return _meshes["shoe"]

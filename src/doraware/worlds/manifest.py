@@ -30,6 +30,11 @@ simulator loads; the manifest is the contract between the two:
   object stands on z = 0. ``estimated_heights``: some heights are estimates, not
   data (the GUI says so; the notes say which). ``deck_room``: the least room
   the converter left under decks over roads; a taller vehicle is refused.
+* ``traffic``: JSON of the lane graph the simulator's traffic runs on (map frame):
+  lanes and junction connectors, crosswalks, conflicts, signal plans and the
+  pedestrians' walkways (``worlds/plugins/town/network.py`` ``to_json``); "" = no traffic.
+* ``furniture``: JSON of street furniture the GUI builds (trees, street lights,
+  signal heads with their signal groups; ``worlds/plugins/town/furniture.py``); "" = none.
 * ``attribution``: credit lines that must be shown with the world (README,
   GUI). ``sources``: where the data came from and under which terms.
 """
@@ -75,6 +80,8 @@ class WorldManifest:
     attribution: List[str] = field(default_factory=list)
     sources: List[Dict[str, Any]] = field(default_factory=list)
     notes: List[str] = field(default_factory=list)
+    traffic: str = ""               # JSON of the lane graph, signals and walkways (map frame), relative; "" = none
+    furniture: str = ""             # JSON of street furniture for the GUI (map frame), relative; "" = none
     format: int = FORMAT
 
     def validate(self, directory: Path) -> None:
@@ -91,7 +98,7 @@ class WorldManifest:
                 raise ValueError(f"world {self.name!r}: layer {layer.name!r} has unknown kind {layer.kind!r}")
             if not (directory / layer.file).is_file():
                 raise ValueError(f"world {self.name!r}: missing layer file {layer.file}")
-        for f in (self.collision, self.surfaces, self.ground):
+        for f in (self.collision, self.surfaces, self.ground, self.traffic, self.furniture):
             if f and not (directory / f).is_file():
                 raise ValueError(f"world {self.name!r}: missing file {f}")
         if self.ground and (directory / self.ground).stat().st_size % 36:

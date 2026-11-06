@@ -53,6 +53,12 @@ def _plateau(params: Dict[str, Any], definition: Dict[str, Any]) -> WorldSource:
     return PlateauSource(params, definition)
 
 
+@WORLD_SOURCES.register("town")
+def _town(params: Dict[str, Any], definition: Dict[str, Any]) -> WorldSource:
+    from doraware.worlds.plugins.town.source import TownSource
+    return TownSource(params, definition)
+
+
 def cache_dir() -> Path:
     """Root of downloads and prepared worlds: $DORAWARE_CACHE_DIR, else
     $XDG_CACHE_HOME/doraware, else ~/.cache/doraware."""

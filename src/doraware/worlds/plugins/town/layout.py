@@ -1,0 +1,188 @@
+"""Land use of a ``town`` world (map frame): the carriageway, the sidewalks with
+their kerbs, the blocks between them and what each block is (downtown, mixed,
+residential, park, parking, the outer belt), and the pedestrians' walkways
+(a loop along every sidewalk, joined by the crosswalks).
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Tuple
+
+import numpy as np
+import shapely
+from shapely.ops import substring, unary_union
+
+from doraware.worlds.plugins.town.meshkit import polygons
+from doraware.worlds.plugins.town.network import ARMS, FILLET, Network, axis_of, resample
+
+KERB_HEIGHT = 0.15        # [m]
+KERB_STONE = 0.2          # [m] width of the kerb stone along the carriageway
+WALK_OFFSET = 1.4         # [m] the walking line from the edge of a block (mid-sidewalk)
+DRIVEWAY = 8.0            # [m] width of the parking lot's entrance
+PARK_CELL = (3, 2)        # block cells (i, j) of the park and the parking lot
+PARKING_CELL = (0, 1)
+BUSY = {"downtown": 3.0, "mixed": 2.0, "park": 2.0, "parking": 1.0, "residential": 0.8, "outer": 1.2}  # people
+
+
+@dataclass
+class Block:
+    id: int
+    cell: Tuple[int, int]               # (-1, -1): the outer belt
+    kind: str                           # downtown | mixed | residential | park | parking | outer
+    lot: shapely.Polygon                # land inside the sidewalks
+    frontage: Dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class Layout:
+    bounds: Tuple[float, float, float, float]
+    carriageway: shapely.Geometry
+    sidewalks: shapely.Geometry
+    driveways: shapely.Geometry
+    blocks: List[Block]
+    walk_nodes: List[Tuple[float, float]]
+    walk_edges: List[dict]
+
+    def walkways_json(self) -> dict:
+        """Walkway nodes and edges (``raised``: the stretches on the sidewalk, at ``kerb``
+        height above the road), and how busy each edge is (``weight``: more people
+        downtown)."""
+        return {"nodes": [[round(x, 3), round(y, 3)] for x, y in self.walk_nodes], "edges": self.walk_edges,
+                "kerb": KERB_HEIGHT}
+
+
+def _strip(net: Network, rid: int, extra: float) -> shapely.Geometry:
+    """A road's rectangle between its junction centres, reaching across the crossing
+    roads at its ends, ``extra`` wider on each side than its carriageway."""
+    r = net.roads[rid]
+    ja, jb = net.junctions[r.a], net.junctions[r.b]
+    d = np.array([jb.x - ja.x, jb.y - ja.y])
+    d /= np.linalg.norm(d)
+
+    def cross_hw(jn) -> float:
+        return max(net.roads[q].half_width for a, q in jn.arms.items() if axis_of(a) != r.axis)
+    p0 = np.array([ja.x, ja.y]) - d * cross_hw(ja)
+    p1 = np.array([jb.x, jb.y]) + d * cross_hw(jb)
+    return shapely.LineString([p0, p1]).buffer(r.half_width + extra, cap_style="flat")
+
+
+def build_layout(net: Network) -> Layout:
+    p = net.params
+    car = unary_union([_strip(net, r.id, 0.0) for r in net.roads])
+    car = car.buffer(FILLET, join_style="round").buffer(-FILLET, join_style="round")   # kerb returns at corners
+    car = car.buffer(-3.0, join_style="round").buffer(3.0, join_style="round")          # rounded outer corners
+    outer = unary_union([_strip(net, r.id, r.cls.sidewalk) for r in net.roads])
+    outer = outer.buffer(FILLET, join_style="round").buffer(-FILLET, join_style="round")
+    outer = unary_union([outer, car])
+    m = p.outer_belt + max(rr.half_width + rr.cls.sidewalk for rr in net.roads)
+    bounds = (min(p.grid_x) - m, max(p.grid_x) + m, min(p.grid_y) - m, max(p.grid_y) + m)
+    town = shapely.box(bounds[0], bounds[2], bounds[1], bounds[3])
+    lots = polygons(town.difference(outer))
+    blocks: List[Block] = []
+    cx, cy = np.mean(p.grid_x), np.mean(p.grid_y)
+    span = max(max(p.grid_x) - min(p.grid_x), max(p.grid_y) - min(p.grid_y)) / 2.0
+    driveways = []
+    for lot in sorted(lots, key=lambda g: (round(g.centroid.x, 1), round(g.centroid.y, 1))):
+        if lot.area < 50.0:
+            continue
+        if len(lot.interiors):
+            blocks.append(Block(len(blocks), (-1, -1), "outer", lot))
+            continue
+        c = lot.centroid
+        i = int(np.searchsorted(p.grid_x, c.x)) - 1
+        j = int(np.searchsorted(p.grid_y, c.y)) - 1
+        d = math.hypot(c.x - cx, c.y - cy) / span
+        kind = "downtown" if d < 0.45 else ("mixed" if d < 0.85 else "residential")
+        if (i, j) == PARK_CELL:
+            kind = "park"
+        elif (i, j) == PARKING_CELL:
+            kind = "parking"
+            driveways.append(_driveway(net, lot, i, j))
+        blocks.append(Block(len(blocks), (i, j), kind, lot))
+    drive = unary_union(driveways) if driveways else shapely.Polygon()
+    sidewalks = outer.difference(car).difference(drive)
+    nodes, edges = _walkways(net, blocks)
+    return Layout(bounds, car, sidewalks, drive, blocks, nodes, edges)
+
+
+def _driveway(net: Network, lot: shapely.Polygon, i: int, j: int) -> shapely.Polygon:
+    """The parking lot's entrance: across the sidewalk on its east side, mid-block."""
+    p = net.params
+    x = p.grid_x[i + 1]
+    y = (p.grid_y[j] + p.grid_y[j + 1]) / 2.0
+    xmax = lot.bounds[2]
+    return shapely.box(xmax - 1.0, y - DRIVEWAY / 2, x, y + DRIVEWAY / 2)
+
+
+def _walkways(net: Network, blocks: List[Block]):
+    """Walk loops along the sidewalks (one per block), split at the crosswalk landings,
+    and the crosswalks between them."""
+    loops = []
+    for b in blocks:
+        g = b.lot.buffer(WALK_OFFSET, join_style="round")
+        ring = g.interiors[0] if b.kind == "outer" and len(g.interiors) else g.exterior
+        loops.append(shapely.LineString(ring.coords))
+    nodes: List[Tuple[float, float]] = []
+    edges: List[dict] = []
+    landings: Dict[int, List[Tuple[float, int]]] = {k: [] for k in range(len(loops))}
+    cw_nodes = []
+    for cw in net.crosswalks:
+        ends = []
+        for end in (0, 1):
+            kerb = cw.points[end]
+            out = kerb + (kerb - cw.points[1 - end]) / np.linalg.norm(kerb - cw.points[1 - end]) * WALK_OFFSET
+            pt = shapely.Point(out)
+            k = int(np.argmin([lp.distance(pt) for lp in loops]))
+            s = loops[k].project(pt)
+            q = loops[k].interpolate(s)
+            nodes.append((q.x, q.y))
+            landings[k].append((s, len(nodes) - 1))
+            ends.append((len(nodes) - 1, kerb))
+        (na, ka), (nb, kb) = ends
+        pts = np.array([nodes[na], ka, kb, nodes[nb]])
+        cw_nodes.append((cw.id, na, nb, pts))
+    for k, loop in enumerate(loops):
+        marks = sorted(landings[k])
+        if not marks:                                     # a loop without crosswalks: four nodes on it
+            for f in (0.0, 0.25, 0.5, 0.75):
+                q = loop.interpolate(f, normalized=True)
+                nodes.append((q.x, q.y))
+                marks.append((f * loop.length, len(nodes) - 1))
+        for x in range(len(marks)):
+            s0, n0 = marks[x]
+            s1, n1 = marks[(x + 1) % len(marks)]
+            if len(marks) == 1:
+                s1 += loop.length
+            pts = _along(loop, s0, s1)
+            if len(pts) >= 2:
+                length = float(np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1)))
+                edges.append({"a": n0, "b": n1, "points": [[round(a, 3), round(b, 3)] for a, b in pts],
+                              "kind": "sidewalk", "crosswalk": -1, "raised": [[0.0, round(length, 3)]],
+                              "weight": BUSY[blocks[k].kind]})
+    for cid, na, nb, pts in cw_nodes:
+        seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)          # landing, kerb, kerb, landing
+        edges.append({"a": na, "b": nb, "points": [[round(a, 3), round(b, 3)] for a, b in pts],
+                      "kind": "crosswalk", "crosswalk": cid,
+                      "raised": [[0.0, round(float(seg[0]), 3)], [round(float(seg[0] + seg[1]), 3),
+                                                                   round(float(seg.sum()), 3)]]})
+    return nodes, edges
+
+
+def _along(loop: shapely.LineString, s0: float, s1: float) -> np.ndarray:
+    """Points of a closed loop from s0 to s1 (s1 < s0 wraps), resampled every metre."""
+    if s1 <= s0:
+        s1 += loop.length
+    if s1 <= loop.length:
+        part = np.asarray(substring(loop, s0, s1).coords)
+    else:
+        a = np.asarray(substring(loop, s0, loop.length).coords)
+        b = np.asarray(substring(loop, 0.0, s1 - loop.length).coords)
+        part = np.concatenate([a, b[1:]])
+    if len(part) < 2:
+        return part
+    return resample(part, 1.0)
+
+
+def arm_vector(arm: str) -> np.ndarray:
+    return np.array(ARMS[arm])

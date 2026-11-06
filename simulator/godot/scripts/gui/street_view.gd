@@ -1,0 +1,339 @@
+## Street furniture of a world (its `furniture`, worlds/plugins/town/furniture.py),
+## display only: street trees (instanced, swaying crowns), tree pits, street lights,
+## and the signal heads of the junctions, whose lamps show the simulated signal
+## states (`update_signals`: group -> [vehicle state, pedestrian state];
+## src/doraware/simulation/traffic/network.py codes). Japanese style: horizontal
+## vehicle heads (green, yellow, red from the driver's left), pedestrian heads with a
+## red standing and a green walking figure (flashing before it turns red).
+extends Node3D
+
+const KERB := 0.15
+const GREEN := 0
+const YELLOW := 1
+const WALK := 0
+const FLASH := 1
+
+const TREE_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform float sway = 0.05;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float h = max(VERTEX.y - 2.0, 0.0);
+	float ph = MODEL_MATRIX[3].x * 0.31 + MODEL_MATRIX[3].z * 0.17;
+	VERTEX.x += sin(TIME * 1.3 + ph) * sway * h * 0.12;
+	VERTEX.z += cos(TIME * 1.1 + ph * 1.3) * sway * h * 0.08;
+}
+float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float vnoise(vec3 p) {          // value noise: leaf clumps
+	vec3 i = floor(p);
+	vec3 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+		mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+}
+void fragment() {
+	float clump = vnoise(wpos * 2.2) * 0.6 + vnoise(wpos * 7.0) * 0.4;
+	float leaf = hash(floor(wpos * 14.0));
+	ALBEDO = COLOR.rgb * (0.55 + 0.55 * clump) * (0.85 + 0.25 * leaf);
+	NORMAL = normalize(NORMAL + (vec3(vnoise(wpos * 5.0), vnoise(wpos * 5.0 + 7.1), vnoise(wpos * 5.0 + 3.3)) - 0.5) * 0.9);
+	ROUGHNESS = 0.85;
+	SPECULAR = 0.25;
+	BACKLIGHT = COLOR.rgb * 0.3;
+}
+"""
+
+var _lamps := {}            # group -> [{"kind", "lamps": [MeshInstance3D...]}]
+var _flashing: Array = []   # pedestrian green lamps flashing now
+var _blink := 0.0
+var _mats := {}
+
+
+func build(furniture: Dictionary) -> void:
+	for c in get_children():
+		c.free()
+	_lamps.clear()
+	_flashing.clear()
+	_build_trees(furniture.get("trees", []))
+	_build_lights(furniture.get("lights", []))
+	for s in furniture.get("signals", []):
+		_build_signal(s)
+
+
+func _process(delta: float) -> void:
+	_blink += delta
+	var on := fmod(_blink, 0.7) < 0.35
+	for lamp in _flashing:
+		lamp.material_override = _lamp_mat("walk", on)
+
+
+## States of every signal group (only the changed ones need to be given).
+func update_signals(states: Dictionary) -> void:
+	for g in states:
+		var st: Array = states[g]
+		for head in _lamps.get(g, []):
+			var lamps: Array = head["lamps"]
+			if head["kind"] == "vehicle":
+				var v := int(st[0])
+				lamps[0].material_override = _lamp_mat("green", v == GREEN)
+				lamps[1].material_override = _lamp_mat("yellow", v == YELLOW)
+				lamps[2].material_override = _lamp_mat("red", v > YELLOW)
+			else:
+				var p := int(st[1])
+				lamps[0].material_override = _lamp_mat("stop", p > FLASH)
+				lamps[1].material_override = _lamp_mat("walk", p == WALK)
+				if p == FLASH:
+					if not _flashing.has(lamps[1]):
+						_flashing.append(lamps[1])
+				else:
+					_flashing.erase(lamps[1])
+
+
+func _lamp_mat(kind: String, lit: bool) -> StandardMaterial3D:
+	var key := kind + ("1" if lit else "0")
+	if _mats.has(key):
+		return _mats[key]
+	var colors := {"green": Color(0.15, 1.0, 0.72), "yellow": Color(1.0, 0.68, 0.08), "red": Color(1.0, 0.12, 0.08),
+		"walk": Color(0.2, 1.0, 0.75), "stop": Color(1.0, 0.15, 0.1)}
+	var c: Color = colors[kind]
+	var m := StandardMaterial3D.new()
+	if lit:
+		m.albedo_color = c
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = 3.5
+	else:
+		m.albedo_color = c.darkened(0.82)
+		m.roughness = 0.3
+		m.metallic = 0.2
+	_mats[key] = m
+	return m
+
+
+static func _mat(c: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	m.metallic = metal
+	return m
+
+
+## --------------------------------------------------------------- trees
+func _build_trees(trees: Array) -> void:
+	var by_kind := {}
+	for t in trees:
+		if not by_kind.has(str(t[2])):
+			by_kind[str(t[2])] = []
+		by_kind[str(t[2])].append(t)
+	var bark := _mat(Color(0.28, 0.24, 0.20), 0.95)
+	var pit := _mat(Color(0.16, 0.13, 0.10), 1.0)
+	var crown_mat := ShaderMaterial.new()
+	var sh := Shader.new()
+	sh.code = TREE_SHADER
+	crown_mat.shader = sh
+	var pits := []
+	for kind in by_kind:
+		var list: Array = by_kind[kind]
+		var spec := _tree_spec(kind)
+		var trunk := CylinderMesh.new()
+		trunk.top_radius = spec.trunk_r * 0.7
+		trunk.bottom_radius = spec.trunk_r
+		trunk.height = spec.trunk_h + 1.0
+		trunk.radial_segments = 8
+		trunk.rings = 1
+		_multi(trunk, bark, list, Vector3(0, (spec.trunk_h + 1.0) / 2.0 + KERB, 0), false)
+		var crown := _crown(kind, spec)
+		_multi(crown, crown_mat, list, Vector3(0, KERB, 0), true, spec.colors)
+		pits.append_array(list)
+	var pit_mesh := BoxMesh.new()
+	pit_mesh.size = Vector3(1.3, 0.02, 1.3)
+	_multi(pit_mesh, pit, pits, Vector3(0, KERB + 0.006, 0), false, [], true)
+
+
+func _tree_spec(kind: String) -> Dictionary:
+	match kind:
+		"ginkgo":
+			return {"trunk_h": 3.2, "trunk_r": 0.17, "colors": [Color(0.42, 0.62, 0.16), Color(0.50, 0.66, 0.18)],
+				"blobs": [[0, 4.4, 0, 2.1], [0, 6.2, 0, 1.75], [0, 7.8, 0, 1.3], [0, 9.1, 0, 0.8], [0.6, 5.3, 0.4, 1.4],
+					[-0.5, 6.8, -0.4, 1.2]]}
+		"cherry":
+			return {"trunk_h": 2.2, "trunk_r": 0.2, "colors": [Color(0.30, 0.50, 0.15), Color(0.36, 0.55, 0.20)],
+				"blobs": [[1.6, 4.0, 0.6, 1.9], [-1.4, 4.2, -0.8, 1.8], [0.3, 4.9, -1.5, 1.7], [-0.4, 4.6, 1.5, 1.7],
+					[0, 5.4, 0, 2.0]]}
+		"pine":
+			return {"trunk_h": 3.0, "trunk_r": 0.2, "colors": [Color(0.12, 0.28, 0.12), Color(0.16, 0.30, 0.14)],
+				"blobs": [[0.8, 4.4, 0.2, 1.3], [-0.9, 5.4, -0.4, 1.4], [0.3, 6.6, 0.8, 1.2], [-0.2, 7.5, -0.5, 1.0]]}
+		_:
+			return {"trunk_h": 2.8, "trunk_r": 0.22, "colors": [Color(0.22, 0.42, 0.12), Color(0.28, 0.46, 0.15)],
+				"blobs": [[0, 6.0, 0, 2.6], [1.7, 5.0, 0.8, 1.9], [-1.6, 5.2, -0.7, 1.9], [0.6, 5.3, -1.8, 1.8],
+					[-0.7, 4.9, 1.7, 1.8], [0.2, 7.4, 0.3, 1.8]]}
+
+
+## A crown: noisy spheres merged into one mesh (vertex colours varied per vertex).
+func _crown(kind: String, spec: Dictionary) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var noise := FastNoiseLite.new()
+	noise.seed = kind.hash() & 0xffff
+	noise.frequency = 0.9
+	var rng := RandomNumberGenerator.new()
+	rng.seed = kind.hash()
+	for b in spec.blobs:
+		var c := Vector3(b[0], b[1], b[2])
+		var r := float(b[3])
+		var sphere := SphereMesh.new()
+		sphere.radius = r
+		sphere.height = r * 1.7
+		sphere.radial_segments = 18
+		sphere.rings = 10
+		var arr := sphere.get_mesh_arrays()
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		var out_v := PackedVector3Array()
+		for v in verts:
+			var k := 1.0 + 0.16 * noise.get_noise_3dv(c + v) + 0.06 * noise.get_noise_3dv((c + v) * 3.0)
+			out_v.append(c + v * k)
+		for i in range(0, idx.size(), 3):
+			var a := out_v[idx[i]]
+			var bb := out_v[idx[i + 1]]
+			var cc := out_v[idx[i + 2]]
+			var n := (bb - a).cross(cc - a).normalized()
+			if n.dot((a + bb + cc) / 3.0 - c) < 0.0:
+				var tmp := bb
+				bb = cc
+				cc = tmp
+				n = -n
+			for p in [a, bb, cc]:
+				var shade := 0.78 + 0.22 * clampf((p.y - c.y) / r, -1.0, 1.0)
+				st.set_color(Color(shade, shade, shade))
+				st.set_normal(((p - c).normalized() * 0.85 + n * 0.15).normalized())
+				st.add_vertex(p)
+	return st.commit()
+
+
+func _multi(mesh: Mesh, mat: Material, items: Array, offset: Vector3, colored: bool,
+		colors: Array = [], no_shadow := false) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = colored
+	mm.mesh = mesh
+	mm.instance_count = items.size()
+	for i in items.size():
+		var t: Array = items[i]
+		var sc := float(t[3]) if t.size() > 3 else 1.0
+		var rot := float(t[4]) if t.size() > 4 else 0.0
+		var b := Basis(Vector3.UP, rot).scaled(Vector3(sc, sc, sc))
+		mm.set_instance_transform(i, Transform3D(b, Vector3(float(t[0]), 0, float(t[1])) + offset))
+		if colored:
+			var c0: Color = colors[0]
+			var c1: Color = colors[1]
+			mm.set_instance_color(i, c0.lerp(c1, fposmod(float(t[0]) * 0.37 + float(t[1]) * 0.61, 1.0)))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	if no_shadow:
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+
+## --------------------------------------------------------------- street lights
+func _build_lights(lights: Array) -> void:
+	if lights.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append(st, _cyl(0.07, 0.1, 8.2), Transform3D(Basis(), Vector3(0, 4.1 + KERB, 0)))
+	var arm := BoxMesh.new()
+	arm.size = Vector3(1.9, 0.08, 0.08)
+	_append(st, arm, Transform3D(Basis(), Vector3(0.9, 8.15 + KERB, 0)))
+	var head := BoxMesh.new()
+	head.size = Vector3(0.75, 0.14, 0.32)
+	_append(st, head, Transform3D(Basis(), Vector3(1.75, 8.1 + KERB, 0)))
+	var mesh := st.commit()
+	var items := []
+	for l in lights:
+		items.append([l[0], l[1], 1.0, l[2]])
+	_multi(mesh, _mat(Color(0.48, 0.50, 0.52), 0.5, 0.6), items, Vector3.ZERO, false)
+
+
+static func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = top
+	c.bottom_radius = bottom
+	c.height = h
+	c.radial_segments = 10
+	c.rings = 1
+	return c
+
+
+static func _append(st: SurfaceTool, mesh: Mesh, xf: Transform3D) -> void:
+	st.append_from(mesh, 0, xf)
+
+
+## --------------------------------------------------------------- signals
+func _build_signal(s: Dictionary) -> void:
+	var grey := _mat(Color(0.33, 0.35, 0.37), 0.55, 0.4)
+	var dark := _mat(Color(0.06, 0.065, 0.07), 0.6)
+	var pole := Vector3(float(s.pole[0]), 0, float(s.pole[1]))
+	var head := Vector3(float(s.x), float(s.y), float(s.z))
+	var rot := float(s.rot_y)
+	var node := Node3D.new()
+	add_child(node)
+	var lamps := []
+	if str(s.kind) == "vehicle":
+		var ph := head.y + 0.8
+		_part(node, _cyl(0.11, 0.14, ph), grey, Transform3D(Basis(), pole + Vector3(0, ph / 2.0, 0)))
+		var d := Vector2(head.x - pole.x, head.z - pole.z)
+		var arm := BoxMesh.new()
+		arm.size = Vector3(d.length() + 0.3, 0.12, 0.12)
+		var arm_rot := atan2(-d.y, d.x)
+		_part(node, arm, grey, Transform3D(Basis(Vector3.UP, arm_rot),
+			Vector3((pole.x + head.x) / 2.0, head.y + 0.42, (pole.z + head.z) / 2.0)))
+		var h := Node3D.new()
+		h.transform = Transform3D(Basis(Vector3.UP, rot), head + Vector3(0, 0.2, 0))
+		node.add_child(h)
+		var box := BoxMesh.new()
+		box.size = Vector3(0.30, 0.46, 1.32)
+		_part(h, box, grey, Transform3D())
+		var face := BoxMesh.new()
+		face.size = Vector3(0.02, 0.40, 1.24)
+		_part(h, face, dark, Transform3D(Basis(), Vector3(0.155, 0, 0)))
+		var disc := CylinderMesh.new()
+		disc.top_radius = 0.15
+		disc.bottom_radius = 0.15
+		disc.height = 0.03
+		disc.radial_segments = 20
+		var visor := BoxMesh.new()
+		visor.size = Vector3(0.22, 0.02, 0.36)
+		for k in 3:
+			var z := 0.42 * (1 - k)           # green on the driver's left (+Z), red on the right
+			var lamp := _part(h, disc, _lamp_mat(["green", "yellow", "red"][k], false),
+				Transform3D(Basis(Vector3.FORWARD, PI / 2.0), Vector3(0.175, 0, z)))
+			lamps.append(lamp)
+			_part(h, visor, grey, Transform3D(Basis(Vector3.FORWARD, -0.25), Vector3(0.27, 0.19, z)))
+	else:
+		var ph := head.y + 1.1
+		_part(node, _cyl(0.06, 0.08, ph), grey, Transform3D(Basis(), pole + Vector3(0, ph / 2.0 + KERB, 0)))
+		var h := Node3D.new()
+		h.transform = Transform3D(Basis(Vector3.UP, rot), head + Vector3(0, KERB, 0))
+		node.add_child(h)
+		var box := BoxMesh.new()
+		box.size = Vector3(0.24, 0.86, 0.40)
+		_part(h, box, grey, Transform3D(Basis(), Vector3(0.12, 0, 0)))
+		var panel := BoxMesh.new()
+		panel.size = Vector3(0.02, 0.32, 0.30)
+		lamps.append(_part(h, panel, _lamp_mat("stop", false), Transform3D(Basis(), Vector3(0.25, 0.19, 0))))
+		lamps.append(_part(h, panel, _lamp_mat("walk", false), Transform3D(Basis(), Vector3(0.25, -0.19, 0))))
+	if not _lamps.has(str(s.group)):
+		_lamps[str(s.group)] = []
+	_lamps[str(s.group)].append({"kind": str(s.kind), "lamps": lamps})
+
+
+func _part(parent: Node3D, mesh: Mesh, mat: Material, xf: Transform3D) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.transform = xf
+	parent.add_child(mi)
+	return mi

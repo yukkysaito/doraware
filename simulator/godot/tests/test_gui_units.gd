@@ -7,6 +7,9 @@ const Operator = preload("res://scripts/gui/operator.gd")
 const WorldView = preload("res://scripts/gui/world_view.gd")
 const CameraRig = preload("res://scripts/gui/camera_rig.gd")
 const Menu = preload("res://scripts/gui/menu.gd")
+const StreetView = preload("res://scripts/gui/street_view.gd")
+const TrafficView = preload("res://scripts/gui/traffic_view.gd")
+const Traffic = preload("res://scripts/sim/traffic.gd")
 
 var failures: Array[String] = []
 var checks := 0
@@ -35,6 +38,8 @@ func _run() -> void:
 	await _test_camera()
 	await _test_menu()
 	_test_gltf()
+	_test_street()
+	_test_traffic()
 	if failures.is_empty():
 		print("PASS %d" % checks)
 		quit(0)
@@ -341,6 +346,58 @@ func _test_menu() -> void:
 	DirAccess.remove_absolute(dir)
 
 
+## Street furniture: signal lamps light by the group's state; pedestrian green flashes.
+func _test_street() -> void:
+	var sv := StreetView.new()
+	root.add_child(sv)
+	sv.build({"trees": [[1.0, 2.0, "zelkova", 1.0, 0.0], [5.0, 2.0, "ginkgo", 1.1, 0.5]], "lights": [[0.0, 0.0, 0.0]],
+		"signals": [{"group": "J1x", "kind": "vehicle", "x": 0.0, "y": 5.2, "z": 0.0, "rot_y": 0.0, "pole": [0.0, 4.0]},
+			{"group": "J1x", "kind": "pedestrian", "x": 2.0, "y": 2.4, "z": 2.0, "rot_y": 1.0, "pole": [2.0, 2.0]}]})
+	check(sv.find_children("*", "MultiMeshInstance3D", true, false).size() >= 4, "trees, pits and lights are instanced")
+	var heads: Array = sv._lamps["J1x"]
+	sv.update_signals({"J1x": [2, 2]})
+	var veh: Array = heads[0]["lamps"]
+	var ped: Array = heads[1]["lamps"]
+	var lit := func(mi: MeshInstance3D) -> bool: return (mi.material_override as StandardMaterial3D).emission_enabled
+	check(not lit.call(veh[0]) and not lit.call(veh[1]) and lit.call(veh[2]), "red: only the red lamp is lit")
+	check(lit.call(ped[0]) and not lit.call(ped[1]), "pedestrian red: the standing figure")
+	sv.update_signals({"J1x": [0, 0]})
+	check(lit.call(veh[0]) and not lit.call(veh[2]), "green: the green lamp (on the driver's left)")
+	check(veh[0].position.z > veh[2].position.z, "green is left of red seen from the driver (+Z of the head)")
+	check(lit.call(ped[1]) and not lit.call(ped[0]), "walk: the walking figure")
+	sv.update_signals({"J1x": [0, 1]})
+	check(sv._flashing.has(ped[1]), "the walking figure flashes before red")
+	sv.update_signals({"J1x": [1, 2]})
+	check(lit.call(veh[1]) and sv._flashing.is_empty(), "yellow; flashing stops at red")
+	sv.free()
+
+
+## Traffic: kinematic bodies at their poses (interpolated within a step) with models.
+func _test_traffic() -> void:
+	var t := Traffic.new()
+	root.add_child(t)
+	t.setup({"vehicles": [{"id": 0, "kind": "bus", "cls": 3, "length": 9.0, "width": 2.3, "height": 3.0, "color": 5}],
+		"pedestrians": [{"id": 0, "height": 1.7, "look": 9}],
+		"v": [[10.0, -2.0, 0.5, 3.0, 1]], "p": [[1.0, 1.0, 0.0, 1.2, 0.15]]})
+	check(t.vehicles[0].position.is_equal_approx(Vector3(10.0, 0.0, -2.0)), "vehicles start at their first pose")
+	check(is_equal_approx(t.pedestrians[0].position.y, 0.15), "pedestrians stand on the sidewalk's height")
+	t.set_target({"v": [[14.0, -2.0, 0.5, 3.0, 0]], "p": [[2.0, 1.0, 0.0, 1.2, 0.0]]}, 2)
+	t.advance()
+	check(is_equal_approx(t.vehicles[0].position.x, 12.0), "half way after the first of two steps")
+	t.advance()
+	check(is_equal_approx(t.vehicles[0].position.x, 14.0) and t.pedestrians[0].position.y == 0.0,
+		"at the target after the chunk")
+	var tv := TrafficView.new()
+	root.add_child(tv)
+	tv.build(t)
+	check(t.vehicles[0].find_children("*", "MeshInstance3D", true, false).size() > 8, "a bus model on the bus")
+	check(t.pedestrians[0].find_children("*", "MeshInstance3D", true, false).size() >= 8, "a person on the pedestrian")
+	tv._process(0.1)
+	check(tv._cars[0].brake[0].material_override == tv._light("brake_off"), "brake lights follow the state")
+	tv.free()
+	t.free()
+
+
 func _test_gltf() -> void:
 	var path := ""
 	for a in OS.get_cmdline_user_args():
@@ -386,11 +443,13 @@ func _test_gltf() -> void:
 	for mi in roads.find_children("*", "MeshInstance3D", true, false):
 		var mesh: Mesh = (mi as MeshInstance3D).mesh
 		for i in mesh.get_surface_count():
-			var m := mesh.surface_get_material(i) as BaseMaterial3D
+			var m := mesh.surface_get_material(i)
 			if m != null and m.resource_name == "road_sidewalk":
 				kerbs += 1
-				check(m.cull_mode == BaseMaterial3D.CULL_DISABLED, "kerbs stay double sided")
-				check(m.detail_enabled, "road surfaces get their grain")
+				check(m is ShaderMaterial and (m as ShaderMaterial).shader.code.contains("cull_disabled"),
+					"sidewalks are paved (paving.gdshader) and their kerbs stay double sided")
+			elif m is BaseMaterial3D and m.resource_name == "road_carriageway":
+				check((m as BaseMaterial3D).detail_enabled, "road surfaces get their grain")
 	check(kerbs > 0, "the sidewalk layer is loaded")
 	roads.free()
 	var terrain_path := ""

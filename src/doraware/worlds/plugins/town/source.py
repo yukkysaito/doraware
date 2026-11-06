@@ -1,0 +1,144 @@
+"""World source ``town``: a procedurally generated, original city (no external data).
+
+    title: doraware Town
+    source: town
+    town: {seed: 1, drive_side: left, attribution: [...]}     # worlds/plugins/town/params.py
+
+``prepare`` builds, deterministically from the parameters:
+
+1. the road network (``network.py``): lanes, junction connectors, crosswalks,
+   signal plans, conflicts;
+2. the land use (``layout.py``): carriageway, sidewalks, blocks, walkways;
+3. markings, buildings and street furniture (``markings.py``, ``buildings.py``,
+   ``furniture.py``);
+
+and writes the layers (roads with markings and sidewalks, the ground of the
+blocks, buildings), ``collision.json`` (buildings, tree trunks, poles),
+``surfaces.json``, ``traffic.json`` (the lane graph, signals and walkways the
+simulator's traffic runs on) and ``furniture.json`` (instanced by the GUI).
+The ground is level (z = 0); sidewalks and blocks are raised 15 cm for display only,
+like the kerbs of every world (the vehicle's ground is the road level).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, Callable, Dict
+
+import shapely
+from shapely.ops import unary_union
+
+from doraware.worlds.gltf import Material
+from doraware.worlds.manifest import WorldManifest
+from doraware.worlds.plugins.town.buildings import ROOFS, STYLES, building_meshes, plan_buildings
+from doraware.worlds.plugins.town.furniture import furniture_footprints, plan_furniture
+from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_layout
+from doraware.worlds.plugins.town.markings import markings
+from doraware.worlds.plugins.town.meshkit import Builder, polygons, ring_points
+from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, build_network, to_json
+from doraware.worlds.plugins.town.params import TownParams
+
+MARK_Z = 0.012            # [m] markings above the road surface
+TACTILE = 0.6             # [m] depth of the tactile paving strip at a crosswalk
+
+# linear colours (glTF base colour factors); the GUI adds texture and wear by material name
+MATERIALS = {
+    "road_carriageway": Material("road_carriageway", (0.055, 0.058, 0.064, 1.0), 0.85),
+    "road_parking": Material("road_parking", (0.075, 0.078, 0.084, 1.0), 0.85),
+    "road_sidewalk": Material("road_sidewalk", (0.36, 0.33, 0.30, 1.0), 0.9),
+    "kerb": Material("kerb", (0.50, 0.50, 0.48, 1.0), 0.85),
+    "tactile": Material("tactile", (0.80, 0.58, 0.04, 1.0), 0.7),
+    "marking_white": Material("marking_white", (0.80, 0.80, 0.78, 1.0), 0.6),
+    "marking_yellow": Material("marking_yellow", (0.80, 0.50, 0.04, 1.0), 0.6),
+    "ground_paving": Material("ground_paving", (0.30, 0.29, 0.27, 1.0), 0.9),
+    "ground_grass": Material("ground_grass", (0.10, 0.20, 0.05, 1.0), 0.95),
+    "ground_garden": Material("ground_garden", (0.14, 0.20, 0.08, 1.0), 0.95),
+    **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
+    **{f"roof_{k}": Material(f"roof_{k}", (*v, 1.0), 0.9) for k, v in ROOFS.items()},
+}
+
+
+class TownSource:
+    def __init__(self, params: Dict[str, Any], definition: Dict[str, Any]):
+        self.params = TownParams.parse(params)
+        self.definition = definition
+
+    def prepare(self, out_dir: Path, log: Callable[[str], None] = print) -> WorldManifest:
+        p = self.params
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        net = build_network(p)
+        layout = build_layout(net)
+        log(f"  network: {len(net.junctions)} junctions, {len(net.lanes)} lanes and connectors, "
+            f"{len(net.crosswalks)} crosswalks, {len(net.signals)} signal groups")
+        parking = [b.lot for b in layout.blocks if b.kind == "parking"]
+        lot = parking[0] if parking else None
+        roads = Builder()
+        roads.flat("road_carriageway", unary_union([layout.carriageway, layout.driveways]), 0.0)
+        if lot is not None:
+            roads.flat("road_parking", lot, 0.0)
+        drivable = unary_union([layout.carriageway, layout.driveways] + parking)
+        paint = markings(net, lot)
+        roads.flat("marking_white", paint["white"].intersection(drivable), MARK_Z)
+        roads.flat("marking_yellow", paint["yellow"].intersection(drivable), MARK_Z)
+        kerb_strip = layout.sidewalks.intersection(layout.carriageway.buffer(KERB_STONE))
+        tactile = self._tactile(net).intersection(layout.sidewalks).difference(kerb_strip)
+        roads.flat("road_sidewalk", layout.sidewalks.difference(kerb_strip).difference(tactile), KERB_HEIGHT)
+        roads.flat("kerb", kerb_strip, KERB_HEIGHT)
+        roads.flat("tactile", tactile, KERB_HEIGHT + 0.004)
+        for ring in ring_points([shapely.geometry.polygon.orient(g, 1.0) for g in polygons(layout.sidewalks)]):
+            roads.wall("kerb", ring, 0.0, KERB_HEIGHT, True)
+        ground = Builder()
+        for b in layout.blocks:
+            if b.kind == "parking":
+                continue
+            mat = {"park": "ground_grass", "residential": "ground_garden"}.get(b.kind, "ground_paving")
+            ground.flat(mat, b.lot, KERB_HEIGHT)
+        buildings = plan_buildings(layout.blocks, p.seed)
+        bmesh = Builder()
+        building_meshes(buildings, bmesh, p.seed)
+        furniture = plan_furniture(net, layout, p.seed)
+        log(f"  {len(buildings)} buildings, {len(furniture['trees'])} trees, {len(furniture['lights'])} street "
+            f"lights, {len(furniture['signals'])} signal heads")
+        layers = [roads.write(out_dir / "roads.glb", "roads", "roads", MATERIALS),
+                  ground.write(out_dir / "ground.glb", "blocks", "other", MATERIALS),
+                  bmesh.write(out_dir / "buildings.glb", "buildings", "buildings", MATERIALS)]
+        collision = [{"id": f"building_{k}", "kind": "building",
+                      "points": [list(c) for c in unary_union([bd.footprint] + ([bd.podium[0]] if bd.podium else []))
+                                 .exterior.coords[:-1]],
+                      "base": 0.0, "top": KERB_HEIGHT + bd.height} for k, bd in enumerate(buildings)]
+        collision += furniture_footprints(furniture)
+        (out_dir / "collision.json").write_text(json.dumps({"frame": "map", "polygons": collision}), encoding="utf-8")
+        surfaces = []
+        for cls, geom in (("carriageway", unary_union([layout.carriageway, layout.driveways])),
+                          ("parking", unary_union(parking) if parking else shapely.Polygon()),
+                          ("sidewalk", layout.sidewalks)):
+            for k, g in enumerate(polygons(geom)):
+                surfaces.append({"id": f"{cls}_{k}", "class": cls, "points": [list(c) for c in g.exterior.coords[:-1]],
+                                 "holes": [[list(c) for c in h.coords[:-1]] for h in g.interiors]})
+        (out_dir / "surfaces.json").write_text(json.dumps({"frame": "map", "polygons": surfaces}), encoding="utf-8")
+        (out_dir / "traffic.json").write_text(json.dumps(to_json(net, layout.walkways_json())), encoding="utf-8")
+        (out_dir / "furniture.json").write_text(json.dumps(furniture), encoding="utf-8")
+        return WorldManifest(
+            name=self.definition["name"], title=self.definition["title"], origin_lat=0.0, origin_lon=0.0,
+            bounds=layout.bounds, layers=layers, collision="collision.json", surfaces="surfaces.json",
+            ground="", flattened=True, estimated_heights=False, attribution=list(p.attribution),
+            sources=[{"name": "doraware town generator", "seed": p.seed,
+                      "terms": "generated by doraware (the repository's licence); no external data"}],
+            notes=["a fictional city: the map frame has no geodetic origin (origin_lat / origin_lon are 0)"],
+            traffic="traffic.json", furniture="furniture.json")
+
+    @staticmethod
+    def _tactile(net) -> shapely.Geometry:
+        """Tactile paving (点字ブロック) on the sidewalk at both ends of every crosswalk."""
+        import numpy as np
+        parts = []
+        for cw in net.crosswalks:
+            along = np.array(ARMS[cw.arm])
+            for end in (0, 1):
+                a, b = cw.points[end], cw.points[1 - end]
+                out = (a - b) / np.linalg.norm(a - b)
+                c = a + out * (KERB_STONE + 0.1 + TACTILE / 2)
+                parts.append(shapely.LineString([c - along * (CROSSWALK / 2 - 0.3), c + along * (CROSSWALK / 2 - 0.3)])
+                             .buffer(TACTILE / 2, cap_style="flat"))
+        return unary_union(parts)

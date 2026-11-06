@@ -8,6 +8,7 @@ render_mode cull_disabled;   // PLATEAU wall orientation is not reliable (the gl
 uniform vec3 wall_color : source_color = vec3(0.8);
 uniform float storey = 3.2;      // [m]
 uniform float bay = 3.0;         // [m]
+uniform float glazing = 0.0;     // 0: punched windows, 1: a glass curtain wall with mullions
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -30,9 +31,10 @@ void fragment() {
 	vec2 cell = vec2(floor(u / bay), floor(h / storey));
 	vec2 f = vec2(fract(u / bay), fract(h / storey));
 	// window opening with a soft frame; the ground floor gets taller shop windows
-	float top = cell.y < 0.5 ? 0.85 : 0.78;
-	float bottom = cell.y < 0.5 ? 0.12 : 0.32;
-	float win = smoothstep(0.16, 0.19, f.x) * (1.0 - smoothstep(0.81, 0.84, f.x))
+	float top = cell.y < 0.5 ? 0.85 : mix(0.78, 0.95, glazing);
+	float bottom = cell.y < 0.5 ? 0.12 : mix(0.32, 0.12, glazing);
+	float side = mix(0.16, 0.03, glazing);
+	float win = smoothstep(side, side + 0.03, f.x) * (1.0 - smoothstep(1.0 - side - 0.03, 1.0 - side, f.x))
 		* smoothstep(bottom, bottom + 0.03, f.y) * (1.0 - smoothstep(top, top + 0.03, f.y));
 	win *= vertical * step(0.6, h);
 	float r = hash(cell + floor(t.xz * 7.0));

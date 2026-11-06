@@ -1,0 +1,194 @@
+"""The ``town`` world source: a generated city's network, land use, markings,
+buildings, furniture and prepared files (no simulator)."""
+import json
+
+import numpy as np
+import pytest
+import shapely
+import yaml
+from shapely.ops import unary_union
+
+from doraware.core.config import REPO_ROOT, load_config
+from doraware.evaluation.scenarios.city import CityScenarios
+from doraware.worlds.cli import prepare
+from doraware.worlds.plugins.town.buildings import plan_buildings
+from doraware.worlds.plugins.town.furniture import plan_furniture
+from doraware.worlds.plugins.town.layout import build_layout
+from doraware.worlds.plugins.town.markings import markings
+from doraware.worlds.plugins.town.network import RANK, build_network, to_json
+from doraware.worlds.plugins.town.params import TownParams
+from doraware.worlds.registry import require_world
+
+SMALL = {"grid_x": [-90, 0, 90], "grid_y": [-90, 0, 90], "arterial_x": [1], "arterial_y": [],
+         "attribution": ["test town"]}
+
+
+@pytest.fixture(scope="module")
+def town():
+    p = TownParams.parse(SMALL)
+    net = build_network(p)
+    return p, net, build_layout(net)
+
+
+def test_params_are_validated():
+    with pytest.raises(ValueError, match="unknown parameters"):
+        TownParams.parse({"attribution": ["x"], "lanes": 3})
+    with pytest.raises(ValueError, match="attribution"):
+        TownParams.parse({})
+    with pytest.raises(ValueError, match="drive_side"):
+        TownParams.parse({"attribution": ["x"], "drive_side": "middle"})
+    with pytest.raises(ValueError, match="60 m apart"):
+        TownParams.parse({"attribution": ["x"], "grid_x": [0, 30]})
+
+
+def test_the_lane_graph_is_closed_and_continuous(town):
+    _, net, _ = town
+    for ln in net.lanes:
+        assert ln.successors, f"lane {ln.id} is a dead end"
+        for s in ln.successors:
+            assert np.allclose(ln.points[-1], net.lanes[s].points[0], atol=1e-6)
+            assert ln.id in net.lanes[s].predecessors
+        if ln.kind == "connector":
+            assert len(ln.predecessors) == 1 and len(ln.successors) == 1
+            assert all(net.lanes[q].kind == "road" for q in ln.predecessors + ln.successors)
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_lanes_keep_to_the_drive_side_and_turns_leave_the_right_lanes(side):
+    net = build_network(TownParams.parse(dict(SMALL, drive_side=side)))
+    sign = 1.0 if side == "left" else -1.0
+    for ln in net.lanes:
+        if ln.kind != "road":
+            continue
+        r = net.roads[ln.road]
+        a, b = net.junctions[r.a], net.junctions[r.b]
+        d = ln.points[-1] - ln.points[0]
+        rel = ln.points[0] - np.array([a.x, a.y])
+        assert sign * (d[0] * rel[1] - d[1] * rel[0]) > 0, "a lane on the wrong side of its road"
+        del b
+    for c in net.lanes:
+        if c.kind != "connector":
+            continue
+        src = net.lanes[c.predecessors[0]]
+        n = net.roads[src.road].cls.lanes
+        if c.turn == "near":
+            assert src.index == n - 1          # from the kerb lane
+        elif c.turn == "far":
+            assert src.index == 0              # from the lane next to the centre line
+        # the near turn bends to the drive side
+        if c.turn in ("near", "far"):
+            h0, h1 = c.points[1] - c.points[0], c.points[-1] - c.points[-2]
+            cz = h0[0] * h1[1] - h0[1] * h1[0]
+            assert (cz > 0) == ((c.turn == "near") == (side == "left"))
+
+
+def test_crossing_connectors_conflict_and_ranks_order_the_movements(town):
+    _, net, _ = town
+    pairs = {(c.a, c.b) for c in net.conflicts} | {(c.b, c.a) for c in net.conflicts}
+    cons = [ln for ln in net.lanes if ln.kind == "connector"]
+    for x in cons:
+        for y in cons:
+            if x.id < y.id and x.junction == y.junction and x.predecessors != y.predecessors:
+                if shapely.LineString(x.points).intersects(shapely.LineString(y.points)):
+                    assert (x.id, y.id) in pairs, "crossing connectors without a conflict"
+    assert RANK["straight"] > RANK["near"] > RANK["far"]
+
+
+def test_signal_plans_separate_the_groups_and_pedestrians_clear_before_red(town):
+    _, net, _ = town
+    by_junction = {}
+    for s in net.signals:
+        by_junction.setdefault(s.junction, []).append(s)
+        assert s.walk[0] == s.green[0] and s.walk[1] < s.flash[1] <= s.green[1]
+        assert s.yellow[0] == s.green[1]
+    for plans in by_junction.values():
+        x, y = sorted(plans, key=lambda q: q.axis)
+        assert x.cycle == y.cycle
+        assert x.yellow[1] < y.green[0] or y.yellow[1] < x.green[0]      # all red between them
+    signalised = [j for j in net.junctions if j.signalised]
+    assert len(by_junction) == len(signalised) and all(len(j.arms) >= 3 for j in signalised)
+
+
+def test_land_use_lanes_on_the_road_and_walkways_on_the_sidewalks(town):
+    _, net, lay = town
+    road = lay.carriageway.buffer(0.05)
+    for ln in net.lanes:
+        assert road.contains(shapely.LineString(ln.points)), f"lane {ln.id} leaves the carriageway"
+    assert lay.sidewalks.intersection(lay.carriageway).area < 1e-3
+    for b in lay.blocks:
+        assert b.lot.intersection(lay.carriageway).area < 1e-3
+    walk = unary_union([lay.sidewalks, lay.driveways]).buffer(0.3)     # people walk across the driveway
+    for e in lay.walk_edges:
+        pts = np.asarray(e["points"])
+        if e["kind"] == "sidewalk":
+            assert walk.contains(shapely.LineString(pts))
+        else:   # landing (sidewalk), kerb, kerb, landing: the middle crosses the carriageway
+            assert walk.contains(shapely.Point(pts[0])) and walk.contains(shapely.Point(pts[-1]))
+    # every walkway node is reachable from every other
+    adj = {}
+    for e in lay.walk_edges:
+        adj.setdefault(e["a"], set()).add(e["b"])
+        adj.setdefault(e["b"], set()).add(e["a"])
+    seen, todo = set(), [0]
+    while todo:
+        n = todo.pop()
+        if n not in seen:
+            seen.add(n)
+            todo.extend(adj.get(n, ()))
+    assert seen == set(range(len(lay.walk_nodes)))
+
+
+def test_markings_stay_on_the_road_and_mark_every_signalised_approach(town):
+    _, net, lay = town
+    paint = markings(net)
+    road = unary_union([lay.carriageway, lay.driveways]).buffer(0.05)
+    assert paint["white"].difference(road).area < 0.5      # (the parking lot's bays are added by the source)
+    approaches = sum(1 for j in net.junctions if j.signalised for _ in j.arms)
+    stop_lines = 0
+    for ln in net.lanes:
+        if ln.kind == "road" and ln.group and ln.index == 0:
+            p = shapely.Point(ln.points[-1])
+            stop_lines += paint["white"].distance(p) < 1.0
+    assert stop_lines == approaches
+
+
+def test_buildings_stand_on_their_lots_apart_and_furniture_off_the_road(town):
+    p, net, lay = town
+    bs = plan_buildings(lay.blocks, p.seed)
+    assert bs
+    lots = unary_union([b.lot for b in lay.blocks])
+    for i, b in enumerate(bs):
+        assert lots.buffer(0.01).contains(b.footprint) and 3.0 < b.height < 130.0
+        for c in bs[i + 1:]:
+            assert b.footprint.intersection(c.footprint).area < 1e-6
+    f = plan_furniture(net, lay, p.seed)
+    for t in f["trees"] + f["lights"]:
+        assert not lay.carriageway.contains(shapely.Point(t[0], t[1]))
+    vehicle_heads = [s for s in f["signals"] if s["kind"] == "vehicle"]
+    assert len(vehicle_heads) == sum(len(j.arms) for j in net.junctions if j.signalised)
+    assert len([s for s in f["signals"] if s["kind"] == "pedestrian"]) == 2 * len(net.crosswalks)
+
+
+def test_generation_is_deterministic():
+    a = to_json(build_network(TownParams.parse(SMALL)), build_layout(build_network(TownParams.parse(SMALL)))
+                .walkways_json())
+    b = to_json(build_network(TownParams.parse(SMALL)), build_layout(build_network(TownParams.parse(SMALL)))
+                .walkways_json())
+    assert json.dumps(a) == json.dumps(b)
+
+
+def test_the_town_world_is_prepared_and_drives_with_traffic(tmp_path, monkeypatch):
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert prepare("town") == 0
+    directory, m = require_world("town")
+    assert m.traffic == "traffic.json" and m.furniture == "furniture.json" and m.ground == ""
+    assert {layer.kind for layer in m.layers} == {"roads", "other", "buildings"}
+    t = json.loads((directory / m.traffic).read_text())
+    assert t["frame"] == "map" and t["lanes"] and t["walkways"]["edges"]
+    definition = yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())
+    cfg = load_config()
+    b = CityScenarios().build("town", 0, cfg)
+    assert b.scene.traffic_vehicles == definition["traffic"]["vehicles"]
+    assert b.scene.traffic_pedestrians == definition["traffic"]["pedestrians"]
+    cfg["simulation"]["traffic"]["vehicles"] = 0
+    assert CityScenarios().build("town", 0, cfg).scene.traffic_vehicles == 0

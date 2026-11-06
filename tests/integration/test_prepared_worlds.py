@@ -58,13 +58,18 @@ def test_layers_walls_surfaces_and_spawns_share_one_frame(name):
     walls = [shapely.Polygon(p["points"], p.get("holes") or []) for p in col["polygons"]]
     surfaces = json.loads((directory / m.surfaces).read_text())["polygons"]
     bpos = np.concatenate([_positions(directory / layer.file) for layer in m.layers if layer.kind == "buildings"])
-    tpos = np.concatenate([_positions(directory / layer.file) for layer in m.layers if layer.kind == "terrain"])
-    # Godot (X, Z) -> map (x, y)
-    bxy, txy = np.stack([bpos[:, 0], -bpos[:, 2]], 1), np.stack([tpos[:, 0], -tpos[:, 2]], 1)
+    bxy = np.stack([bpos[:, 0], -bpos[:, 2]], 1)                             # Godot (X, Z) -> map (x, y)
+    if not m.ground:            # a level world (generated): walls of buildings and street furniture
+        walls = [w for w, p in zip(walls, col["polygons"]) if p.get("kind") == "building"]
     wb = np.array(shapely.MultiPolygon(walls).bounds)
     sb = np.array(shapely.MultiPolygon([shapely.Polygon(p["points"]) for p in surfaces]).bounds)
     # the meshes may extend beyond the walls (wall-less canopies), never the other way round
     assert np.all(wb[:2] >= bxy.min(0) - 0.05) and np.all(wb[2:] <= bxy.max(0) + 0.05), (wb, bxy.min(0), bxy.max(0))
+    if not m.ground:
+        assert check_spawn_points(d, directory, m) == []
+        return
+    tpos = np.concatenate([_positions(directory / layer.file) for layer in m.layers if layer.kind == "terrain"])
+    txy = np.stack([tpos[:, 0], -tpos[:, 2]], 1)
     assert np.all(sb[:2] >= txy.min(0)) and np.all(sb[2:] <= txy.max(0))     # the terrain under every road
     # building by building: every wall corner has a mesh vertex within 0.05 m (same projection)
     from scipy.spatial import cKDTree

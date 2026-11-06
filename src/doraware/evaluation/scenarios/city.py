@@ -5,7 +5,8 @@ spawn point: ``kamata`` (the first spawn point) or ``kamata/east_exit``.
 The scene loads the world (``SimulationScene.world``; prepare it first with
 ``doraware world prepare <name>``), the vehicle starts at the spawn point in
 PARK (checked to be on a carriageway and clear of buildings for the run's
-vehicle), and there is no goal: a human operator drives (``dataflows/manual.yml``,
+vehicle), among the world's traffic if it has a lane graph (``simulation.traffic``;
+the definition's ``traffic`` gives the default counts), and there is no goal: a human operator drives (``dataflows/manual.yml``,
 ``doraware drive``) and the run is judged as a free drive (collision-free,
 inside the world's bounds, command path working: no command timeouts,
 commands within the vehicle limits, controller rate and compute budget,
@@ -15,7 +16,7 @@ goals) are future work (docs/worlds.md).
 from __future__ import annotations
 
 import math
-from typing import List
+from typing import List, Tuple
 
 import numpy as np
 
@@ -26,6 +27,27 @@ from doraware.worlds.check import check_spawn_points
 from doraware.worlds.registry import available_worlds, load_definition, require_world
 
 GRID_RESOLUTION = 1.0     # [m] the (empty) static map of the request; the world's walls are physical
+
+
+def traffic_counts(definition: dict, manifest, cfg: dict) -> Tuple[int, int]:
+    """NPC vehicles and pedestrians of a drive: ``simulation.traffic`` (null: the world
+    definition's ``traffic`` defaults). A world without a lane graph has none; asking
+    for traffic there is an error."""
+    defaults = definition.get("traffic") or {}
+    tc = cfg["simulation"]["traffic"]
+    out = []
+    for key in ("vehicles", "pedestrians"):
+        n = tc.get(key)
+        n = int(defaults.get(key, 0) if n is None else n)
+        if n < 0:
+            raise ValueError(f"simulation.traffic.{key} must be >= 0")
+        if n and not manifest.traffic:
+            if tc.get(key) is not None:
+                raise ValueError(f"world {definition['name']!r} has no lane graph for traffic "
+                                 f"(simulation.traffic.{key}={n})")
+            n = 0
+        out.append(n)
+    return out[0], out[1]
 
 
 class CityScenarios:
@@ -56,10 +78,13 @@ class CityScenarios:
         grid = OccupancyGrid(header=Header(frame_id="map"), resolution=GRID_RESOLUTION, width=w, height=h,
                              origin_x=float(xmin), origin_y=float(ymin), data=np.zeros(w * h, dtype=np.uint8))
         sid = f"{name}/{spawn['name']}"
+        vehicles, pedestrians = traffic_counts(d, manifest, cfg)
         scene = SimulationScene(header=Header(frame_id="map"), scenario_id=sid, map_xmin=float(xmin),
                                 map_xmax=float(xmin + w * GRID_RESOLUTION), map_ymin=float(ymin),
                                 map_ymax=float(ymin + h * GRID_RESOLUTION), initial_pose=start, goal_pose=start,
-                                vehicle=sim_vehicle, world=name)
+                                vehicle=sim_vehicle, world=name, traffic_vehicles=vehicles,
+                                traffic_pedestrians=pedestrians,
+                                traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0))
         request = PlanningRequest(header=Header(frame_id="map"), request_id=f"{sid}/0", start=start, goal=start,
                                   map=grid, vehicle=planner_vehicle)
         expected = ExpectedBehavior(FREE_DRIVE, None, notes="free drive by a human operator")

@@ -1,0 +1,183 @@
+"""Buildings of a ``town`` world: parcels along the street frontage of every block
+and a building on each, by the block's kind (map frame; deterministic per seed).
+
+* downtown: two to four towers on podiums (some with glass curtain walls),
+* mixed: a perimeter of 4 to 11 storey buildings around a courtyard,
+* residential: 2 to 3 storey houses, most with gable roofs,
+* outer belt: a row of mid-rise buildings facing the perimeter road,
+* park and parking lot: none.
+"""
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass
+from typing import List, Optional, Tuple
+
+import numpy as np
+import shapely
+
+from doraware.worlds.plugins.town.layout import KERB_HEIGHT, Block
+from doraware.worlds.plugins.town.meshkit import Builder
+
+# wall styles: linear base colours (the GUI draws storeys and windows: facade.gdshader)
+STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (0.58, 0.59, 0.60),
+          "brick": (0.46, 0.30, 0.22), "dark": (0.30, 0.31, 0.33), "glass": (0.16, 0.22, 0.28),
+          "cream": (0.86, 0.80, 0.66), "house_white": (0.88, 0.87, 0.84), "house_beige": (0.80, 0.72, 0.60),
+          "house_grey": (0.62, 0.62, 0.61), "house_brown": (0.52, 0.40, 0.31)}
+URBAN = ("tile", "white", "concrete", "brick", "dark", "cream")
+HOUSES = ("house_white", "house_beige", "house_grey", "house_brown")
+ROOFS = {"flat": (0.42, 0.43, 0.44), "tile_roof": (0.24, 0.26, 0.30), "rooftop": (0.66, 0.67, 0.68)}
+
+
+@dataclass
+class Building:
+    footprint: shapely.Polygon
+    height: float                # above the lot (which is KERB_HEIGHT above the road)
+    style: str
+    gable: bool = False
+    podium: Optional[Tuple[shapely.Polygon, float]] = None
+
+
+def _rows(lot: shapely.Polygon, rng: random.Random, depth: Tuple[float, float], width: Tuple[float, float],
+          setback: float, gap: float, frame: Optional[Tuple[float, float, float, float]] = None,
+          sides: str = "snwe") -> List[shapely.Polygon]:
+    """Parcels along the edges of a (roughly rectangular) area: rows of ``width`` wide,
+    ``depth`` deep rectangles, clipped to the lot less the setback."""
+    x0, y0, x1, y1 = frame or lot.bounds
+    x0, y0, x1, y1 = x0 + setback, y0 + setback, x1 - setback, y1 - setback
+    inner = lot.buffer(-setback, join_style="mitre")
+    out = []
+    ds, dn = rng.uniform(*depth), rng.uniform(*depth)
+
+    def row(a0, a1, make):
+        a = a0
+        while a < a1 - 4.0:
+            w = min(rng.uniform(*width), a1 - a)
+            if a1 - (a + w) < width[0] * 0.6:
+                w = a1 - a
+            g = make(a, a + w).buffer(-gap / 2.0, join_style="mitre").intersection(inner)
+            if g.geom_type == "Polygon" and g.area > 40.0:
+                out.append(g)
+            a += w
+    if "s" in sides:
+        row(x0, x1, lambda a, b: shapely.box(a, y0, b, y0 + ds + rng.uniform(-2, 2)))
+    if "n" in sides:
+        row(x0, x1, lambda a, b: shapely.box(a, y1 - dn - rng.uniform(-2, 2), b, y1))
+    if "w" in sides:
+        row(y0 + ds + 2.0, y1 - dn - 2.0, lambda a, b: shapely.box(x0, a, x0 + rng.uniform(*depth), b))
+    if "e" in sides:
+        row(y0 + ds + 2.0, y1 - dn - 2.0, lambda a, b: shapely.box(x1 - rng.uniform(*depth), a, x1, b))
+    return out
+
+
+def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
+    out: List[Building] = []
+    for b in blocks:
+        rng = random.Random(seed * 7919 + b.id * 104729)
+        if b.kind == "downtown":
+            x0, y0, x1, y1 = b.lot.bounds
+            nx, ny = rng.choice([(2, 2), (2, 1), (1, 2), (2, 2)])
+            inner = b.lot.buffer(-1.0, join_style="mitre")
+            for i in range(nx):
+                for j in range(ny):
+                    cell = shapely.box(x0 + (x1 - x0) * i / nx, y0 + (y1 - y0) * j / ny,
+                                       x0 + (x1 - x0) * (i + 1) / nx, y0 + (y1 - y0) * (j + 1) / ny)
+                    pod = cell.buffer(-3.0, join_style="mitre").intersection(inner)
+                    if pod.geom_type != "Polygon" or pod.area < 200:
+                        continue
+                    inset = rng.uniform(3.0, 7.0)
+                    tower = pod.buffer(-inset, join_style="mitre")
+                    if tower.geom_type != "Polygon" or tower.area < 150:
+                        tower = pod
+                    style = "glass" if rng.random() < 0.45 else rng.choice(URBAN)
+                    out.append(Building(tower, rng.uniform(42.0, 105.0), style,
+                                        podium=(pod, rng.choice([7.5, 10.5, 13.5]))))
+        elif b.kind == "mixed":
+            for fp in _rows(b.lot, rng, (15.0, 21.0), (11.0, 24.0), 1.0, 1.0):
+                out.append(Building(fp, rng.choice([3.5, 3.2]) * rng.randint(4, 11), rng.choice(URBAN)))
+        elif b.kind == "residential":
+            for fp in _rows(b.lot, rng, (10.0, 13.0), (8.0, 12.0), 2.0, 2.0):
+                out.append(Building(fp, rng.choice([5.8, 6.0, 8.6]), rng.choice(HOUSES), gable=rng.random() < 0.75))
+        elif b.kind == "outer":
+            hole = shapely.Polygon(b.lot.interiors[0])
+            hx0, hy0, hx1, hy1 = hole.bounds
+            frame = (hx0 - 22.0, hy0 - 22.0, hx1 + 22.0, hy1 + 22.0)
+            area = b.lot.intersection(shapely.box(*frame))
+            for fp in _rows(area, rng, (16.0, 20.0), (14.0, 30.0), 1.0, 1.5, frame=frame):
+                if fp.intersects(hole):
+                    continue
+                out.append(Building(fp, rng.choice([3.3, 3.5]) * rng.randint(3, 12), rng.choice(URBAN)))
+    return out
+
+
+def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> None:
+    rng = random.Random(seed * 31337)
+    z = KERB_HEIGHT
+    for bd in buildings:
+        wall = f"wall_{bd.style}"
+        if bd.podium is not None:
+            pod, ph = bd.podium
+            mesh.prism(wall, "roof_flat", pod, z, z + ph)
+            base = z + ph
+        else:
+            base = z
+        top = z + bd.height
+        if bd.gable and _gable(mesh, bd.footprint, base, top, wall):
+            continue
+        mesh.prism(wall, "roof_flat", bd.footprint, base, top)
+        rim = bd.footprint.difference(bd.footprint.buffer(-0.35, join_style="mitre"))
+        if not rim.is_empty:                                     # parapet
+            for g in getattr(rim, "geoms", [rim]):
+                mesh.prism(wall, wall, g, top, top + 0.9)
+        if bd.footprint.area > 250.0:                            # rooftop equipment
+            c = bd.footprint.buffer(-4.0)
+            for _ in range(rng.randint(1, 3)):
+                if c.is_empty:
+                    break
+                x0, y0, x1, y1 = c.bounds
+                px, py = rng.uniform(x0, x1), rng.uniform(y0, y1)
+                if c.contains(shapely.Point(px, py)):
+                    mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
+                             top + rng.uniform(1.2, 3.0))
+
+
+def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: str) -> bool:
+    """A gable roof over a rectangular footprint: walls to the eaves, the ridge along
+    the long side. False if the footprint is not a rectangle."""
+    rect = fp.minimum_rotated_rectangle
+    if fp.area < 0.97 * rect.area:
+        return False
+    c = np.asarray(rect.exterior.coords)[:4]
+    e0, e1 = c[1] - c[0], c[2] - c[1]
+    if np.linalg.norm(e0) < np.linalg.norm(e1):
+        c = np.roll(c, -1, axis=0)
+        e0, e1 = c[1] - c[0], c[2] - c[1]
+    short = float(np.linalg.norm(e1))
+    rise = 0.29 * short
+    eave = top - rise * 0.5
+    mesh.prism(wall, None, shapely.Polygon(c), base, eave)
+    m0, m1 = (c[0] + c[3]) / 2, (c[1] + c[2]) / 2                 # ridge ends
+    ridge = eave + rise
+    p = lambda xy, h: [float(xy[0]), float(xy[1]), h]            # noqa: E731
+    slopes = [[p(c[0], eave), p(c[1], eave), p(m1, ridge), p(m0, ridge)],
+              [p(c[2], eave), p(c[3], eave), p(m0, ridge), p(m1, ridge)]]
+    for q in slopes:
+        q = np.array(q)
+        n = np.cross(q[1] - q[0], q[3] - q[0])
+        n /= np.linalg.norm(n)
+        if n[2] < 0:
+            q = q[::-1]
+            n = -n
+        mesh.add("roof_tile_roof", q, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(n, (4, 1)), q[:, :2])
+    for a, b, m in ((c[1], c[2], m1), (c[3], c[0], m0)):        # gable ends
+        t = np.array([p(a, eave), p(b, eave), p(m, ridge)])
+        n = np.cross(t[1] - t[0], t[2] - t[0])
+        n /= np.linalg.norm(n)
+        centre = np.mean(c, axis=0)
+        if np.dot(n[:2], np.asarray(m) - centre) < 0:
+            t = t[[0, 2, 1]]
+            n = -n
+        uv = np.array([[0.0, eave], [math.dist(a, b), eave], [math.dist(a, b) / 2, ridge]])
+        mesh.add(wall, t, np.array([[0, 1, 2]]), np.tile(n, (3, 1)), uv)
+    return True

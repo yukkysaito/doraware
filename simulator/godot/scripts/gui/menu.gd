@@ -3,7 +3,7 @@
 ## and terms) or watch a scenario. Shown on its own (menu mode: no simulation) or over
 ## a run with Esc. A choice is written as JSON to the `choice` file and the window
 ## closes; the app starts the run. It never touches the simulation.
-##   catalog: {"worlds": [{name, title, prepared, spawns, dataset, terms, url, attribution}],
+##   catalog: {"worlds": [{name, title, prepared, spawns, generated, dataset, terms, url, attribution}],
 ##             "scenarios": [{id, source, title, config}]}
 ##   choice:  {"action": "drive", "world", "spawn"} | {"action": "watch", "scenario", "config"}
 ##            | {"action": "prepare", "world", "request"} (menu mode: the menu stays) | {"action": "menu"}
@@ -184,6 +184,8 @@ func _world_row(w: Dictionary) -> Control:
 	var name := str(w.get("name", ""))
 	if bool(w.get("prepared", false)):
 		d.text = "\n".join(PackedStringArray(w.get("attribution", [])))
+	elif bool(w.get("generated", false)):
+		d.text = "Not prepared. Prepare generates it on this computer (a few seconds; no download)."
 	else:
 		d.text = ("Not prepared. Prepare downloads the needed part of %s and converts it on this computer "
 			+ "(about a minute or two). Terms: %s") % [str(w.get("dataset", "")), str(w.get("terms", ""))]

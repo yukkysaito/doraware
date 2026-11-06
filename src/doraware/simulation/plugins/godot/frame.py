@@ -154,7 +154,9 @@ def world_request(directory, manifest) -> Dict:
     frame), the ground file, and the walls as Godot ``{"points": [[X, Z], ...],
     "bottom": [Y, ...], "top": [Y, ...], "closed"}``: building footprint rings
     (outer rings and holes) from below their base to their top, and the deck
-    barriers; credits and whether the world contains estimated heights."""
+    barriers; its street furniture (trees ``[X, Z, kind, scale, rot_y]``, lights
+    ``[X, Z, rot_y]``, signal heads ``{group, kind, x, y, z, rot_y, pole: [X, Z]}``);
+    credits and whether the world contains estimated heights."""
     import json
     from pathlib import Path
     directory = Path(directory)
@@ -172,9 +174,21 @@ def world_request(directory, manifest) -> Dict:
         for b in data.get("barriers", []):
             walls.append({"points": map_to_godot_polyline(b["points"]), "bottom": [float(v) for v in b["bottom"]],
                           "top": [float(v) for v in b["top"]], "closed": False})
+    furniture = {}
+    if manifest.furniture:
+        f = json.loads((directory / manifest.furniture).read_text(encoding="utf-8"))
+        if f.get("frame") != "map":
+            raise ValueError(f"world {manifest.name!r}: furniture must be in the map frame")
+        furniture = {
+            "trees": [[float(t[0]), float(-t[1]), str(t[2]), float(t[3]), _wrap(t[4])] for t in f.get("trees", [])],
+            "lights": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("lights", [])],
+            "signals": [{"group": str(g["group"]), "kind": str(g["kind"]), "x": float(g["x"]), "y": float(g["z"]),
+                         "z": float(-g["y"]), "rot_y": _wrap(g["yaw"]),
+                         "pole": [float(g["pole"][0]), float(-g["pole"][1])]} for g in f.get("signals", [])]}
     return {"name": manifest.name, "title": manifest.title,
             "layers": [{"kind": layer.kind, "file": str((directory / layer.file).resolve())}
                        for layer in manifest.layers],
+            "furniture": furniture,
             "ground": str((directory / manifest.ground).resolve()) if manifest.ground else "",
             "walls": walls, "attribution": list(manifest.attribution),
             "estimated": bool(manifest.estimated_heights)}
@@ -182,7 +196,7 @@ def world_request(directory, manifest) -> Dict:
 
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
                   initial_gear: Optional[int] = None, world: Optional[Dict] = None,
-                  keyboard_operator: bool = False) -> Dict:
+                  keyboard_operator: bool = False, traffic=None) -> Dict:
     """Build the ``reset`` request (architecture §7) from a map-frame scene;
     ``world``: :func:`world_request` of the scene's world, if it has one. A goal
     equal to the start pose (free driving) is not sent: there is no goal to show."""
@@ -205,10 +219,32 @@ def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, see
             "actors": actor_specs(scene),
             **({"goal": goal} if goal is not None else {}),
             **({"world": world} if world else {}),
+            **({"traffic": traffic_spec(traffic)} if traffic is not None else {}),
         },
         "initial": init,
         "keyboard_operator": bool(keyboard_operator),
     }
+
+
+# ------------------------------------------------------------------ traffic
+def traffic_poses(frame, signals: bool = True) -> Dict:
+    """A ``TrafficFrame`` (map) -> Godot ``{"v": [[X, Z, rot_y, speed, lights], ...],
+    "p": [[X, Z, rot_y, speed, Y], ...], "signals": {group: [vehicle, pedestrian]}}``
+    (``signals`` only if asked for)."""
+    def rows(a, extra):
+        a = np.asarray(a, float).reshape(-1, 3 + extra)
+        out = np.column_stack([a[:, 0], -a[:, 1], [_wrap(y) for y in a[:, 2]], a[:, 3:]])
+        return [[float(v) for v in r] for r in out]
+    msg = {"v": rows(frame.vehicles, 2), "p": rows(frame.pedestrians, 2)}
+    if signals:
+        msg["signals"] = {g: [int(a), int(b)] for g, (a, b) in frame.signals.items()}
+    return msg
+
+
+def traffic_spec(agents) -> Dict:
+    """``TrafficAgents`` -> the ``traffic`` of a reset request (models and first poses)."""
+    return {"vehicles": [dict(v) for v in agents.vehicles], "pedestrians": [dict(p) for p in agents.pedestrians],
+            **traffic_poses(agents.frame)}
 
 
 # ------------------------------------------------------------------ state
@@ -291,15 +327,19 @@ def state_to_signal_status(state: Dict, header: Optional[Header] = None) -> Vehi
 
 
 def step_request(n: int, accel: float, steer: float, gear: int, emergency: bool = False,
-                 signals: Optional[VehicleSignalCommand] = None) -> Dict:
+                 signals: Optional[VehicleSignalCommand] = None, traffic: Optional[Dict] = None) -> Dict:
     """``step`` request. accel: signed along base_link x; steer: bicycle angle, +left
     (same sign in Godot); gear: :class:`Gear` integer (0 = keep). ``signals``:
-    the signal command to latch before these steps (None = keep the latched one)."""
+    the signal command to latch before these steps (None = keep the latched one).
+    ``traffic``: :func:`traffic_poses` at the end of these steps."""
     command = {"accel": float(accel), "steer": float(steer), "gear": int(gear), "emergency": bool(emergency)}
     if signals is not None:
         command["signals"] = {"turn_indicator": int(signals.turn_indicator),
                               "hazard_lights": bool(signals.hazard_lights)}
-    return {"type": "step", "n": int(n), "command": command}
+    msg = {"type": "step", "n": int(n), "command": command}
+    if traffic is not None:
+        msg["traffic"] = traffic
+    return msg
 
 
 def viz_request(planned=(), predicted=(), path=None, info: Optional[Dict] = None, path_gear=(),

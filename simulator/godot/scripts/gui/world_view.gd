@@ -20,6 +20,7 @@ const PAINT := Color(0.93, 0.94, 0.95)
 const CITY_GROUND := Color(0.29, 0.30, 0.27)
 const FACADE = preload("res://scripts/gui/facade.gdshader")
 const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
+const PAVING = preload("res://scripts/gui/paving.gdshader")
 
 var grid: MeshInstance3D
 var failed_layers: Array[String] = []   # world layers that could not be loaded (shown by the HUD)
@@ -215,10 +216,17 @@ static func _load_gltf(path: String) -> Node3D:
 				continue
 			if not done.has(m):
 				_sharpen(m)
-				if m.resource_name.begins_with("wall_"):
+				var mn := m.resource_name
+				if mn.begins_with("wall_"):
 					done[m] = _facade(m)
-				elif m.resource_name.begins_with("road_") or m.resource_name.begins_with("deck_"):
+				elif mn.begins_with("marking_"):
+					done[m] = _paint(m)
+				elif mn == "road_sidewalk" or mn == "ground_paving":
+					done[m] = _paving(m)
+				elif mn.begins_with("road_") or mn.begins_with("deck_") or mn == "kerb" or mn == "tactile":
 					done[m] = _surface(m)
+				elif mn.begins_with("ground_"):
+					done[m] = _grass(m)
 				elif m.resource_name.begins_with("terrain_"):
 					done[m] = _terrain(m)
 				else:
@@ -253,13 +261,47 @@ static func _terrain(m: BaseMaterial3D) -> Material:
 	return g
 
 
-## Walls without a photo texture: procedural storeys and windows (facade.gdshader).
+## Walls without a photo texture: procedural storeys and windows (facade.gdshader);
+## generated worlds name glass curtain walls (wall_glass) and houses (wall_house_*).
 static func _facade(m: BaseMaterial3D) -> Material:
 	var sm := ShaderMaterial.new()
 	sm.shader = FACADE
 	sm.set_shader_parameter("wall_color", m.albedo_color)
+	if m.resource_name == "wall_glass":
+		sm.set_shader_parameter("glazing", 1.0)
+		sm.set_shader_parameter("storey", 3.8)
+		sm.set_shader_parameter("bay", 1.6)
+	elif m.resource_name.begins_with("wall_house"):
+		sm.set_shader_parameter("storey", 2.9)
+		sm.set_shader_parameter("bay", 3.4)
 	sm.resource_name = m.resource_name
 	return sm
+
+
+## Road markings: paint with fine wear (the road's grain, lighter and smoother).
+static func _paint(m: BaseMaterial3D) -> Material:
+	var g := _ground_mat(m.albedo_color)
+	g.resource_name = m.resource_name
+	g.roughness = 0.62
+	return g
+
+
+## Sidewalks and plazas: interlocking paving blocks (paving.gdshader).
+static func _paving(m: BaseMaterial3D) -> Material:
+	var sm := ShaderMaterial.new()
+	sm.shader = PAVING
+	sm.set_shader_parameter("base_color", m.albedo_color)
+	sm.resource_name = m.resource_name
+	return sm
+
+
+## Lawns and gardens: grass colour with a coarse mottle.
+static func _grass(m: BaseMaterial3D) -> Material:
+	var g := _ground_mat(m.albedo_color)
+	g.resource_name = m.resource_name
+	g.uv1_scale = Vector3(0.25, 0.25, 0.25)
+	g.roughness = 0.95
+	return g
 
 
 ## Facades are seen at grazing angles: mipmaps + anisotropic filtering.

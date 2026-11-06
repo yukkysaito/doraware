@@ -9,7 +9,7 @@ from typing import Any, Dict, Optional
 
 import doraware.simulation.plugins.godot.frame as gf
 from doraware.interfaces import ControlCommand, SimulationScene, VehicleSignalCommand
-from doraware.simulation.backend import SimFrame, VizFrame
+from doraware.simulation.backend import SimFrame, TrafficAgents, TrafficFrame, VizFrame
 from doraware.simulation.plugins.godot.client import GodotSimulator
 
 
@@ -41,18 +41,26 @@ class GodotBackend:
             raise ValueError("simulation.keyboard_operator needs the GUI (doraware run --gui / doraware drive)")
         self.sim = GodotSimulator(sim_cfg, log_path=log_path, physics_hz=self.physics_hz)
         self.headless = self.sim.headless
+        self._signals: Dict = {}             # the signal states last sent
 
-    def reset(self, scene: SimulationScene, seed: int) -> SimFrame:
+    def reset(self, scene: SimulationScene, seed: int, traffic: Optional[TrafficAgents] = None) -> SimFrame:
         world = None
         if scene.world:
             from doraware.worlds.registry import require_world
             world = gf.world_request(*require_world(scene.world))
+        self._signals = dict(traffic.frame.signals) if traffic is not None else {}
         return to_frame(self.sim.reset(scene, self.actuator, self.physics_hz, seed, world=world,
-                                       keyboard_operator=self.keyboard_operator))
+                                       keyboard_operator=self.keyboard_operator, traffic=traffic))
 
-    def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None) -> SimFrame:
+    def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None,
+             traffic: Optional[TrafficFrame] = None) -> SimFrame:
+        poses = None
+        if traffic is not None:
+            changed = traffic.signals != self._signals        # signal states only when they change
+            self._signals = dict(traffic.signals)
+            poses = gf.traffic_poses(traffic, signals=changed)
         return to_frame(self.sim.step(n, command.target_acceleration, command.target_steering_angle,
-                                      int(command.gear_request), bool(command.emergency_stop), signals))
+                                      int(command.gear_request), bool(command.emergency_stop), signals, poses))
 
     def send_viz(self, viz: VizFrame) -> None:
         if not self.headless:

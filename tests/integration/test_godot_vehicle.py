@@ -565,3 +565,49 @@ def test_disconnect_raises_clear_error():
         for _ in range(3):
             s.step(1, 0.0, 0.0, 0)
     s.close()
+
+
+# ------------------------------------------------------------------ traffic
+def _traffic(rows_v, rows_p=()):
+    from doraware.simulation.backend import TrafficAgents, TrafficFrame
+    v = np.array(rows_v, float).reshape(-1, 5)
+    p = np.array(rows_p, float).reshape(-1, 5)
+    agents = TrafficAgents([{"id": k, "kind": "sedan", "cls": 1, "length": 4.5, "width": 1.8, "height": 1.5,
+                             "color": 0} for k in range(len(v))],
+                           [{"id": k, "height": 1.7, "look": 0} for k in range(len(p))], TrafficFrame(v, p, {}))
+    return agents
+
+
+def test_traffic_bodies_move_to_the_given_poses_and_collide(sim):
+    """The traffic's kinematic bodies follow the poses of each step (linearly within it);
+    one driven into the ego vehicle is a reported contact, by name."""
+    from doraware.simulation.backend import TrafficFrame
+    s = scene(0.0, 0.0, 0.0)
+    agents = _traffic([[-20.0, 0.0, 0.0, 5.0, 0]], [[0.0, 8.0, 0.0, 0.0, 0.15]])
+    sim.reset(s, actuator(), HZ, 0, traffic=agents)
+    contact = None
+    for k in range(200):                        # the car drives at 5 m/s along +x through the ego (at the origin)
+        x = -20.0 + 5.0 * (k + 1) * 2 * DT
+        st = sim.step(2, 0.0, 0.0, 0, traffic=gf.traffic_poses(TrafficFrame(
+            np.array([[x, 0.0, 0.0, 5.0, 0]]), np.array([[0.0, 8.0, 0.0, 0.0, 0.15]]), {})))
+        if contact is None and st["contacts"]:
+            contact = (st["time"], list(st["contact_names"]))
+    assert contact is not None and contact[1] == ["npc_sedan_0"]
+    # its front (x + 2.25) meets the ego's rear (-rear_overhang) at about t = (20 - 2.25 - 1.0) / 5
+    assert contact[0] == pytest.approx((20.0 - 2.25 - VP.rear_overhang) / 5.0, abs=0.15)
+
+
+def test_traffic_is_deterministic_in_the_simulator(sim):
+    from doraware.simulation.backend import TrafficFrame
+
+    def run():
+        sim.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, traffic=_traffic([[-15.0, 0.4, 0.1, 4.0, 0]]))
+        out = []
+        for k in range(100):
+            x = -15.0 + 4.0 * (k + 1) * 2 * DT
+            o = sim.step(2, 0.0, 0.0, 0, traffic=gf.traffic_poses(TrafficFrame(
+                np.array([[x, 0.4, 0.1, 4.0, 1]]), np.zeros((0, 5)), {"J0x": (0, 2)})))
+            o.pop("step_wall_time")
+            out.append(o)
+        return out
+    assert run() == run()

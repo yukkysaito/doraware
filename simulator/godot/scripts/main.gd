@@ -19,6 +19,7 @@ const Vehicle = preload("res://scripts/sim/vehicle.gd")
 const Actor = preload("res://scripts/sim/actor.gd")
 const WorldWalls = preload("res://scripts/sim/world_walls.gd")
 const WorldGround = preload("res://scripts/sim/world_ground.gd")
+const Traffic = preload("res://scripts/sim/traffic.gd")
 const Gui = preload("res://scripts/gui/gui.gd")
 const Menu = preload("res://scripts/gui/menu.gd")
 
@@ -43,6 +44,7 @@ var _chunk_t0 := 0
 var last_state: Dictionary = {}
 var world_walls: Node = null           # static walls of the scene's world (buildings, deck barriers)
 var world_ground: Node = null          # drivable ground of the scene's world (terrain, decks)
+var traffic: Node = null               # the world's NPC vehicles and pedestrians (sim/traffic.gd)
 var reset_error := ""                  # why the last reset could not build the scene ("" = fine)
 var keyboard_operator := false         # report the GUI keyboard's controls with each state
 
@@ -108,6 +110,10 @@ func _physics_process(_delta: float) -> void:
 			"step":
 				command = msg.get("command", {})
 				steps_left = int(msg.get("n", 1))
+				if traffic != null and msg.has("traffic"):
+					traffic.set_target(msg["traffic"], steps_left)
+					if gui != null and msg["traffic"].has("signals"):
+						gui.update_signals(msg["traffic"]["signals"])
 				_chunk_t0 = Time.get_ticks_usec()
 				if vehicle == null:
 					push_error("doraware_sim: step before reset")
@@ -137,6 +143,8 @@ func _physics_process(_delta: float) -> void:
 func _do_step() -> void:
 	for a in actors:
 		a.move_to((step_count + 1) * dt)     # actors at the pose of the end of this step
+	if traffic != null:
+		traffic.advance()
 	vehicle.physics_step(command)
 	step_count += 1
 	steps_left -= 1
@@ -204,6 +212,9 @@ func _reset(msg: Dictionary) -> void:
 	if world_ground != null:
 		world_ground.free()
 		world_ground = null
+	if traffic != null:
+		traffic.free()
+		traffic = null
 	reset_error = ""
 	var scene: Dictionary = msg.get("scene", {})
 	var world: Dictionary = scene.get("world", {})
@@ -226,6 +237,11 @@ func _reset(msg: Dictionary) -> void:
 		actor.setup(spec)          # pose before entering the world: no spurious contact at the origin
 		add_child(actor)
 		actors.append(actor)
+	if scene.has("traffic"):
+		traffic = Traffic.new()
+		traffic.name = "traffic"
+		add_child(traffic)
+		traffic.setup(scene["traffic"])     # first poses before the vehicle enters: no spurious contact
 	var init: Dictionary = msg.get("initial", {})
 	vehicle = Vehicle.new()
 	vehicle.name = "ego"
@@ -235,14 +251,15 @@ func _reset(msg: Dictionary) -> void:
 	add_child(vehicle)
 	if world_ground != null and reset_error == "" and not vehicle.follow_ground():
 		reset_error = "no world ground below the start pose"
-	if world_ground != null and reset_error == "" and (not obstacles.is_empty() or not actors.is_empty()):
+	if world_ground != null and reset_error == "" and (not obstacles.is_empty() or not actors.is_empty()
+			or traffic != null):
 		# they stand at height 0, not on the world's ground: refuse rather than simulate a different scene
-		reset_error = "obstacles and actors do not follow a world's ground yet (docs/worlds.md, limitations)"
+		reset_error = "obstacles, actors and traffic do not follow a world's ground yet (docs/worlds.md, limitations)"
 	if reset_error != "":
 		push_error("doraware_sim: " + reset_error)
 	vehicle.body_entered.connect(_on_body_entered)
 	if gui != null:
-		gui.build_scene(scene, msg.get("vehicle", {}), vehicle, actors, keyboard_operator)
+		gui.build_scene(scene, msg.get("vehicle", {}), vehicle, actors, keyboard_operator, traffic)
 
 
 func _make_obstacle(ob: Dictionary, idx: int) -> StaticBody3D:

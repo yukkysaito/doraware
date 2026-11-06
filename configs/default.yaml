@@ -165,6 +165,10 @@ simulation:
   screenshot_times: []           # [s, sim] GUI only: save PNGs into the run directory at these times
   screenshot_cameras: [top, chase]   # cameras per screenshot time (names of the backend; godot: top, chase, free, overview)
   keyboard_operator: false       # GUI only: report the keyboard's driving controls (OperatorInput; configs/drive.yaml)
+  traffic:                       # NPC vehicles and pedestrians of worlds with a lane graph (simulation/traffic)
+    vehicles: null               # null = the world's default (its definition's `traffic`), 0 = none
+    pedestrians: null
+    seed: 0                      # placement and routes
   godot:
     binary: tools/godot
     project_dir: simulator/godot

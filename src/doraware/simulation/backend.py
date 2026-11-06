@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Protocol, Sequence, Tuple
 
+import numpy as np
+
 from doraware.interfaces import (ControlCommand, LaneMap, OperatorInput, PerceivedObjects, SimulationScene,
                                  VehicleSignalCommand, VehicleSignalStatus, VehicleState)
 
@@ -44,6 +46,29 @@ class SimFrame:
 
 
 @dataclass
+class TrafficFrame:
+    """Poses of the traffic (simulation/traffic) at the end of a step, map frame, box
+    centres on the ground: ``vehicles`` rows (x, y, yaw, speed, lights: bit 0 brake,
+    bits 1-2 turn indicator 1 left / 2 right), ``pedestrians`` rows (x, y, yaw, speed,
+    z: the height of the ground under it, e.g. a raised sidewalk),
+    ``signals`` group -> (vehicle state, pedestrian state) (traffic/network.py codes)."""
+    vehicles: np.ndarray
+    pedestrians: np.ndarray
+    signals: Dict[str, Tuple[int, int]] = field(default_factory=dict)
+
+
+@dataclass
+class TrafficAgents:
+    """The traffic of a reset: one dict per vehicle (``id``, ``kind``, ``cls``,
+    ``length``, ``width``, ``height``, ``color``) and pedestrian (``id``, ``height``,
+    ``look``), and their first poses. The backend simulates them as kinematic bodies
+    moved to each step's poses; contacts with them count as collisions."""
+    vehicles: List[Dict]
+    pedestrians: List[Dict]
+    frame: TrafficFrame
+
+
+@dataclass
 class VizFrame:
     """Visualization overlay for GUI backends (map frame). ``path`` is sent only
     when it changed; ``info`` holds labelled values for the HUD."""
@@ -64,11 +89,13 @@ class SimulatorBackend(Protocol):
     headless: bool
     cameras: Sequence[str]                   # GUI camera names for screenshots (may be empty)
 
-    def reset(self, scene: SimulationScene, seed: int) -> SimFrame:
-        """Rebuild the world for ``scene`` (deterministically for a given seed)."""
+    def reset(self, scene: SimulationScene, seed: int, traffic: Optional[TrafficAgents] = None) -> SimFrame:
+        """Rebuild the world for ``scene`` (deterministically for a given seed), with ``traffic``."""
 
-    def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None) -> SimFrame:
-        """Apply ``command`` for ``n`` physics steps; ``signals`` is latched (None = keep)."""
+    def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None,
+             traffic: Optional[TrafficFrame] = None) -> SimFrame:
+        """Apply ``command`` for ``n`` physics steps; ``signals`` is latched (None = keep).
+        ``traffic``: the traffic's poses at the end of these steps (moved there linearly)."""
 
     def send_viz(self, viz: VizFrame) -> None:
         """Update the GUI overlay (no-op when headless)."""

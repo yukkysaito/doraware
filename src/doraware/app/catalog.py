@@ -20,6 +20,7 @@ def worlds() -> List[Dict[str, Any]]:
         m = prepared_world(name)
         out.append({"name": name, "title": d["title"], "prepared": m is not None,
                     "spawns": [s["name"] for s in d.get("spawn_points", [])],
+                    "generated": not data,           # made on this computer (no data to download)
                     "dataset": data.get("title", ""), "terms": data.get("terms", ""), "url": data.get("url", ""),
                     "attribution": list(m.attribution) if m is not None else []})
     return out

@@ -5,7 +5,9 @@ Owns the sim clock. In lockstep mode it waits for the control command of each
 controller tick (and the vehicle signal command of each planner tick) before
 advancing physics, which makes closed-loop runs deterministic and independent
 of host load and rendering. The backend (``simulation.backend``) only advances
-the world; it is created through simulation/registry.py."""
+the world; it is created through simulation/registry.py. The scene's traffic
+(simulation/traffic) is stepped here between chunks, seeing the ego vehicle at
+each chunk's start, and handed to the backend as poses."""
 from __future__ import annotations
 
 import dataclasses
@@ -18,6 +20,7 @@ from doraware.interfaces import (ControlCommand, ControlDebug, DiagnosticLevel, 
                                  ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory,
                                  PerceivedObjects, PlanningRequest, VehicleSignalCommand)
 from doraware.simulation.backend import SimFrame, SimulatorBackend, SimulatorDisconnected, VizFrame
+from doraware.simulation.traffic import ego_box, make_traffic
 from doraware.simulation.coordinator import StepCoordinator
 from doraware.simulation.ground_truth import scene_objects
 from doraware.simulation.registry import make_simulator
@@ -47,6 +50,7 @@ class Bridge:
         self.step = 0
         self.done = False
         self.scene: Optional[SimulationScene] = None
+        self.traffic = None       # simulation/traffic: NPC vehicles and pedestrians of the scene's world
         # control commands (keyed by stamp); a silent controller is not waited for again
         self.commands: Dict[int, ControlCommand] = {}
         self.cmd: Optional[ControlCommand] = None
@@ -157,7 +161,7 @@ class Bridge:
                 f.operator, header=self.rt.header(t, "operator_input", frame_id="base_link")))
         if self.coord.planner.is_tick(self.step):     # ground truth in the perception contract
             self.rt.send("ground_truth_objects", scene_objects(
-                self.scene, self.rt.header(t, "ground_truth_objects")))
+                self.scene, self.rt.header(t, "ground_truth_objects"), self.traffic))
         self.rt.send("sim_status", SimulationStatus(
             header=self.rt.header(t, "sim_status"), state=SimulationState.RUNNING, step_count=self.step,
             physics_dt=self.coord.dt, collision_count=f.contacts, collision_objects=",".join(f.contact_names),
@@ -278,7 +282,8 @@ class Bridge:
             unknown = [c for c in self.shot_cameras if c not in self.sim.cameras]
             if self.shots and unknown:
                 raise ValueError(f"simulation.screenshot_cameras: unknown {unknown}; available {list(self.sim.cameras)}")
-            self.frame = self.sim.reset(self.scene, self.seed)
+            self.traffic = make_traffic(self.scene)
+            self.frame = self.sim.reset(self.scene, self.seed, self.traffic.agents() if self.traffic else None)
             self.publish()
             wall0 = time.monotonic()
             while not self.done:
@@ -287,8 +292,12 @@ class Bridge:
                 if self.done:
                     break
                 n = self.coord.chunk(self.step)
+                traffic = None
+                if self.traffic is not None:     # the traffic moves on, seeing the ego at the chunk's start
+                    self.traffic.step(n * self.coord.dt, ego_box(self.frame.vehicle_state, self.scene.vehicle))
+                    traffic = self.traffic.frame()
                 try:
-                    self.frame = self.sim.step(n, cmd, signals)
+                    self.frame = self.sim.step(n, cmd, signals, traffic)
                     self.step += n
                     if self.coord.publishes_state(self.step):
                         self.publish()

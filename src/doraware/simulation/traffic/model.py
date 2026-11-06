@@ -1,0 +1,697 @@
+"""Traffic of a world: NPC vehicles and pedestrians on its lane graph and walkways
+(``network.py``), stepped by the sim bridge between physics chunks. Deterministic:
+the same network, counts, seed and ego motion give the same traffic.
+
+Vehicles (kinematic, along lane centre lines; synchronous update from one snapshot)
+
+* longitudinal: the Intelligent Driver Model (IDM) towards the most restrictive of:
+  the vehicle ahead on its route, red / yellow signals at stop lines (a vehicle that
+  cannot stop comfortably on yellow goes), conflicting junction traffic it must yield
+  to, pedestrians on crosswalks it crosses, a full exit lane (no blocking of the
+  junction), the ego vehicle in its corridor, and the curve speed ahead;
+* junctions: priority by movement (straight > near turn > far turn); among equals
+  the one that reaches the conflict first (then the lower id). A vehicle yields if a
+  vehicle is inside the conflict zone, or a priority vehicle will reach it within
+  ``T_GAP``; it waits before the zone (far turns wait inside the junction);
+* routes: at each junction a random movement allowed from its lane (seeded per vehicle);
+* lane changes (roads with lanes side by side, away from the junctions): to pass a
+  stopped ego vehicle or a slow vehicle, where the lane beside has room.
+
+Pedestrians walk the sidewalks, cross at crosswalks only on the walk signal (with
+time left to cross) and when no vehicle is on the crosswalk, keep to their side and
+follow slower pedestrians ahead.
+
+The ego vehicle is an obstacle to both; nothing here knows about the controller.
+"""
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field
+from typing import Dict, List, Optional, Tuple
+
+import numpy as np
+
+from doraware.interfaces import ObjectClass
+from doraware.simulation.backend import TrafficAgents, TrafficFrame
+from doraware.simulation.traffic.network import GREEN, WALK, YELLOW, TrafficNetwork
+
+# IDM
+ACCEL = 1.4               # [m/s^2]
+DECEL = 2.0               # [m/s^2] comfortable
+MAX_DECEL = 7.0           # [m/s^2]
+HEADWAY = 1.3             # [s]
+MIN_GAP = 2.0             # [m] at standstill behind a vehicle
+STOP_GAP = 0.5            # [m] at a stop line or a waiting point
+YELLOW_DECEL = 3.5        # [m/s^2] a vehicle that would need more goes on yellow
+LOOKAHEAD = 70.0          # [m]
+T_GAP = 4.5               # [s] a priority vehicle this close to a crossing conflict is waited for
+T_GAP_MERGE = 3.0         # [s] ... to a merge
+APPROACH = 45.0           # [m] vehicles farther from a connector are not considered
+DEADLOCK = 25.0           # [s] waiting for a conflict this long: only vehicles inside the zone count
+PED_CLEARANCE = 2.0       # [m] beside a vehicle's half lane on a crosswalk
+BESIDE = 15.0             # [m] vehicles on connectors leaving the same lane are checked this far
+PED_LOOK = 20.0           # [m] pedestrians on the road this far ahead are looked for
+LC_BLOCKED = 3.0          # [s] held up by a stopped ego vehicle this long: pass it in the lane beside
+LC_SLOW = 6.0             # [s] behind a slow vehicle this long: pass it
+LC_COOLDOWN = 10.0        # [s] between lane changes of a vehicle
+LC_RATE = 1.0             # [m/s] lateral speed of a lane change
+EGO_MARGIN = 0.4          # [m] lateral margin to the ego box
+
+VEHICLE_TYPES = (       # kind, class, length, width, height, share
+    ("sedan", ObjectClass.CAR, 4.5, 1.76, 1.45, 0.40),
+    ("kei", ObjectClass.CAR, 3.4, 1.48, 1.68, 0.22),
+    ("minivan", ObjectClass.CAR, 4.7, 1.72, 1.85, 0.14),
+    ("taxi", ObjectClass.CAR, 4.4, 1.70, 1.55, 0.09),
+    ("truck", ObjectClass.TRUCK, 6.6, 2.05, 2.9, 0.09),
+    ("bus", ObjectClass.BUS, 9.0, 2.3, 3.0, 0.05),        # a mid-size city bus
+)
+TURN_WEIGHTS = {"straight": 0.6, "near": 0.2, "far": 0.2, "": 1.0}
+
+
+@dataclass
+class Ego:
+    """The ego vehicle's box (centre, map frame) and speed."""
+    x: float
+    y: float
+    yaw: float
+    length: float
+    width: float
+    speed: float
+
+    def corners(self) -> np.ndarray:
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        hl, hw = self.length / 2, self.width / 2
+        loc = np.array([[hl, hw], [-hl, hw], [-hl, -hw], [hl, -hw]])
+        return np.column_stack([self.x + c * loc[:, 0] - s * loc[:, 1], self.y + s * loc[:, 0] + c * loc[:, 1]])
+
+    def distance(self, pts: np.ndarray) -> np.ndarray:
+        """Distance of points to the box (0 inside)."""
+        c, s = math.cos(self.yaw), math.sin(self.yaw)
+        d = pts - np.array([self.x, self.y])
+        u = np.abs(d[:, 0] * c + d[:, 1] * s) - self.length / 2
+        v = np.abs(-d[:, 0] * s + d[:, 1] * c) - self.width / 2
+        return np.hypot(np.maximum(u, 0.0), np.maximum(v, 0.0))
+
+
+@dataclass
+class Vehicle:
+    id: int
+    kind: str
+    cls: int
+    length: float
+    width: float
+    height: float
+    color: int
+    lane: int
+    s: float                       # centre, along the lane
+    v: float
+    v_factor: float
+    rng: random.Random
+    route: List[int] = field(default_factory=list)
+    go: Dict[int, bool] = field(default_factory=dict)   # stop lines passed on yellow (lane id)
+    a: float = 0.0
+    wait: float = 0.0              # [s] waiting for a conflict
+    conflict_wait: bool = False    # the last acceleration yields to a conflict
+    pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    indicator: int = 0             # 0 off, 1 left, 2 right
+    lat: float = 0.0               # [m] offset from the lane's centre line (+ left): changing lanes
+    from_lane: int = -1            # the lane it is changing from (still partly in it)
+    blocked: float = 0.0           # [s] held up behind a stopped ego vehicle or a slow vehicle
+    cooldown: float = 0.0          # [s] until it may change lanes again
+
+
+@dataclass
+class Pedestrian:
+    id: int
+    height: float
+    look: int                      # clothes / build variant for the GUI
+    edge: int
+    forward: bool
+    s: float
+    v_des: float
+    offset: float                  # [m] left of the walking direction
+    rng: random.Random
+    v: float = 0.0
+    waiting: bool = False
+    pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+    z: float = 0.0                 # [m] the ground under it: kerb height on sidewalks
+
+
+class TrafficModel:
+    def __init__(self, net: TrafficNetwork, vehicles: int, pedestrians: int, seed: int,
+                 ego: Optional[Ego] = None):
+        self.net = net
+        self.t = 0.0
+        self.rng = random.Random(seed * 1_000_003 + 17)
+        self.vehicles: List[Vehicle] = []
+        self.pedestrians: List[Pedestrian] = []
+        self.deadlock_breaks = 0       # waits for a conflict that hit DEADLOCK (quality metric)
+        self._spawn_vehicles(vehicles, ego)
+        self._spawn_pedestrians(pedestrians, ego)
+        for v in self.vehicles:
+            v.pose = net.lanes[v.lane].pose(v.s)
+        for p in self.pedestrians:
+            p.pose = self._ped_pose(p)
+            p.z = self._ped_z(p)
+
+    # ------------------------------------------------------------------ spawning
+    def _spawn_vehicles(self, n: int, ego: Optional[Ego]) -> None:
+        lanes = [ln for ln in self.net.road_lanes if ln.length > 15.0]
+        if not lanes or n <= 0:
+            return
+        weights = [ln.length for ln in lanes]
+        shares = [t[5] for t in VEHICLE_TYPES]
+        placed: Dict[int, List[Tuple[float, float]]] = {}
+        tries = 0
+        while len(self.vehicles) < n and tries < n * 200:
+            tries += 1
+            ln = self.rng.choices(lanes, weights)[0]
+            kind, cls, L, W, H, _ = self.rng.choices(VEHICLE_TYPES, shares)[0]
+            if ln.length < L + 8.0:
+                continue
+            s = self.rng.uniform(L / 2 + 1.0, ln.length - L / 2 - 1.0)
+            if any(abs(s - s2) < (L + L2) / 2 + 7.0 for s2, L2 in placed.get(ln.id, [])):
+                continue
+            x, y, _ = ln.pose(s)
+            if ego is not None and float(ego.distance(np.array([[x, y]]))[0]) < 15.0 + L / 2:
+                continue
+            vid = len(self.vehicles)
+            rng = random.Random(self.rng.getrandbits(32))
+            v0 = min(ln.speed_limit * 0.6, math.sqrt(2 * DECEL * max(ln.length - s - L / 2 - 3.0, 0.0)))
+            self.vehicles.append(Vehicle(vid, kind, int(cls), L, W, H, self.rng.randrange(1 << 16), ln.id, s,
+                                         v0, rng.uniform(0.85, 1.08), rng))
+            placed.setdefault(ln.id, []).append((s, L))
+
+    def _spawn_pedestrians(self, n: int, ego: Optional[Ego]) -> None:
+        w = self.net.walkways
+        side = [k for k, e in enumerate(w.edges) if e["kind"] == "sidewalk" and e["s"][-1] > 2.0]
+        if not side or n <= 0:
+            return
+        weights = [w.edges[k]["s"][-1] * w.edges[k]["weight"] for k in side]
+        tries = 0
+        while len(self.pedestrians) < n and tries < n * 50:
+            tries += 1
+            k = self.rng.choices(side, weights)[0]
+            e = w.edges[k]
+            s = self.rng.uniform(0.0, e["s"][-1])
+            rng = random.Random(self.rng.getrandbits(32))
+            p = Pedestrian(len(self.pedestrians), rng.uniform(1.52, 1.86), rng.randrange(1 << 16), k,
+                           rng.random() < 0.5, s, rng.uniform(1.05, 1.5), rng.uniform(0.25, 1.0), rng)
+            pose = self._ped_pose(p)
+            if ego is not None and float(ego.distance(np.array([pose[:2]]))[0]) < 6.0:
+                continue
+            p.v = p.v_des
+            self.pedestrians.append(p)
+
+    # ------------------------------------------------------------------ stepping
+    def step(self, dt: float, ego: Optional[Ego] = None) -> None:
+        """Advance by ``dt`` [s] (the ego at the start of the step)."""
+        t = self.t
+        occ: Dict[int, List[Vehicle]] = {}
+        for v in self.vehicles:
+            occ.setdefault(v.lane, []).append(v)
+            if v.from_lane >= 0:                     # changing lanes: still in the way of the old lane
+                occ.setdefault(v.from_lane, []).append(v)
+        for lst in occ.values():
+            lst.sort(key=lambda q: q.s)
+        for v in self.vehicles:
+            self._maybe_change_lane(v, occ, ego, dt)
+        on_cw: Dict[int, List[Pedestrian]] = {}
+        for p in self.pedestrians:
+            e = self.net.walkways.edges[p.edge]
+            if e["kind"] == "crosswalk" and not p.waiting:
+                on_cw.setdefault(e["crosswalk"], []).append(p)
+        by_edge: Dict[Tuple[int, bool], List[Pedestrian]] = {}
+        for p in self.pedestrians:
+            by_edge.setdefault((p.edge, p.forward), []).append(p)
+        on_road = np.array([p.pose[:2] for p in self.pedestrians if p.z == 0.0]).reshape(-1, 2)
+        accs = [self._accel(v, occ, on_cw, ego, t, on_road) for v in self.vehicles]
+        ped_v = [self._ped_speed(p, by_edge[(p.edge, p.forward)], ego, t) for p in self.pedestrians]
+        for v, a in zip(self.vehicles, accs):
+            self._advance(v, a, dt)
+        for p, sp in zip(self.pedestrians, ped_v):
+            self._walk(p, sp, dt, t + dt)
+        self.t = t + dt
+
+    # ------------------------------------------------------------------ vehicles
+    def _maybe_change_lane(self, v: Vehicle, occ, ego: Optional[Ego], dt: float) -> None:
+        """Change to a lane beside it (same road and direction) to pass a stopped ego vehicle
+        (after LC_BLOCKED) or a slow vehicle (after LC_SLOW), where the target lane has room;
+        never near the junctions or while changing."""
+        ln = self.net.lanes[v.lane]
+        if (not ln.adjacent or v.lat != 0.0 or v.cooldown > 0.0 or v.s < 10.0 or ln.length - v.s < 35.0):
+            v.blocked = 0.0
+            return
+        front = v.length / 2
+        held = False
+        if ego is not None and ego.speed < 1.0:
+            ob = self._box_obstacle(v, [(v.lane, -v.s)], front, ego)
+            held = ob is not None and ob[0] < 25.0
+        slow = False
+        ahead = [w for w in occ.get(v.lane, []) if w is not v and 0.0 < w.s - v.s < 30.0 and w.lane == v.lane]
+        if ahead:
+            w = min(ahead, key=lambda q: q.s)
+            slow = w.v < ln.speed_limit * v.v_factor - 3.0 and w.v < v.v + 1.0 and w.s < ln.length - 40.0
+        v.blocked = v.blocked + dt if (held or slow) else 0.0
+        if v.blocked < (LC_BLOCKED if held else LC_SLOW):
+            return
+        for target, off in sorted(ln.adjacent.items(), key=lambda kv: kv[0]):
+            if self._lane_has_room(v, target, ego):
+                v.from_lane, v.lane, v.lat = v.lane, target, -off
+                v.route = []
+                v.blocked, v.cooldown = 0.0, LC_COOLDOWN
+                return
+
+    def _lane_has_room(self, v: Vehicle, target: int, ego: Optional[Ego]) -> bool:
+        for w in self.vehicles:
+            if w is v or (w.lane != target and w.from_lane != target):
+                continue
+            behind = v.s - w.s
+            need_back = v.length / 2 + w.length / 2 + 6.0 + max(w.v - v.v, 0.0) * 2.5
+            need_front = v.length / 2 + w.length / 2 + 6.0
+            if -need_front < behind < need_back:
+                return False
+        if ego is not None:                            # the ego vehicle in that lane, near or coming
+            ln = self.net.lanes[target]
+            near = (ln.s > v.s - v.length - 8.0 - ego.speed * 2.5) & (ln.s < v.s + v.length + 8.0)
+            if near.any() and float(ego.distance(ln.points[near]).min()) < v.width / 2 + 0.3:
+                return False
+        return True
+
+    def _extend_route(self, v: Vehicle, ahead: float) -> List[Tuple[int, float]]:
+        """The lanes of the vehicle's route with the distance from its centre to their start."""
+        lanes = self.net.lanes
+        path = [(v.lane, -v.s)]
+        dist = lanes[v.lane].length - v.s
+        k = 0
+        while dist < ahead:
+            if k >= len(v.route):
+                last = path[-1][0] if k == 0 else v.route[-1]
+                succ = lanes[last].successors
+                if not succ:
+                    break
+                ws = [TURN_WEIGHTS.get(lanes[q].turn, 1.0) for q in succ]
+                v.route.append(succ[0] if len(succ) == 1 else v.rng.choices(succ, ws)[0])
+            nxt = v.route[k]
+            path.append((nxt, dist))
+            dist += lanes[nxt].length
+            k += 1
+        return path
+
+    def _pedestrian_obstacle(self, v: Vehicle, path, front: float, on_road: np.ndarray):
+        """The first pedestrian on the road (not on a sidewalk) in this vehicle's swept
+        corridor ahead (wider for long vehicles)."""
+        if not len(on_road):
+            return None
+        x, y, _ = v.pose
+        near = on_road[np.hypot(on_road[:, 0] - x, on_road[:, 1] - y) < PED_LOOK + v.length]
+        if not len(near):
+            return None
+        half = v.width / 2 + 0.6 + 0.15 * max(v.length - 5.0, 0.0)
+        lanes = self.net.lanes
+        for lid, off in path:
+            ln = lanes[lid]
+            d = off + ln.s - front
+            m = (d > -front) & (d < PED_LOOK)
+            if not m.any():
+                continue
+            pts = ln.points[m]
+            dist = np.min(np.linalg.norm(pts[:, None, :] - near[None, :, :2], axis=2), axis=1)
+            hit = np.nonzero(dist < half)[0]
+            if len(hit):
+                return (float(d[m][hit[0]]) - 1.0, 0.0, STOP_GAP)
+            if off > PED_LOOK:
+                break
+        return None
+
+    def _accel(self, v: Vehicle, occ, on_cw, ego: Optional[Ego], t: float, on_road=np.zeros((0, 2))) -> float:
+        net = self.net
+        lanes = net.lanes
+        front = v.length / 2
+        path = self._extend_route(v, LOOKAHEAD + front)
+        obstacles: List[Tuple[float, float, float]] = []      # gap from the front, its speed, standstill gap
+        conflict_wait = False
+        # vehicles ahead on the route, and vehicles on connectors leaving the same lane whose
+        # body is still in this vehicle's corridor (long vehicles sweep wide on turns)
+        for lid, off in path:
+            if lanes[lid].kind == "connector" and -BESIDE < off < APPROACH:
+                for pred in lanes[lid].predecessors:
+                    for sib in lanes[pred].successors:
+                        for w in occ.get(sib, []) if sib != lid else ():
+                            if w.s < BESIDE + w.length:
+                                ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, w.v))
+                                if ob is not None:
+                                    obstacles.append(ob)
+            ahead = [w for w in occ.get(lid, []) if w is not v and off + w.s > 0.0]
+            if lid == v.lane:
+                ahead = [w for w in ahead if w.s > v.s]
+            if ahead:
+                w = ahead[0]
+                obstacles.append((off + w.s - w.length / 2 - front, w.v, MIN_GAP))
+                break
+        # signals at stop lines (road lanes ending at a signalised junction)
+        for lid, off in path:
+            ln = lanes[lid]
+            if ln.kind != "road" or not ln.group:
+                continue
+            gap = off + ln.length - front
+            if gap < 0.0:
+                continue                      # over the line: committed
+            state = net.signals.vehicle(ln.group, t)
+            if state == GREEN:
+                v.go.pop(lid, None)
+                continue
+            if v.go.get(lid):
+                continue
+            if lid == v.lane and state == YELLOW and v.v * v.v > 2 * YELLOW_DECEL * gap:
+                v.go[lid] = True              # too close to stop: clear the junction
+                continue
+            obstacles.append((gap, 0.0, STOP_GAP))
+        # junction conflicts, crosswalks, a full exit lane
+        for idx, (lid, off) in enumerate(path):
+            ln = lanes[lid]
+            if ln.kind != "connector" or off > APPROACH:
+                continue
+            for (other, s0, s1, o0, o1, merge) in ln.conflicts:
+                my_front = front - off                          # s of my front on this connector
+                my_rear = -v.length / 2 - off
+                if my_rear > s1:
+                    continue
+                inside = my_front >= s0
+                if inside:
+                    continue
+                t_v = (s0 - my_front) / max(v.v, 0.5)
+                for w, w_front in self._approaching(other, occ, t):
+                    w_rear = w_front - w.length
+                    if w_rear > o1:
+                        continue
+                    if w_front >= o0:
+                        must = True                             # it is in the zone
+                    else:
+                        if v.wait > DEADLOCK:
+                            continue
+                        t_w = (o0 - w_front) / max(w.v, 0.5)
+                        prio = (lanes[other].rank > ln.rank or
+                                (lanes[other].rank == ln.rank and (t_w, w.id) < (t_v, v.id)))
+                        must = prio and t_w < (T_GAP_MERGE if merge else T_GAP)
+                    if must:
+                        obstacles.append((off + s0 - front - 1.0, 0.0, STOP_GAP))
+                        conflict_wait = True
+                        break
+            for (cw, s0, s1, pt) in ln.crossings:
+                peds = on_cw.get(cw)
+                if not peds:
+                    continue
+                if front - off > s1:
+                    continue
+                pts = net.crosswalks[cw]["points"]
+                along = (pts[1] - pts[0]) / max(np.linalg.norm(pts[1] - pts[0]), 1e-9)
+                t_clear = (s1 - (front - off) + v.length) / max(v.v, 1.0)   # until this vehicle is across
+                band = ln.width / 2 + PED_CLEARANCE + 0.5 * max(v.length - 5.0, 0.0)   # long vehicles sweep wider
+                for p in peds:
+                    d0 = float(np.dot(np.asarray(p.pose[:2]) - pt, along))
+                    d1 = d0 + p.v * float(math.cos(p.pose[2]) * along[0] + math.sin(p.pose[2]) * along[1]) * t_clear
+                    if min(abs(d0), abs(d1)) < band or d0 * d1 < 0.0:
+                        if off + s0 - front - 1.0 > -1.0:
+                            obstacles.append((off + s0 - front - 1.0, 0.0, STOP_GAP))
+                        break
+            if idx > 0 and lanes[path[idx - 1][0]].kind == "road" and ln.successors:
+                stop_gap = off - front                          # the stop line: the connector's start
+                if stop_gap > 0.3:
+                    exit_lane = lanes[ln.successors[0]]
+                    room = min([w.s - w.length / 2 for w in occ.get(exit_lane.id, [])], default=exit_lane.length)
+                    for q in exit_lane.predecessors:            # vehicles on their way into it take room too
+                        room -= sum(w.length + MIN_GAP for w in occ.get(q, []) if w is not v)
+                    if room < v.length + MIN_GAP:
+                        obstacles.append((stop_gap, 0.0, STOP_GAP))
+            break                                               # only the next connector
+        if ego is not None:
+            ob = self._box_obstacle(v, path, front, ego)
+            if ob is not None:
+                obstacles.append(ob)
+        ob = self._pedestrian_obstacle(v, path, front, on_road)
+        if ob is not None:
+            obstacles.append(ob)
+        v0 = self._desired_speed(v, path, front)
+        a = ACCEL * (1.0 - (v.v / max(v0, 0.1)) ** 4) if v.v < v0 * 1.5 else -DECEL
+        for gap, vo, s0g in obstacles:
+            if gap <= 0.05:
+                a = min(a, -MAX_DECEL)
+                continue
+            s_star = s0g + v.v * HEADWAY + v.v * (v.v - vo) / (2 * math.sqrt(ACCEL * DECEL))
+            a = min(a, ACCEL * (1.0 - (v.v / max(v0, 0.1)) ** 4 - (max(s_star, s0g) / gap) ** 2))
+        v.conflict_wait = conflict_wait
+        return max(a, -MAX_DECEL)
+
+    def _approaching(self, lid: int, occ, t: float):
+        """Vehicles on connector ``lid`` or about to take it, with their front's s on it."""
+        lanes = self.net.lanes
+        out = [(w, w.s + w.length / 2) for w in occ.get(lid, [])]
+        for pred in lanes[lid].predecessors:
+            p = lanes[pred]
+            state = self.net.signals.vehicle(p.group, t) if p.group else GREEN
+            for w in occ.get(pred, []):
+                if not w.route or w.route[0] != lid:
+                    continue
+                dist = p.length - w.s - w.length / 2
+                if dist > APPROACH:
+                    continue
+                if dist > 0.0 and state != GREEN and not w.go.get(pred):
+                    continue                  # it will stop at its stop line
+                out.append((w, -dist))
+        return out
+
+    def _desired_speed(self, v: Vehicle, path, front: float) -> float:
+        lanes = self.net.lanes
+        best = lanes[v.lane].speed_limit
+        reach = v.v * v.v / (2 * DECEL) + 10.0
+        for lid, off in path:
+            if off > reach:
+                break
+            ln = lanes[lid]
+            d = off + ln.s - front
+            m = d > -v.length
+            if m.any():
+                best = min(best, float(np.min(np.sqrt(ln.vmax[m] ** 2 + 2 * DECEL * np.maximum(d[m], 0.0)))))
+        return best * v.v_factor
+
+    def _box_obstacle(self, v: Vehicle, path, front: float, box: Ego):
+        """A box (the ego, another vehicle) in this vehicle's corridor ahead: (gap, its speed
+        along the path, standstill gap), or None."""
+        x, y, _ = v.pose
+        if math.hypot(box.x - x, box.y - y) > LOOKAHEAD + 10.0:
+            return None
+        lanes = self.net.lanes
+        for lid, off in path:
+            ln = lanes[lid]
+            d = off + ln.s - front
+            m = (d > -front) & (d < LOOKAHEAD)
+            if not m.any():
+                continue
+            dist = box.distance(ln.points[m])
+            hit = np.nonzero(dist < v.width / 2 + EGO_MARGIN)[0]
+            if len(hit):
+                k = hit[0]
+                h = ln.heading[m][k]
+                vo = max(box.speed * math.cos(box.yaw - h), 0.0)
+                return (float(d[m][k]) - 0.5, vo, MIN_GAP)
+        return None
+
+    def _advance(self, v: Vehicle, a: float, dt: float) -> None:
+        lanes = self.net.lanes
+        v_new = max(v.v + a * dt, 0.0)
+        v.s += (v.v + v_new) / 2.0 * dt
+        v.a = a
+        v.wait = v.wait + dt if v.conflict_wait and v_new < 0.1 else 0.0
+        if v.wait > DEADLOCK and v.wait - dt <= DEADLOCK:
+            self.deadlock_breaks += 1
+        v.v = v_new
+        while v.s > lanes[v.lane].length and v.route:
+            v.s -= lanes[v.lane].length
+            v.go.pop(v.lane, None)                     # a decision at a stop line holds for one passage
+            v.lane = v.route.pop(0)
+        v.cooldown = max(v.cooldown - dt, 0.0)
+        lat_rate = 0.0
+        if v.lat != 0.0:                               # drift to the new lane's centre (about 3 s)
+            lat_rate = max(min(-v.lat * 1.1, LC_RATE), -LC_RATE)
+            v.lat += lat_rate * dt
+            if abs(v.lat) < 0.03:
+                v.lat, v.from_lane = 0.0, -1
+            elif abs(v.lat) < lanes[v.lane].width * 0.45:
+                v.from_lane = -1                       # clear of the old lane
+        x, y, yaw = lanes[v.lane].pose(v.s)
+        if v.lat != 0.0:
+            x, y = x - math.sin(yaw) * v.lat, y + math.cos(yaw) * v.lat
+            yaw += math.atan2(lat_rate, max(v.v, 2.0))
+        v.pose = (x, y, yaw)
+        v.indicator = 0
+        if lat_rate != 0.0 and abs(v.lat) > 0.3:
+            v.indicator = 2 if v.lat > 0 else 1       # moving right / left
+        nxt = [lanes[q] for q in [v.lane] + v.route[:2] if lanes[q].kind == "connector"]
+        if nxt and nxt[0].turn in ("near", "far"):
+            dist = 0.0 if nxt[0].id == v.lane else lanes[v.lane].length - v.s
+            if dist < 30.0:
+                left = (nxt[0].turn == "near") == (self.net.drive_side == "left")
+                v.indicator = 1 if left else 2
+
+    # ------------------------------------------------------------------ pedestrians
+    def _ped_pose(self, p: Pedestrian) -> Tuple[float, float, float]:
+        e = self.net.walkways.edges[p.edge]
+        s = p.s if p.forward else e["s"][-1] - p.s
+        pts, ss = e["points"], e["s"]
+        s = min(max(s, 0.0), ss[-1])
+        k = min(max(int(np.searchsorted(ss, s, side="right")) - 1, 0), len(ss) - 2)
+        f = (s - ss[k]) / max(ss[k + 1] - ss[k], 1e-9)
+        q = pts[k] + f * (pts[k + 1] - pts[k])
+        d = pts[k + 1] - pts[k]
+        if not p.forward:
+            d = -d
+        yaw = math.atan2(d[1], d[0])
+        nx, ny = -math.sin(yaw), math.cos(yaw)
+        off = p.offset if e["kind"] == "sidewalk" else p.offset * 0.5
+        return float(q[0] + nx * off), float(q[1] + ny * off), yaw
+
+    def _ped_speed(self, p: Pedestrian, same_edge: List[Pedestrian], ego: Optional[Ego], t: float) -> float:
+        w = self.net.walkways
+        e = w.edges[p.edge]
+        if p.waiting:
+            if self._can_cross(e, p, ego, t):
+                p.waiting = False
+            else:
+                return 0.0
+        v = p.v_des
+        if e["kind"] == "crosswalk":
+            if self.net.signals.pedestrian(self.net.crosswalks[e["crosswalk"]]["group"], t) != WALK:
+                v *= 1.35                                   # hurry across
+            if self._vehicle_ahead(p, 1.6, ego):
+                return 0.0
+        for q in same_edge:                                 # a slower pedestrian just ahead on the same side
+            if q is p or abs(q.offset - p.offset) > 0.45:
+                continue
+            gap = q.s - p.s
+            if 0.0 < gap < 1.6:
+                v = min(v, q.v if gap > 0.9 else 0.0)
+        return v
+
+    def _vehicle_ahead(self, p: Pedestrian, dist: float, ego: Optional[Ego]) -> bool:
+        x, y, yaw = p.pose
+        probe = np.array([[x + math.cos(yaw) * dist * f, y + math.sin(yaw) * dist * f] for f in (0.0, 0.5, 1.0)])
+        if ego is not None and float(ego.distance(probe).min()) < 0.6:
+            return True
+        for v in self.vehicles:
+            vx, vy, vyaw = v.pose
+            if abs(vx - x) > 8.0 or abs(vy - y) > 8.0:
+                continue
+            box = Ego(vx, vy, vyaw, v.length, v.width, v.v)
+            if float(box.distance(probe).min()) < 0.6:
+                return True
+        return False
+
+    def _can_cross(self, e: dict, p: Pedestrian, ego: Optional[Ego], t: float) -> bool:
+        cw = self.net.crosswalks[e["crosswalk"]]
+        sig = self.net.signals
+        length = float(e["s"][-1])
+        if sig.pedestrian(cw["group"], t) != WALK or sig.remaining_walk(cw["group"], t) < length / p.v_des * 0.6:
+            return False
+        poly = cw["polygon"]
+        c = poly.mean(axis=0)
+        r = float(np.max(np.linalg.norm(poly - c, axis=1))) + 1.5
+        boxes = [Ego(*v.pose, v.length, v.width, v.v) for v in self.vehicles
+                 if abs(v.pose[0] - c[0]) < r + 6 and abs(v.pose[1] - c[1]) < r + 6]
+        if ego is not None:
+            boxes.append(ego)
+        for b in boxes:          # a vehicle on it, or moving close to it (it may sweep across)
+            if _box_hits_quad(b, poly, 0.8) or (b.speed > 0.3 and _box_hits_quad(b, poly, 3.0)):
+                return False
+        return True
+
+    def _walk(self, p: Pedestrian, v: float, dt: float, t: float) -> None:
+        w = self.net.walkways
+        p.v = v
+        p.s += v * dt
+        e = w.edges[p.edge]
+        if p.s >= e["s"][-1]:
+            node = e["b"] if p.forward else e["a"]
+            options = [k for k in w.at_node.get(node, []) if k != p.edge]
+            if not options:
+                options = [p.edge]
+            cross = [k for k in options if w.edges[k]["kind"] == "crosswalk"]
+            walk = [k for k in options if w.edges[k]["kind"] != "crosswalk"]
+            if cross and (not walk or p.rng.random() < 0.45):
+                nxt = p.rng.choice(cross)
+            else:
+                nxt = p.rng.choice(walk or options)
+            ne = w.edges[nxt]
+            p.forward = ne["a"] == node
+            p.s = 0.0
+            p.edge = nxt
+            p.waiting = ne["kind"] == "crosswalk"
+        p.pose = self._ped_pose(p)
+        p.z = self._ped_z(p)
+
+    def _ped_z(self, p: Pedestrian) -> float:
+        e = self.net.walkways.edges[p.edge]
+        s = p.s if p.forward else e["s"][-1] - p.s
+        return self.net.walkways.kerb if any(a - 1e-6 <= s <= b + 1e-6 for a, b in e["raised"]) else 0.0
+
+    # ------------------------------------------------------------------ outputs
+    def frame(self, signals: bool = True) -> TrafficFrame:
+        """Poses now (``signals``: with the signal states)."""
+        veh = np.array([[*v.pose, v.v, (1 if v.a < -0.6 or v.v < 0.05 else 0) | (v.indicator << 1)]
+                        for v in self.vehicles], dtype=float).reshape(-1, 5)
+        ped = np.array([[*p.pose, p.v, p.z] for p in self.pedestrians], dtype=float).reshape(-1, 5)
+        return TrafficFrame(veh, ped, self.signal_states() if signals else {})
+
+    def agents(self) -> TrafficAgents:
+        return TrafficAgents(
+            [{"id": v.id, "kind": v.kind, "cls": v.cls, "length": v.length, "width": v.width, "height": v.height,
+              "color": v.color} for v in self.vehicles],
+            [{"id": p.id, "height": round(p.height, 3), "look": p.look} for p in self.pedestrians], self.frame())
+
+    def signal_states(self) -> Dict[str, Tuple[int, int]]:
+        """Each signal group's (vehicle state, pedestrian state) now."""
+        sig = self.net.signals
+        return {g: (sig.vehicle(g, self.t), sig.pedestrian(g, self.t)) for g in sorted(sig.groups)}
+
+    def objects(self) -> Dict[str, np.ndarray]:
+        """Ground truth of every vehicle and pedestrian (box centres, map frame): the
+        fields of ``PerceivedObjects`` (ids: vehicles 0.., pedestrians after them)."""
+        vs, ps = self.vehicles, self.pedestrians
+        n = len(vs) + len(ps)
+        out = {k: np.zeros(n) for k in ("x", "y", "z", "yaw", "length", "width", "height", "velocity_x",
+                                        "velocity_y", "yaw_rate")}
+        cls = np.zeros(n, dtype=np.int8)
+        for i, v in enumerate(vs):
+            x, y, yaw = v.pose
+            out["x"][i], out["y"][i], out["yaw"][i] = x, y, yaw
+            out["length"][i], out["width"][i], out["height"][i] = v.length, v.width, v.height
+            out["z"][i] = v.height / 2
+            out["velocity_x"][i], out["velocity_y"][i] = v.v * math.cos(yaw), v.v * math.sin(yaw)
+            cls[i] = v.cls
+        for j, p in enumerate(ps):
+            i = len(vs) + j
+            x, y, yaw = p.pose
+            out["x"][i], out["y"][i], out["yaw"][i] = x, y, yaw
+            out["length"][i], out["width"][i], out["height"][i] = 0.5, 0.5, p.height
+            out["z"][i] = p.z + p.height / 2
+            out["velocity_x"][i], out["velocity_y"][i] = p.v * math.cos(yaw), p.v * math.sin(yaw)
+            cls[i] = int(ObjectClass.PEDESTRIAN)
+        out["classification"] = cls
+        out["object_id"] = np.arange(n, dtype=np.int64)
+        return out
+
+
+def _box_hits_quad(b: Ego, quad: np.ndarray, margin: float) -> bool:
+    """Whether a box comes within ``margin`` of a convex quad (corners in order)."""
+    corners = b.corners()
+    axes = []                                   # separating axis test, with the margin as slack
+    for poly in (corners, quad):
+        for k in range(4):
+            e = poly[(k + 1) % 4] - poly[k]
+            axes.append(np.array([-e[1], e[0]]) / max(np.linalg.norm(e), 1e-9))
+    for ax in axes:
+        pa, pb = corners @ ax, quad @ ax
+        if pa.max() + margin < pb.min() or pb.max() + margin < pa.min():
+            return False
+    return True

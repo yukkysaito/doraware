@@ -12,6 +12,8 @@ const CameraRig = preload("res://scripts/gui/camera_rig.gd")
 const Hud = preload("res://scripts/gui/hud.gd")
 const Operator = preload("res://scripts/gui/operator.gd")
 const Menu = preload("res://scripts/gui/menu.gd")
+const StreetView = preload("res://scripts/gui/street_view.gd")
+const TrafficView = preload("res://scripts/gui/traffic_view.gd")
 
 signal quit_requested         # a choice in the menu (Esc) ends the run: close the window normally
 
@@ -29,6 +31,8 @@ const CLASS_NAMES := ["unknown", "car", "truck", "bus", "motorcycle", "bicycle",
 	"static"]
 
 var world := WorldView.new()
+var street := StreetView.new()      # street furniture and signal lamps of a world
+var traffic_view := TrafficView.new()   # models of the world's traffic
 var car: Node3D = null      # car model, rebuilt under each new physics body
 var rig := CameraRig.new()
 var hud := Hud.new()
@@ -53,6 +57,8 @@ var _menu: CanvasLayer = null
 
 func _ready() -> void:
 	add_child(world)
+	world.add_child(street)
+	add_child(traffic_view)
 	world.add_child(_object_labels)
 	for m in [_lanes_mesh, _path_mesh, _trail_mesh, _traj_mesh, _pred_mesh, _objects_mesh]:
 		var mi := MeshInstance3D.new()
@@ -110,8 +116,12 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Reset: rebuild the world, the car model and the actor models for the new scene.
 func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Array = [],
-		keyboard_operator: bool = false) -> void:
+		keyboard_operator: bool = false, traffic: Node = null) -> void:
 	world.build(scene, vp, vehicle.global_transform)
+	street.build(scene.get("world", {}).get("furniture", {}))
+	traffic_view.build(traffic)
+	if traffic != null:
+		street.update_signals(traffic.signals)
 	operator.enabled = keyboard_operator
 	operator.reset()
 	hud.set_manual(keyboard_operator)
@@ -145,6 +155,11 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	var z1 := float(bounds[3])
 	rig.set_target(vehicle, Vector3((x0 + x1) / 2.0, 0, (z0 + z1) / 2.0), Vector2(x1 - x0, z1 - z0))
 	hud.set_limits(float(vp.get("max_acceleration", 1.5)), float(vp.get("max_deceleration", 3.0)))
+
+
+## Signal states of the world's traffic (group -> [vehicle, pedestrian]; those that changed).
+func update_signals(states: Dictionary) -> void:
+	street.update_signals(states)
 
 
 ## `viz` request: overlays and HUD values (map data already in the Godot frame).

@@ -50,6 +50,12 @@ class SimulationScene:
     are static walls (contacts count as collisions), and the vehicle follows
     its ground (terrain, bridges, decks). The world shares the map frame of
     the scene. Empty: no world (flat ground only).
+
+    **Traffic** (``traffic_vehicles`` NPC vehicles, ``traffic_pedestrians``
+    pedestrians, placed and routed from ``traffic_seed``) runs on the world's lane
+    graph, signals and walkways (its manifest's ``traffic``; simulation/traffic):
+    unlike actors it reacts to the signals, to itself and to the ego vehicle.
+    Contacts with it count as collisions. 0 / 0: no traffic.
     """
     header: Header = field(default_factory=Header)
     scenario_id: str = ""
@@ -77,3 +83,6 @@ class SimulationScene:
     waypoint_y: F64Array = field(default_factory=lambda: np.zeros(0))
     waypoint_yaw: F64Array = field(default_factory=lambda: np.zeros(0))
     world: str = ""
+    traffic_vehicles: int = 0
+    traffic_pedestrians: int = 0
+    traffic_seed: int = 0

@@ -12,13 +12,31 @@ from doraware.interfaces import Header, ObjectClass, PerceivedObjects, Simulatio
 from doraware.simulation.actors import actor_states
 
 ACTOR_ID_OFFSET = 1_000_000   # ground-truth id of actor k = ACTOR_ID_OFFSET + actor_id[k]
+TRAFFIC_ID_OFFSET = 2_000_000  # ground-truth id of traffic object k (its vehicles, then its pedestrians)
 
 
-def scene_objects(scene: SimulationScene, header: Header) -> PerceivedObjects:
+def scene_objects(scene: SimulationScene, header: Header, traffic=None) -> PerceivedObjects:
     """Objects of the scene at ``header.stamp``: the static obstacles (ids =
-    obstacle index, class STATIC_OBSTACLE, box bottom on the ground) and the
-    actors at their scripted pose and velocity (ids = ACTOR_ID_OFFSET + actor id).
-    All tracked, with probability 1."""
+    obstacle index, class STATIC_OBSTACLE, box bottom on the ground), the
+    actors at their scripted pose and velocity (ids = ACTOR_ID_OFFSET + actor id)
+    and the traffic (``simulation.traffic.model.TrafficModel``, at its current
+    time: ids = TRAFFIC_ID_OFFSET + k). All tracked, with probability 1."""
+    out = _scripted(scene, header)
+    if traffic is None:
+        return out
+    o = traffic.objects()
+    keys = ("x", "y", "z", "yaw", "length", "width", "height", "velocity_x", "velocity_y", "yaw_rate")
+    m = len(o["x"])
+    return PerceivedObjects(
+        header=header,
+        object_id=np.concatenate([out.object_id, o["object_id"] + TRAFFIC_ID_OFFSET]).astype(np.int64),
+        classification=np.concatenate([out.classification, o["classification"]]).astype(np.int8),
+        class_probability=np.concatenate([out.class_probability, np.ones(m)]),
+        existence_probability=np.concatenate([out.existence_probability, np.ones(m)]),
+        **{k: np.concatenate([getattr(out, k), o[k]]) for k in keys})
+
+
+def _scripted(scene: SimulationScene, header: Header) -> PerceivedObjects:
     n = len(scene.obstacles_cx)
     h = float(scene.obstacle_height)
     states = actor_states(scene, to_sec(header.stamp))
