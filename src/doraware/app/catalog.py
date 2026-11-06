@@ -9,6 +9,8 @@ from doraware.core.config import REPO_ROOT
 from doraware.worlds.registry import available_worlds, load_definition, prepared_world
 
 ROAD_CONFIG = "configs/road.yaml"
+TOWN_CONFIG = "configs/town.yaml"
+TOWN_PARKING_CONFIG = "configs/town_parking.yaml"
 
 
 def worlds() -> List[Dict[str, Any]]:
@@ -32,6 +34,13 @@ def scenarios() -> List[Dict[str, Any]]:
     out = [{"id": sid, "source": "parking", "title": f"Parking {sid}", "config": ""} for sid in fixed_scenario_ids()]
     out += [{"id": sid, "source": "road", "title": f"{sid}: {text}", "config": ROAD_CONFIG}
             for sid, text in descriptions().items()]
+    if prepared_world("town") is not None:          # the town's scenarios need the generated town
+        from doraware.evaluation.scenarios.town import ROUTES
+        from doraware.evaluation.scenarios.town_parking import SCENES
+        out += [{"id": sid, "source": "town", "title": f"{sid}: {r[0]}", "config": TOWN_CONFIG}
+                for sid, r in sorted(ROUTES.items())]
+        out += [{"id": sid, "source": "town", "title": f"{sid}: parking, {s[0][0].lower()}{s[0][1:]}",
+                 "config": TOWN_PARKING_CONFIG} for sid, s in sorted(SCENES.items())]
     return out
 
 

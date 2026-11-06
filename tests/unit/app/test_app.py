@@ -165,3 +165,13 @@ def test_a_choice_is_taken_once_and_atomically(session):
     session.choice.write_text(json.dumps({"action": "menu"}))
     assert session.take_choice() == {"action": "menu"}
     assert session.take_choice() is None and not session.choice.with_suffix(".taken").exists()
+
+
+def test_the_catalog_offers_the_town_scenarios_once_the_town_is_prepared(tmp_path, monkeypatch):
+    from doraware.app.catalog import scenarios
+    from doraware.worlds.cli import prepare
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert not [s for s in scenarios() if s["source"] == "town"]
+    assert prepare("town") == 0
+    town = {s["id"]: s["config"] for s in scenarios() if s["source"] == "town"}
+    assert town["T1"] == "configs/town.yaml" and town["P3"] == "configs/town_parking.yaml" and len(town) == 7

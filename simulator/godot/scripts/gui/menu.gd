@@ -28,6 +28,7 @@ var _root := Control.new()
 var _worlds := VBoxContainer.new()
 var _parking := ItemList.new()
 var _road := ItemList.new()
+var _town := ItemList.new()
 var _status: Label
 var _tabs := TabContainer.new()
 var _poll := 0.0
@@ -88,7 +89,7 @@ func _ready() -> void:
 	var watch := HBoxContainer.new()
 	watch.name = "Watch a scenario"
 	watch.add_theme_constant_override("separation", 12)
-	for pair in [["Parking", _parking], ["Road", _road]]:
+	for pair in [["Parking", _parking], ["Road", _road], ["Town (autonomous, parking)", _town]]:
 		var col := VBoxContainer.new()
 		col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var l := Hud._style_label(Label.new(), 14, Hud.MUTED)
@@ -161,8 +162,10 @@ func reload() -> void:
 		_worlds.add_child(_world_row(w))
 	_parking.clear()
 	_road.clear()
+	_town.clear()
 	for s in catalog.get("scenarios", []):
-		var list := _parking if str(s.get("source", "")) == "parking" else _road
+		var src := str(s.get("source", ""))
+		var list := _parking if src == "parking" else (_town if src == "town" else _road)
 		var i := list.add_item(str(s.get("title", s.get("id", ""))))
 		list.set_item_metadata(i, s)
 	if catalog.is_empty():

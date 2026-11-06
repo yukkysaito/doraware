@@ -79,8 +79,8 @@ doraware replay states results/runs/<run>/<scenario>               # offline met
 doraware                             # a menu in the simulator's window: drive a city, watch a scenario
 ```
 
-Pick a city and a spawn point and drive it with the keyboard, or watch a parking or road scenario in
-real time. A city that is not prepared yet has a **Prepare** button: a PLATEAU city shows its data
+Pick a city and a spawn point and drive it with the keyboard, or watch a parking, road or town scenario
+(autonomous drives and parking in the generated town, once it is prepared) in real time. A city that is not prepared yet has a **Prepare** button: a PLATEAU city shows its data
 and terms first (it downloads the needed part of the data and converts it on your machine, about a
 minute or two); the generated doraware Town is made in a second.
 **Esc** opens the menu from inside a drive or scenario to switch to another one; closing the window
