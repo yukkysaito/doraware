@@ -719,6 +719,16 @@ class TrafficModel:
               "color": v.color} for v in self.vehicles],
             [{"id": p.id, "height": round(p.height, 3), "look": p.look} for p in self.pedestrians], self.frame())
 
+    def lights(self) -> Tuple[np.ndarray, np.ndarray]:
+        """Each stop line's light now: the ids of the road lanes ending at one and their
+        ``TrafficLightState`` (GREEN 1, YELLOW 2, RED 3)."""
+        ids, states = [], []
+        for ln in self.net.lanes:
+            if ln.kind == "road" and ln.group:
+                ids.append(ln.id)
+                states.append(1 + self.net.signals.vehicle(ln.group, self.t))
+        return np.array(ids, dtype=np.int64), np.array(states, dtype=np.int8)
+
     def signal_states(self) -> Dict[str, Tuple[int, int]]:
         """Each signal group's (vehicle state, pedestrian state) now."""
         sig = self.net.signals

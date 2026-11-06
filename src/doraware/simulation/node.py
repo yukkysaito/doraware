@@ -18,7 +18,7 @@ from typing import Callable, Dict, Optional
 from doraware.core.node import NodeRuntime
 from doraware.interfaces import (ControlCommand, ControlDebug, DiagnosticLevel, Gear, PlanningResult,
                                  ScenarioDone, SimulationScene, SimulationState, SimulationStatus, Trajectory,
-                                 PerceivedObjects, PlanningRequest, VehicleSignalCommand)
+                                 PerceivedObjects, PlanningRequest, TrafficLights, VehicleSignalCommand)
 from doraware.simulation.backend import SimFrame, SimulatorBackend, SimulatorDisconnected, VizFrame
 from doraware.simulation.traffic import ego_box, make_traffic
 from doraware.simulation.coordinator import StepCoordinator
@@ -163,6 +163,10 @@ class Bridge:
         if self.coord.planner.is_tick(self.step):     # ground truth in the perception contract
             self.rt.send("ground_truth_objects", scene_objects(
                 self.scene, self.rt.header(t, "ground_truth_objects"), self.traffic))
+            lights = TrafficLights(header=self.rt.header(t, "traffic_lights"))
+            if self.traffic is not None:              # the stop lines' lights (ground truth), empty without
+                lights.lane_id, lights.state = self.traffic.lights()
+            self.rt.send("traffic_lights", lights)
             if f.point_cloud is not None:             # sensors measure at the planner rate
                 self.rt.send("lidar_points", dataclasses.replace(
                     f.point_cloud, header=self.rt.header(t, "lidar_points", frame_id="lidar")))

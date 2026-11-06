@@ -6,6 +6,7 @@ Results are kept under results/runs/e2e/<test>/ for inspection.
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 
@@ -287,3 +288,46 @@ def test_manual_drive_in_a_world(tmp_path, monkeypatch):
     end = int(round(r["end_sim_time"] * 1e9))                       # states after the verdict depend on shutdown
     assert runs[1]["end_sim_time"] == r["end_sim_time"]
     assert np.array_equal(s[s[:, 0] <= end], s2[s2[:, 0] <= end])    # deterministic from its inputs
+
+
+@pytest.mark.parametrize("sid", ["T2", "T4"])
+def test_town_drive_among_traffic_and_signals(sid, tmp_path, monkeypatch):
+    """The generated town end to end (configs/town.yaml): the lane_follow planner drives a
+    route among the town's traffic (a turn; a street through two signalised junctions),
+    reaches the goal without a collision, and crosses every stop line on green."""
+    from doraware.interfaces import PlanningRequest, TrafficLights, VehicleState, to_sec
+    from doraware.recording.replay import read_topics
+    from doraware.worlds.cli import prepare
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert prepare("town") == 0
+    r = run_scenario(sid, OUT / f"town_{sid}", [], False, 42, True, config=REPO_ROOT / "configs" / "town.yaml")
+    m = r["metrics"]
+    assert r["passed"], r.get("reasons")
+    assert r["outcome"] == "goal_reached" and m["collision_count"] == 0
+    d = read_topics(Path(r["run_dir"]), {"vehicle_state": VehicleState, "traffic_lights": TrafficLights,
+                                         "planning_request": PlanningRequest})
+    req = d["planning_request"][0]
+    front = req.vehicle.wheel_base + req.vehicle.front_overhang
+    lights = {round(to_sec(x.header.stamp), 1): dict(zip(x.lane_id.tolist(), x.state.tolist()))
+              for x in d["traffic_lights"]}
+    lines = []
+    for lid in req.route.lane_ids.tolist():
+        c = req.lanes.centerline(req.lanes.index_of(lid))
+        u = (c[-1] - c[-2]) / np.linalg.norm(c[-1] - c[-2])
+        lines.append((lid, c[-1], u))
+    last, cur, crossed = {}, None, {}
+    for v in d["vehicle_state"]:
+        t = to_sec(v.header.stamp)
+        cur = lights.get(round(math.floor(t * 10) / 10, 1), cur)
+        x, y, yaw = v.pose.xyyaw()
+        f = np.array([x + front * math.cos(yaw), y + front * math.sin(yaw)])
+        for lid, p, u in lines:
+            if cur is None or lid not in cur:
+                continue
+            rel = f - p
+            ahead = float(rel @ u)
+            if abs(u[0] * rel[1] - u[1] * rel[0]) < 3.0 and abs(ahead) < 15.0:
+                if last.get(lid, -99.0) < 0.0 <= ahead:
+                    crossed[lid] = cur[lid]
+                last[lid] = ahead
+    assert crossed and all(s != 3 for s in crossed.values()), crossed     # never on red

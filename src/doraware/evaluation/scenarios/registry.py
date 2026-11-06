@@ -43,5 +43,11 @@ def _city(params: Dict[str, Any]) -> ScenarioSource:
     return CityScenarios()
 
 
+@SOURCES.register("town")
+def _town(params: Dict[str, Any]) -> ScenarioSource:
+    from doraware.evaluation.scenarios.town import TownScenarios
+    return TownScenarios()
+
+
 def make_scenario_source(cfg: Dict[str, Any]) -> ScenarioSource:
     return SOURCES.create_from_section(cfg["evaluation"], key="scenario_source")

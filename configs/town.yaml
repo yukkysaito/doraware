@@ -1,0 +1,20 @@
+# Autonomous drives through the generated town among its traffic (overlay on default.yaml):
+#   doraware world prepare town
+#   doraware run --config configs/town.yaml --scenario T1 --gui
+# The lane_follow trajectory planner gets the town's lane graph as its LaneMap and a route,
+# the traffic as ground truth objects and the traffic lights' states (sim_bridge/traffic_lights).
+dataflow: dataflows/trajectory_planner.yml
+
+planning:
+  trajectory_planner:
+    type: lane_follow
+  trajectory_generation:
+    max_forward_speed: 2.5        # [m/s] kinematic MPC domain (the town's limits are 30-40 km/h)
+    max_acceleration: 0.8
+    max_deceleration: 0.8
+  signals:
+    policy: turn_indicators
+
+evaluation:
+  scenario_source: town
+  max_sim_time: 600.0

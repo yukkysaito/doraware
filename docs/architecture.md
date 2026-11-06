@@ -107,9 +107,10 @@ src/doraware/
                          `doraware world`; plugins/plateau (PLATEAU CityGML, terrain, road heights, decks),
                          plugins/town (a generated city: lane graph, signals, markings, furniture, buildings)
   evaluation/            evaluator node, metrics, judge
-    scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road, city
+    scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road, city, town
     suite/                   runner (`doraware run`), reports, closed-loop regression
-  maps/                  map loaders (file formats -> LaneMap) + registry.py, plugins: lanelet2_osm, opendrive, yaml_lanes
+  maps/                  map loaders (file formats -> LaneMap) + registry.py, plugins: lanelet2_osm, opendrive, yaml_lanes,
+                         traffic_lanes (a generated world's traffic.json)
   recording/             MCAP recorder node, replay (a tool: it uses the simulation and evaluation packages)
   app/                   the app (`doraware`): menu catalog, menu <-> run loop, world preparation from the menu
   cli.py                 `doraware [app] | run | regression | replay | world | drive`
@@ -135,7 +136,7 @@ Conventions:
 | Extension | Registry / place | Selected by |
 |---|---|---|
 | path planner | `planning/path_planning/registry.py` | `planning.path_planner.type` |
-| map loader (built in: Lanelet2, OpenDRIVE, yaml) | `maps/registry.py` | `load_lane_map(path, type)` in a scenario source |
+| map loader (built in: Lanelet2, OpenDRIVE, yaml, traffic = a generated world's lane graph) | `maps/registry.py` | `load_lane_map(path, type)` in a scenario source |
 | trajectory-output planner | `planning/trajectory_planning/registry.py` | `planning.trajectory_planner.type` + `--dataflow dataflows/trajectory_planner.yml` |
 | controller | `control/registry.py` | `control.controller.type` |
 | simulator backend | `simulation/registry.py` | `simulation.backend` |
@@ -163,6 +164,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `OperatorInput` | a human driver's controls, device independent: `steering` [-1, 1] (+left, 1 = full lock), `accelerator` / `brake` [0, 1], `gear` (selector, `NONE` = keep), `turn_indicator`, `hazard_lights`, `active` (an operator is in control), `device` |
 | `VehicleSignalCommand` | `turn_indicator` (`TurnIndicator`: `OFF`/`LEFT`/`RIGHT`), `hazard_lights` |
 | `VehicleSignalStatus` | active `turn_indicator` / `hazard_lights`, instantaneous `left_lamp_on` / `right_lamp_on` |
+| `TrafficLights` | the state (`TrafficLightState`: unknown, green, yellow, red) of the light governing each stop line, keyed by the `LaneMap` lane id ending at it; the simulator publishes ground truth on `sim_bridge/traffic_lights` at `planner_hz` (empty without a world with signals), so traffic light recognition can replace it |
 | `PointCloud` (`sensing`) | a LiDAR scan: points in the sensor frame (`lidar`: x forward, y left, z up; float32), `ring` (beam), `label` (`PointLabel`: what a simulated ray hit; UNKNOWN from a real sensor), the sensor's map pose at the stamp |
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |
 | `VehicleParameters` | Autoware VehicleInfo geometry + mass, CoG, yaw inertia, friction, actuator limits |

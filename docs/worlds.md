@@ -502,12 +502,29 @@ For a reproducible drive without a keyboard, use a scripted operator
   decks, a lane graph for traffic (`traffic`, the format of `worlds/plugins/town/network.py`
   `to_json`) and street furniture (`furniture`). Nothing in the simulator changes.
 
-## Towards autonomous driving in a world (not implemented)
+## Autonomous driving in a world
 
-The planners need a `LaneMap` and a route. The town's lane graph (`traffic.json`) is one
-already: its lanes, widths, successors and signal groups map onto `LaneMap` directly (a loader
-and a route are the next step, with signal states as a message). Candidates for the PLATEAU
-worlds:
+**The town** (`configs/town.yaml`, scenario source `town`): the planner's `LaneMap` is the town's
+lane graph (map loader `traffic`: road lanes and junction connectors with the same ids, boundaries,
+successors and same-direction neighbours), the route is a list of its lanes, the traffic comes as
+ground truth objects and the lights as `TrafficLights` (`sim_bridge/traffic_lights`: per lane ending
+at a stop line). The lane_follow reference planner stops its front 0.5 m before a red or (when it
+comfortably can) yellow light, queues behind vehicles waiting at a light instead of passing them,
+and passes a stopped vehicle only where no faster vehicle comes up behind in the other lane.
+
+```bash
+doraware run --config configs/town.yaml --scenario T1 --gui    # T1-T4: straight, near turn, far turn, local street
+doraware run --config configs/town.yaml --suite fixed            # all four, headless
+```
+
+All four reach their goal among 100 vehicles and 500 pedestrians without a collision, crossing every
+stop line on green (T1 waited about 50 s at red lights, T4 25 s; `tests/e2e` runs T2 and T4 and checks
+the lights). The planner is slow on purpose (2.5 m/s: the kinematic MPC's domain), so the town's
+traffic queues behind it or passes it on the avenue. Not yet: yielding to oncoming traffic on a far
+turn by the planner itself (the traffic yields to the ego), pedestrians on crosswalks beyond the
+corridor check, routing (the routes are given), learned planners.
+
+**The PLATEAU worlds** have no lane graph. Candidates for building one:
 
 * **PLATEAU road LOD3** (`tran:TrafficArea` with function 1010 車線, lanes as
   surfaces): where a dataset has LOD3, lane polygons can be turned into centrelines

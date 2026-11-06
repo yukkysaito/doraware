@@ -132,6 +132,11 @@ def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     assert g["v"][0][0] == f.vehicles[0, 0] and g["v"][0][1] == -f.vehicles[0, 1]
     assert len(g["p"][0]) == 5 and set(g["signals"]) == set(f.signals)
     assert "signals" not in gf.traffic_poses(f, signals=False)
+    ids, states = m.lights()                                  # every stop line's light (TrafficLightState)
+    assert len(ids) == sum(1 for ln in net.lanes if ln.kind == "road" and ln.group)
+    assert set(states.tolist()) <= {1, 2, 3}
+    for lid, st in zip(ids, states):
+        assert st == 1 + net.signals.vehicle(net.lanes[int(lid)].group, m.t)
 
 
 def test_a_far_turning_vehicle_yields_to_an_ego_driving_straight_through_the_junction(net):

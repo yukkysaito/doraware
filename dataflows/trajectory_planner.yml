@@ -20,4 +20,5 @@ nodes:
       vehicle_state: {source: sim_bridge/vehicle_state, queue_size: 100000}
       # perception (ground truth until a perception node exists); used only by plugins that declare it
       objects: {source: sim_bridge/ground_truth_objects, queue_size: 100000}
+      traffic_lights: {source: sim_bridge/traffic_lights, queue_size: 100000}   # ground truth, at planner_hz
     outputs: [trajectory, planning_result, trajectory_status, diagnostics]

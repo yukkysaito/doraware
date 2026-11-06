@@ -23,6 +23,25 @@ class ObjectClass(IntEnum):
     STATIC_OBSTACLE = 8      # anything that does not move (walls, parked objects, debris)
 
 
+class TrafficLightState(IntEnum):
+    UNKNOWN = 0
+    GREEN = 1
+    YELLOW = 2
+    RED = 3
+
+
+@dataclass
+class TrafficLights:
+    """States of the traffic lights that govern stop lines at ``header.stamp``: one entry
+    per lane whose end is a stop line (``lane_id`` of the map's ``LaneMap``), with the
+    state its driver sees (:class:`TrafficLightState`). The simulator publishes ground
+    truth with this contract (``sim_bridge/traffic_lights``), so traffic light
+    recognition can replace it. An empty message: no traffic lights known."""
+    header: Header = field(default_factory=Header)
+    lane_id: I64Array = field(default_factory=lambda: np.zeros(0, dtype=np.int64))
+    state: I8Array = field(default_factory=lambda: np.zeros(0, dtype=np.int8))
+
+
 _ARRAYS = ("object_id", "classification", "class_probability", "existence_probability", "x", "y", "z", "yaw",
            "length", "width", "height", "velocity_x", "velocity_y", "yaw_rate")
 

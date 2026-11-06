@@ -192,3 +192,23 @@ def test_the_town_world_is_prepared_and_drives_with_traffic(tmp_path, monkeypatc
     assert b.scene.traffic_pedestrians == definition["traffic"]["pedestrians"]
     cfg["simulation"]["traffic"]["vehicles"] = 0
     assert CityScenarios().build("town", 0, cfg).scene.traffic_vehicles == 0
+
+
+def test_town_scenarios_route_through_the_lane_graph(tmp_path, monkeypatch):
+    from doraware.evaluation.scenarios.town import TownScenarios
+    from doraware.planning.trajectory_planning.plugins.lane_follow.route import route_centerline
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert prepare("town") == 0
+    cfg = load_config(path="configs/town.yaml")
+    src = TownScenarios()
+    assert src.suite("fixed") == ["T1", "T2", "T3", "T4"]
+    for sid in src.suite("fixed"):
+        b = src.build(sid, 0, cfg)
+        r = b.request
+        lanes = [int(i) for i in r.route.lane_ids]
+        for a, c in zip(lanes, lanes[1:]):                 # consecutive lanes are successors
+            ia, ic = r.lanes.index_of(a), r.lanes.index_of(c)
+            assert any(f == ia and t == ic and ty == 0
+                       for f, t, ty in zip(r.lanes.relation_from, r.lanes.relation_to, r.lanes.relation_type))
+        path = route_centerline(r.lanes, r.route, r.start, r.goal)
+        assert path.s[-1] > 40.0 and b.scene.world == "town" and b.scene.traffic_vehicles > 0

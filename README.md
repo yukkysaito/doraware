@@ -41,7 +41,7 @@ verified in closed loop on a simulated vehicle, reproducibly.
 
 | Area | Available now | Planned |
 |---|---|---|
-| Planning | State Lattice planner plugin (parking), path → time-based trajectory generation, trajectory planner node for trajectory-output planners with an online lane-following reference plugin (lanes, route; follows lead vehicles, stops for objects, passes stopped obstacles through a free neighbour lane), turn indicator / hazard light decision | Diffusion Planner and other learned planners, discretionary lane changes |
+| Planning | State Lattice planner plugin (parking), path → time-based trajectory generation, trajectory planner node for trajectory-output planners with an online lane-following reference plugin (lanes, route; follows lead vehicles, stops for objects and at red lights, passes stopped obstacles through a free neighbour lane but queues at lights), turn indicator / hazard light decision; autonomous routes through the generated town among its traffic (`configs/town.yaml`) | Diffusion Planner and other learned planners, discretionary lane changes |
 | Control | LTV-MPC plugin (OSQP): acceleration and front-wheel steering, gear manager, delay compensation, safe fallback | |
 | Localization / Perception | perception message contract (`PerceivedObjects`); the simulator publishes ground truth in it, and the GUI draws any perception output; a simulated LiDAR (`simulation.sensors.lidar`: ray-cast point clouds with semantic labels, `PointCloud`) | localization, perception, camera simulation |
 | Simulation | Godot 4.7 backend: planar vehicle with tire model, actuator delays and limits, gears, turn indicators and hazard lights, collisions, scripted traffic participants, ground truth objects, deterministic lockstep, 3D GUI; city worlds from PLATEAU 3D city models (terrain, bridges, measured and estimated elevated roads; Kamata, Tokyo Ryutsu Center, Nishi-Shinjuku), the vehicle follows the ground and grades; a generated city (doraware Town: lane graph, markings, signals, sidewalks, street trees) with reactive traffic (NPC vehicles that follow, stop at signals, yield at junctions and change lanes; pedestrians that cross on the walk signal) | sensors (camera, LiDAR), traffic in the PLATEAU worlds, signal states for the planners |
@@ -67,6 +67,7 @@ doraware run --scenario B2 --gui --set timing.realtime_factor=1.0   # watch one 
 doraware run --scenario B2                                         # headless, as fast as possible
 doraware run --suite all --random 100 --workers 8                  # every parking scenario
 doraware run --config configs/road.yaml --scenario R3 --gui        # lane following, a pedestrian crosses
+doraware run --config configs/town.yaml --scenario T2 --gui        # autonomous drive in the town: traffic, signals
 doraware regression                                                # compare with tests/regression/baseline.json
 doraware replay states results/runs/<run>/<scenario>               # offline metrics + plot from a recording
 ```

@@ -20,19 +20,23 @@ def ego_box(state: VehicleState, vp: VehicleParameters):
 
 
 def make_traffic(scene: SimulationScene):
-    """The traffic of a scene (None without any): its world's lane graph with the scene's
-    counts, placed clear of the ego vehicle's start."""
-    if scene.traffic_vehicles <= 0 and scene.traffic_pedestrians <= 0:
-        return None
+    """The traffic of a scene: its world's lane graph with the scene's counts (also none:
+    the signals still run), placed clear of the ego vehicle's start. None without a world
+    with a lane graph; asking for traffic in one without is an error."""
     from doraware.interfaces import Pose
     from doraware.simulation.traffic.model import TrafficModel
     from doraware.simulation.traffic.network import load_network
     from doraware.worlds.registry import require_world
+    wants = scene.traffic_vehicles > 0 or scene.traffic_pedestrians > 0
     if not scene.world:
-        raise ValueError("traffic needs a world with a lane graph (SimulationScene.world)")
+        if wants:
+            raise ValueError("traffic needs a world with a lane graph (SimulationScene.world)")
+        return None
     directory, manifest = require_world(scene.world)
     if not manifest.traffic:
-        raise ValueError(f"world {scene.world!r} has no lane graph for traffic")
+        if wants:
+            raise ValueError(f"world {scene.world!r} has no lane graph for traffic")
+        return None
     start = VehicleState(pose=Pose.from_xyyaw(scene.initial_pose.x, scene.initial_pose.y, scene.initial_pose.yaw))
     return TrafficModel(load_network(directory / manifest.traffic), scene.traffic_vehicles,
                         scene.traffic_pedestrians, scene.traffic_seed, ego_box(start, scene.vehicle))

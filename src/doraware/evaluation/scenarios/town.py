@@ -1,0 +1,120 @@
+"""Town scenario source: autonomous drives through the generated town (``town`` world,
+``doraware world prepare town``) among its traffic and signals, with the world's lane
+graph as the planner's ``LaneMap`` (maps loader ``traffic``) and a route of lanes.
+
+    T1  along the avenue through three signalised junctions
+    T2  the avenue, then the near turn (left, driving on the left) into the centre street
+    T3  the avenue's inner lane, then the far turn (right) across the oncoming traffic
+    T4  a local street north, straight through two junctions
+
+Each starts at rest in its lane and must reach its goal (30 m into the last road lane)
+without a collision; the traffic (``simulation.traffic``) and the lights are the world's.
+Run with ``configs/town.yaml`` (the lane_follow trajectory planner, which stops at red
+lights from ``sim_bridge/traffic_lights``).
+"""
+from __future__ import annotations
+
+import math
+from typing import Dict, List, Tuple
+
+import numpy as np
+
+from doraware.evaluation.scenarios.bundle import FEASIBLE, ExpectedBehavior, ScenarioBundle
+from doraware.evaluation.scenarios.city import GRID_RESOLUTION, traffic_counts
+from doraware.evaluation.scenarios.road import _vehicle
+from doraware.interfaces import (Header, LaneMap, OccupancyGrid, PlanningRequest, Pose2D, Route,
+                                 SimulationScene)
+from doraware.worlds.registry import load_definition, require_world
+
+WORLD = "town"
+GOAL_INTO = 30.0          # [m] the goal: this far into the last road lane
+START_BACK = 12.0         # [m] the start: this far (rear axle) from the first lane's start
+# id: (title, (x, y) on the first lane, movements at the junctions)
+ROUTES: Dict[str, Tuple[str, Tuple[float, float], List[str]]] = {
+    "T1": ("Avenue through three signalised junctions", (-180.0, 5.375), ["straight", "straight", "straight"]),
+    "T2": ("Avenue, then a near (left) turn into the centre street", (-80.0, 5.375), ["near"]),
+    "T3": ("Avenue inner lane, then a far (right) turn across oncoming traffic", (-80.0, 2.125), ["far"]),
+    "T4": ("Local street north through two junctions", (-101.65, -180.0), ["straight", "straight"]),
+}
+
+
+def _lanes(lanes: LaneMap):
+    """Per lane id: centre line, kind info from the map (successors) and the lane map index."""
+    succ: Dict[int, List[int]] = {}
+    for f, t, ty in zip(lanes.relation_from, lanes.relation_to, lanes.relation_type):
+        if ty == 0:
+            succ.setdefault(int(lanes.lane_id[f]), []).append(int(lanes.lane_id[t]))
+    return succ
+
+
+def plan_route(traffic: dict, lanes: LaneMap, start_xy, moves: List[str]):
+    """The lanes from the road lane nearest ``start_xy`` through the given movements, and
+    start / goal poses on them."""
+    by_id = {int(ln["id"]): ln for ln in traffic["lanes"]}
+    roads = [ln for ln in traffic["lanes"] if ln["kind"] == "road"]
+
+    def dist(ln):
+        p = np.asarray(ln["points"])
+        return float(np.min(np.hypot(p[:, 0] - start_xy[0], p[:, 1] - start_xy[1])))
+    first = min(roads, key=dist)
+    route = [int(first["id"])]
+    for mv in moves:
+        cur = by_id[route[-1]]
+        nxt = [s for s in cur["successors"] if by_id[s]["turn"] == mv]
+        if not nxt:
+            raise ValueError(f"no {mv} movement from lane {cur['id']}")
+        route += [nxt[0], by_id[nxt[0]]["successors"][0]]
+    p0 = np.asarray(first["points"])
+    s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p0, axis=0).T))])
+    k = int(np.argmin(np.hypot(p0[:, 0] - start_xy[0], p0[:, 1] - start_xy[1])))
+    k = max(k, int(np.searchsorted(s, START_BACK)))
+    d0 = p0[min(k + 1, len(p0) - 1)] - p0[k]
+    start = Pose2D(float(p0[k, 0]), float(p0[k, 1]), math.atan2(d0[1], d0[0]))
+    last = np.asarray(by_id[route[-1]]["points"])
+    sl = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(last, axis=0).T))])
+    j = int(np.searchsorted(sl, min(GOAL_INTO, sl[-1] - 1.0)))
+    d1 = last[min(j + 1, len(last) - 1)] - last[j]
+    goal = Pose2D(float(last[j, 0]), float(last[j, 1]), math.atan2(d1[1], d1[0]))
+    return route, start, goal
+
+
+class TownScenarios:
+    """Scenario source ``town``. Suites: ``fixed`` / ``all`` (T1-T4)."""
+
+    def suite(self, name: str, n_random: int = 0) -> List[str]:
+        if name not in ("fixed", "all") or n_random:
+            raise ValueError("town scenarios: suites 'fixed' and 'all', no random scenes")
+        return sorted(ROUTES)
+
+    def build(self, scenario_id: str, seed: int, cfg: dict) -> ScenarioBundle:
+        import json
+        from doraware.maps.registry import load_lane_map
+        if scenario_id not in ROUTES:
+            raise ValueError(f"unknown town scenario {scenario_id!r}; available: {sorted(ROUTES)}")
+        title, start_xy, moves = ROUTES[scenario_id]
+        d = load_definition(WORLD)
+        directory, manifest = require_world(WORLD)
+        if not manifest.traffic:
+            raise RuntimeError(f"world {WORLD!r} has no lane graph")
+        traffic = json.loads((directory / manifest.traffic).read_text(encoding="utf-8"))
+        lanes = load_lane_map(str(directory / manifest.traffic), "traffic")
+        route, start, goal = plan_route(traffic, lanes, start_xy, moves)
+        planner_vehicle, sim_vehicle = _vehicle(cfg)
+        xmin, xmax, ymin, ymax = manifest.bounds
+        w, h = int(math.ceil((xmax - xmin) / GRID_RESOLUTION)), int(math.ceil((ymax - ymin) / GRID_RESOLUTION))
+        grid = OccupancyGrid(header=Header(frame_id="map"), resolution=GRID_RESOLUTION, width=w, height=h,
+                             origin_x=float(xmin), origin_y=float(ymin), data=np.zeros(w * h, dtype=np.uint8))
+        vehicles, pedestrians = traffic_counts(d, manifest, cfg)
+        scene = SimulationScene(header=Header(frame_id="map"), scenario_id=scenario_id, map_xmin=float(xmin),
+                                map_xmax=float(xmin + w * GRID_RESOLUTION), map_ymin=float(ymin),
+                                map_ymax=float(ymin + h * GRID_RESOLUTION), initial_pose=start, goal_pose=goal,
+                                vehicle=sim_vehicle, world=WORLD, traffic_vehicles=vehicles,
+                                traffic_pedestrians=pedestrians,
+                                traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0))
+        request = PlanningRequest(header=Header(frame_id="map"), request_id=f"{scenario_id}/0", start=start,
+                                  goal=goal, map=grid, vehicle=planner_vehicle, lanes=lanes,
+                                  route=Route(lane_ids=np.asarray(route, dtype=np.int64)))
+        expected = ExpectedBehavior(FEASIBLE, True, max_direction_changes=0)
+        return ScenarioBundle(scenario_id, title, "town", f"{title} (doraware Town, among its traffic)", scene,
+                              request, expected, tags=("town", "road"),
+                              extra={"world": WORLD, "attribution": manifest.attribution})

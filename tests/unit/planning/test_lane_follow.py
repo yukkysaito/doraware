@@ -129,3 +129,100 @@ def test_road_source_and_lane_polylines():
     lanes = gf.lane_polylines(b.request.lanes, b.request.route.lane_ids)
     assert [l["route"] for l in lanes] == [True, False]
     assert lanes[0]["left"][0] == pytest.approx([0.0, -1.75])                # map y +1.75 -> Godot z -1.75
+
+
+# ------------------------------------------------------------------ traffic lights
+def _lights(lane_id, state):
+    from doraware.interfaces import TrafficLights
+    return TrafficLights(lane_id=np.array([lane_id], dtype=np.int64), state=np.array([state], dtype=np.int8))
+
+
+def _town_planner():
+    """lane_follow on a route through a signalised junction of a small generated town."""
+    from doraware.evaluation.scenarios.town import plan_route
+    from doraware.maps.plugins.traffic_lanes import lane_map_from_traffic
+    from doraware.worlds.plugins.town.layout import build_layout
+    from doraware.worlds.plugins.town.network import build_network, to_json
+    from doraware.worlds.plugins.town.params import TownParams
+    from doraware.interfaces import PlanningRequest
+    p = TownParams.parse({"grid_x": [-120, 0, 120], "grid_y": [-120, 0, 120], "arterial_x": [], "arterial_y": [1],
+                          "attribution": ["test"]})
+    net = build_network(p)
+    traffic = to_json(net, build_layout(net).walkways_json())
+    lanes = lane_map_from_traffic(traffic)
+    route, start, goal = plan_route(traffic, lanes, (-80.0, 5.375), ["straight"])
+    b = SRC.build("R1", 42, ROAD)
+    req = PlanningRequest(request_id="t", start=start, goal=goal, map=b.request.map, vehicle=b.request.vehicle,
+                          lanes=lanes, route=Route(lane_ids=np.asarray(route, dtype=np.int64)))
+    lf = make_trajectory_planner(ROAD)
+    assert lf.plan(req, _state(start.x, start.y, start.yaw, 0.0), 0).status == PlanningStatus.SUCCESS
+    c = lanes.centerline(lanes.index_of(route[0]))
+    return lf, req, route[0], c[-1]
+
+
+def test_town_lane_graph_converts_to_a_lane_map():
+    from doraware.interfaces import LaneRelation
+    lf, req, first, _ = _town_planner()
+    lanes = req.lanes
+    types = set(lanes.relation_type.tolist())
+    assert {int(LaneRelation.SUCCESSOR), int(LaneRelation.LEFT_NEIGHBOR), int(LaneRelation.RIGHT_NEIGHBOR)} <= types
+    i = lanes.index_of(first)
+    left = np.stack([lanes.left_x, lanes.left_y], 1)[lanes.point_lane == i]
+    c = lanes.centerline(i)
+    assert np.allclose(np.hypot(*(left - c).T), 3.25 / 2, atol=1e-6)        # boundaries half a lane wide
+
+
+def test_lane_follow_stops_at_a_red_light_and_goes_on_green():
+    lf, req, first, line = _town_planner()
+    vp = req.vehicle
+    front = vp.wheel_base + vp.front_overhang
+    x0 = float(line[0]) - front - 6.0                                      # within the 5 s horizon
+    lf.on_input("traffic_lights", _lights(first, 3))                       # red
+    tr = lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0))
+    assert tr.longitudinal_velocity[-1] == 0.0
+    assert float(line[0]) - (tr.x[-1] + front) == pytest.approx(0.5, abs=0.05)     # front 0.5 m before the line
+    lf.on_input("traffic_lights", _lights(first, 1))                       # green
+    lf.window, lf.hold_s = None, None
+    assert lf.trajectory_at(_state(x0, line[1], 0.0, 2.0, 2.0), to_ns(2.0)).longitudinal_velocity[-1] > 2.0
+    # yellow: stops if it comfortably can, goes when too close (and keeps going)
+    lf.on_input("traffic_lights", _lights(first, 2))
+    lf.window = None
+    assert lf.trajectory_at(_state(x0, line[1], 0.0, 3.0, 2.0), to_ns(3.0)).longitudinal_velocity[-1] == 0.0
+    lf.window, lf.hold_s = None, None
+    close = float(line[0]) - front - 1.0
+    assert lf.trajectory_at(_state(close, line[1], 0.0, 4.0, 2.5), to_ns(4.0)).longitudinal_velocity[-1] > 2.0
+    lf.on_input("traffic_lights", _lights(first, 3))
+    lf.window = None
+    assert lf.trajectory_at(_state(close + 0.1, line[1], 0.0, 4.1, 2.5), to_ns(4.1)).longitudinal_velocity[-1] > 2.0
+
+
+def test_lane_follow_queues_behind_a_vehicle_waiting_at_a_light_instead_of_passing():
+    lf, req, first, line = _town_planner()
+    x0 = float(line[0]) - 45.0
+    car = _obj(float(line[0]) - 5.0, line[1], cls=ObjectClass.CAR, size=(4.5, 1.8))    # stopped at the line
+    lf.on_input("objects", car)
+    lf.on_input("traffic_lights", _lights(first, 3))
+    tr = lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0))
+    assert lf.lane_changes == [] and np.allclose(tr.y, line[1], atol=1e-6)            # waits in its lane
+    lf2, _, _, _ = _town_planner()                                                     # without lights: passes
+    lf2.on_input("objects", car)
+    lf2.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0))
+    assert len(lf2.lane_changes) == 1
+
+
+def test_lane_follow_does_not_change_lanes_in_front_of_a_faster_vehicle_behind():
+    lf, req, first, line = _town_planner()
+    x0 = float(line[0]) - 55.0                                           # 20 m into the route
+    side = 3.25                                                          # the inner lane, beside on the right
+    obs = PerceivedObjects(
+        header=Header(), object_id=np.array([1, 2]), classification=np.array([1, 1], np.int8),
+        class_probability=np.ones(2), existence_probability=np.ones(2),
+        x=np.array([x0 + 24.0, x0 - 15.0]), y=np.array([line[1], line[1] - side]), z=np.full(2, 0.75),
+        yaw=np.zeros(2), length=np.full(2, 4.5), width=np.full(2, 1.8), height=np.full(2, 1.5),
+        velocity_x=np.array([0.0, 10.0]), velocity_y=np.zeros(2), yaw_rate=np.zeros(2))
+    lf.on_input("objects", obs)
+    lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0))
+    assert lf.lane_changes == []                                       # a car at 10 m/s 15 m behind in that lane
+    obs.velocity_x[1] = 2.0
+    lf.trajectory_at(_state(x0, line[1], 0.0, 1.1, 2.0), to_ns(1.1))
+    assert len(lf.lane_changes) == 1                                   # a slow one: room enough

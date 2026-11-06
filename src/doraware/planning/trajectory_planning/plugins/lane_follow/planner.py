@@ -11,6 +11,9 @@ largest speed that respects, along the path ahead,
 * the speed limit (lanes, ``max_forward_speed``), the lateral acceleration and
   the steering-rate limits (``planning.trajectory_generation``),
 * stopping exactly at the goal,
+* traffic lights (the ``traffic_lights`` input, when wired): the front stops at the end
+  of a route lane whose light is red, or yellow while a comfortable stop is still possible
+  (a decision to go on yellow holds until the light is green again),
 * objects in the corridor of the path (now, or ``prediction_time`` ahead at
   their velocity): a vehicle moving along the path is **followed** (its speed
   at a gap of ``stop_margin + time_gap * v``), anything else is **stopped
@@ -27,7 +30,10 @@ same-direction neighbour lane (``LaneMap`` LEFT/RIGHT_NEIGHBOR) runs alongside
 for the whole manoeuvre, that lane is free of objects there, and there is
 still room to move over (``lane_change_length`` before the obstacle), the
 path is shifted into the neighbour lane with a smooth (cosine) ramp, held
-past the obstacle and shifted back. Otherwise the vehicle stops and waits.
+past the obstacle and shifted back. Otherwise the vehicle stops and waits. A
+vehicle standing within ``QUEUE_DISTANCE`` of a traffic light's stop line ahead is
+queuing, not an obstacle: it is waited behind. The neighbour lane must also be free
+of vehicles coming up from behind faster (``REAR_TIME`` of their closing speed).
 
 A reference for the trajectory planner contract (lanes, route and objects in,
 Trajectory out, recomputed every tick), not a production planner: no
@@ -46,12 +52,15 @@ import numpy as np
 
 from doraware.core.trajectory import stop_trajectory
 from doraware.interfaces import (Gear, LaneRelation, ObjectClass, PerceivedObjects, PlanningRequest, PlanningResult,
-                                 PlanningStatus, Trajectory, VehicleState, to_ns, to_sec)
+                                 PlanningStatus, TrafficLights, TrafficLightState, Trajectory, VehicleState, to_ns,
+                                 to_sec)
 from doraware.planning.trajectory_planning.plugins.lane_follow.route import (DensePath, RouteError,
                                                                               lane_change_profile, neighbor_offset,
                                                                               route_centerline, shifted)
 
 STOP_SPEED = 0.05     # [m/s] below this, with a stop point right ahead, the profile stops
+QUEUE_DISTANCE = 40.0 # [m] a stopped vehicle this close to a stop line with a light ahead is queuing
+REAR_TIME = 4.0       # [s] a faster vehicle behind in the neighbour lane must be this far away in time
 
 PARAMS = ("stop_margin", "corridor_margin", "prediction_time", "clear_time", "comfort_deceleration", "lookahead",
           "time_gap", "lead_min_speed", "curvature_smoothing", "lane_change_length", "lane_change_margin")
@@ -68,7 +77,7 @@ class _Window:
 
 
 class LaneFollow:
-    inputs = {"objects": PerceivedObjects}
+    inputs = {"objects": PerceivedObjects, "traffic_lights": TrafficLights}
 
     def __init__(self, params: Dict[str, Any], cfg: Dict[str, Any]):
         unknown, missing = set(params) - set(PARAMS), set(PARAMS) - set(params)
@@ -88,10 +97,16 @@ class LaneFollow:
         self.neighbors: Dict[LaneRelation, np.ndarray] = {}
         self.lane_change_end: Optional[float] = None   # base-path arc length where the current one ends
         self.lane_changes: List[dict] = []
+        self.lights: Optional[Dict[int, int]] = None      # lane id -> TrafficLightState (None: none received)
+        self.stop_lines: List[tuple] = []                  # (lane id, x, y) ends of route lanes
+        self.go_on_yellow: set = set()
 
     # ---------------------------------------------------------------- inputs
     def on_input(self, name: str, msg: Any) -> None:
-        self.objects = msg
+        if name == "traffic_lights":
+            self.lights = {int(i): int(s) for i, s in zip(msg.lane_id, msg.state)}
+        else:
+            self.objects = msg
 
     def plan(self, request: PlanningRequest, state: VehicleState, t_ns: int) -> Optional[PlanningResult]:
         self.request, self.window, self.hold_s, self.clear_since, self.i_now = request, None, None, None, 0
@@ -102,6 +117,10 @@ class LaneFollow:
             return PlanningResult(request_id=request.request_id, status=PlanningStatus.INVALID_INPUT,
                                   message=str(exc), goal=request.goal)
         self.base, self.lane_change_end, self.lane_changes = self.path, None, []
+        self.stop_lines, self.go_on_yellow = [], set()
+        for lid in request.route.lane_ids:           # where each route lane ends (a possible stop line)
+            c = request.lanes.centerline(request.lanes.index_of(int(lid)))
+            self.stop_lines.append((int(lid), float(c[-1, 0]), float(c[-1, 1])))
         self.neighbors = {side: neighbor_offset(request.lanes, request.route, self.base, side)
                           for side in (LaneRelation.LEFT_NEIGHBOR, LaneRelation.RIGHT_NEIGHBOR)}
         vp = request.vehicle
@@ -197,6 +216,8 @@ class LaneFollow:
         for ob in self._corridor_objects(sb_now, v, path=base, lo=base.project(x, y)):
             if ob["v_along"] >= self.p["lead_min_speed"] or ob["cls"] not in PASSABLE:
                 continue
+            if self._queuing(ob["s_front"], base):
+                continue                                    # waiting at a light: queue behind it
             s_out = sb_now + 1.0
             if s_out + L > ob["s_back"] - front - 1.0:
                 continue                                    # too close: stop and wait instead
@@ -209,7 +230,8 @@ class LaneFollow:
                 if len(off) == 0 or not np.all(np.isfinite(off)):
                     continue
                 width = float(np.mean(off))
-                if not self._lane_free(width, s_out - 5.0, s_back + L + 5.0):
+                if not self._lane_free(width, s_out - 5.0, s_back + L + 5.0) or \
+                        not self._rear_free(width, s_out, v):
                     continue
                 profile = lane_change_profile(base.s, s_out, s_back, L, width)
                 self._set_path(shifted(base, profile))
@@ -219,6 +241,38 @@ class LaneFollow:
                                           "object": int(self.objects.object_id[ob["k"]])})
                 return True
         return False
+
+    def _queuing(self, s_front: float, path: DensePath) -> bool:
+        """A stopped object whose front is within QUEUE_DISTANCE before a stop line with a
+        traffic light on the route."""
+        if not self.lights:
+            return False
+        for lid, x, y in self.stop_lines:
+            if lid in self.lights:
+                s_line = path.project_s(x, y)
+                if 0.0 <= s_line - s_front <= QUEUE_DISTANCE:
+                    return True
+        return False
+
+    def _rear_free(self, offset: float, s_out: float, v: float) -> bool:
+        """No vehicle behind in the lane ``offset`` metres to the side closing in faster than
+        the gap allows (REAR_TIME of the closing speed, plus the standstill margin)."""
+        o, base = self.objects, self.base
+        vp = self.request.vehicle
+        half = vp.vehicle_width / 2.0
+        for k in range(len(o)):
+            i = base.project(float(o.x[k]), float(o.y[k]))
+            nx, ny = -math.sin(base.yaw[i]), math.cos(base.yaw[i])
+            lateral = (o.x[k] - base.x[i]) * nx + (o.y[k] - base.y[i]) * ny
+            if abs(lateral - offset) > half + o.width[k] / 2 + self.p["lane_change_margin"]:
+                continue
+            behind = s_out - vp.rear_overhang - (float(base.s[i]) + o.length[k] / 2)
+            if behind < -1e-6 or behind > 200.0:
+                continue                                    # not behind (the ahead check covers it)
+            v_o = o.velocity_x[k] * math.cos(base.yaw[i]) + o.velocity_y[k] * math.sin(base.yaw[i])
+            if behind < self.p["stop_margin"] + max(v_o - v, 0.0) * REAR_TIME + max(v_o, 0.0) * 1.0:
+                return False
+        return True
 
     def _lane_free(self, offset: float, s_lo: float, s_hi: float) -> bool:
         """No object (now or after prediction_time) in the lane ``offset`` metres to
@@ -275,6 +329,7 @@ class LaneFollow:
             v_lead = v_along if moving else 0.0
             gap = self.p["stop_margin"] + (self.p["time_gap"] * v_lead if moving else 0.0)
             out.append((s_back - front - gap, v_lead))
+        out += self._light_stops(s0, v0)
         stops = [s for s, v in out if v == 0.0]
         if stops:
             self.hold_s, self.clear_since = min(stops), None
@@ -284,6 +339,32 @@ class LaneFollow:
                 self.hold_s = None
             else:
                 out.append((self.hold_s, 0.0))
+        return out
+
+    def _light_stops(self, s0: float, v0: float) -> List[tuple]:
+        """Stop points (rear-axle arc length, 0) before the ends of route lanes whose light
+        is red, or yellow while a comfortable stop is possible."""
+        if not self.lights:
+            return []
+        vp = self.request.vehicle
+        front = vp.wheel_base + vp.front_overhang
+        out = []
+        for lid, x, y in self.stop_lines:
+            state = self.lights.get(lid)
+            if state is None:
+                continue
+            if state == int(TrafficLightState.GREEN):
+                self.go_on_yellow.discard(lid)
+                continue
+            s_line = self.path.project_s(x, y)
+            gap = s_line - (s0 + front)                         # front to the line
+            if gap < 0.0 or s_line >= float(self.path.s[-1]) - 1e-6 or lid in self.go_on_yellow:
+                continue                                        # passed, the route's end, or going
+            if state == int(TrafficLightState.YELLOW) and v0 * v0 > 2.0 * self.a_dec * gap:
+                self.go_on_yellow.add(lid)                      # too close to stop comfortably
+                continue
+            if state in (int(TrafficLightState.RED), int(TrafficLightState.YELLOW)):
+                out.append((s_line - front - 0.5, 0.0))
         return out
 
     def _corridor_objects(self, s0: float, v0: float, path: Optional[DensePath] = None,

@@ -40,6 +40,12 @@ def _opendrive(params: Dict[str, Any]) -> MapLoader:
     return OpenDriveLoader(**params)
 
 
+@MAP_LOADERS.register("traffic")
+def _traffic(params: Dict[str, Any]) -> MapLoader:
+    from doraware.maps.plugins.traffic_lanes import TrafficLaneLoader
+    return TrafficLaneLoader(**params)
+
+
 def load_lane_map(path: str, loader: str = "yaml", params: Optional[Dict[str, Any]] = None) -> LaneMap:
     lanes = MAP_LOADERS.create(loader, dict(params or {})).load(str(path))
     lanes.validate()
