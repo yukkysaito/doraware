@@ -73,6 +73,11 @@ def arc(x0: float, y0: float, yaw0: float, radius: float, angle: float) -> np.nd
     return np.stack([cx + radius * np.cos(th), cy + radius * np.sin(th)], axis=1)
 
 
+def descriptions() -> Dict[str, str]:
+    """One line per road scenario id (menus, listings)."""
+    return {k: r.description for k, r in sorted(_roads().items())}
+
+
 def _roads() -> Dict[str, _Road]:
     r2a = straight(0.0, 0.0, 0.0, 12.0)
     r2b = arc(12.0, 0.0, 0.0, 15.0, math.pi / 2)

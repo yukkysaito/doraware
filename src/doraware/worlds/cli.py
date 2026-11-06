@@ -11,39 +11,47 @@ import argparse
 import shutil
 import sys
 import time
+from typing import Callable
 
 from doraware.worlds.check import check_spawn_points
 from doraware.worlds.registry import (available_worlds, load_definition, make_world_source, prepared_world,
                                       world_dir)
 
 
-def prepare(name: str, force: bool = False) -> int:
+def prepare(name: str, force: bool = False, log: Callable[[str], None] = print) -> int:
+    """Prepare world ``name`` (0: done or already prepared, 1: its spawn points fail
+    the checks: no manifest is written). ``log`` gets every progress and error line."""
     d = load_definition(name)
     out = world_dir(d["name"])
     if prepared_world(d["name"]) is not None and not force:
-        print(f"world {d['name']!r} is already prepared in {out} (--force to rebuild)")
+        log(f"world {d['name']!r} is already prepared in {out} (--force to rebuild)")
         return 0
     if out.exists():
         shutil.rmtree(out)
     t0 = time.monotonic()
-    print(f"preparing world {d['name']!r} ({d['title']}) with source {d['source']!r} -> {out}")
-    manifest = make_world_source(d).prepare(out, print)
+    log(f"preparing world {d['name']!r} ({d['title']}) with source {d['source']!r} -> {out}")
+    manifest = make_world_source(d).prepare(out, log)
     manifest.validate(out)
     problems = check_spawn_points(d, out, manifest)
     if problems:                        # no manifest: the world does not count as prepared
         for p in problems:
-            print(f"error: {p}", file=sys.stderr)
-        print(f"world {d['name']!r}: fix the spawn_points of its definition and prepare it again",
-              file=sys.stderr)
+            log(f"error: {p}")
+        log(f"world {d['name']!r}: fix the spawn_points of its definition and prepare it again")
         return 1
     manifest.save(out)
     tris = sum(layer.triangles for layer in manifest.layers)
-    print(f"done in {time.monotonic() - t0:.0f} s: {len(manifest.layers)} layers, {tris} triangles, "
-          f"bounds {manifest.bounds}")
-    print("attribution (show it with any use of this world):")
+    log(f"done in {time.monotonic() - t0:.0f} s: {len(manifest.layers)} layers, {tris} triangles, "
+        f"bounds {manifest.bounds}")
+    log("attribution (show it with any use of this world):")
     for line in manifest.attribution:
-        print(f"  {line}")
+        log(f"  {line}")
     return 0
+
+
+def _console(line: str) -> None:
+    """The command line's log: errors (and how to fix them) on stderr, as before."""
+    error = line.startswith("error:") or "fix the spawn_points" in line
+    print(line, file=sys.stderr if error else sys.stdout)
 
 
 def main(argv=None) -> int:
@@ -63,7 +71,7 @@ def main(argv=None) -> int:
             print(f"{n:<12} {'prepared' if prepared_world(n) else 'not prepared':<13} {d['title']}")
         return 0
     if a.cmd == "prepare":
-        return max(prepare(n, a.force) for n in a.name)
+        return max(prepare(n, a.force, _console) for n in a.name)
     d = load_definition(a.name)
     if a.cmd == "path":
         print(world_dir(d["name"]))
