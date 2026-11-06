@@ -73,7 +73,7 @@ def world_notes(p: PlateauParams, heights: RoadHeights, decks, stats, base_offse
                      "(measured underpasses and tunnels, decks beside embankments the DEM does not show): left out.")
     if decks.resting:
         notes.append(f"The terrain is cut away under {sum(part.area for part, _ in decks.resting):.0f} m2 of deck surface "
-                     f"resting on it (at most {REST} m above it, or below it): the deck's surface is shown and "
+                     f"resting on it (within {REST} m of it, above or below): the deck's surface is shown and "
                      "driven on (the terrain on its 4 m grid would cross it: flicker, z-fighting).")
     if decks.steep_area:
         notes.append(f"{decks.steep_area:.0f} m2 of deck surface are steeper than {e.max_grade:.0%}"

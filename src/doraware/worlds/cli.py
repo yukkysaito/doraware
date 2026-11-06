@@ -11,16 +11,19 @@ import argparse
 import shutil
 import sys
 import time
-from typing import Callable
+from typing import Callable, Optional
 
 from doraware.worlds.check import check_spawn_points
 from doraware.worlds.registry import (available_worlds, load_definition, make_world_source, prepared_world,
                                       world_dir)
 
 
-def prepare(name: str, force: bool = False, log: Callable[[str], None] = print) -> int:
+def prepare(name: str, force: bool = False, log: Callable[[str], None] = print,
+            error: Optional[Callable[[str], None]] = None) -> int:
     """Prepare world ``name`` (0: done or already prepared, 1: its spawn points fail
-    the checks: no manifest is written). ``log`` gets every progress and error line."""
+    the checks: no manifest is written). ``log`` gets the progress, ``error`` (default:
+    ``log``) the errors."""
+    error = error or log
     d = load_definition(name)
     out = world_dir(d["name"])
     if prepared_world(d["name"]) is not None and not force:
@@ -35,8 +38,8 @@ def prepare(name: str, force: bool = False, log: Callable[[str], None] = print) 
     problems = check_spawn_points(d, out, manifest)
     if problems:                        # no manifest: the world does not count as prepared
         for p in problems:
-            log(f"error: {p}")
-        log(f"world {d['name']!r}: fix the spawn_points of its definition and prepare it again")
+            error(f"error: {p}")
+        error(f"world {d['name']!r}: fix the spawn_points of its definition and prepare it again")
         return 1
     manifest.save(out)
     tris = sum(layer.triangles for layer in manifest.layers)
@@ -48,10 +51,8 @@ def prepare(name: str, force: bool = False, log: Callable[[str], None] = print) 
     return 0
 
 
-def _console(line: str) -> None:
-    """The command line's log: errors (and how to fix them) on stderr, as before."""
-    error = line.startswith("error:") or "fix the spawn_points" in line
-    print(line, file=sys.stderr if error else sys.stdout)
+def _stderr(line: str) -> None:
+    print(line, file=sys.stderr)
 
 
 def main(argv=None) -> int:
@@ -71,7 +72,7 @@ def main(argv=None) -> int:
             print(f"{n:<12} {'prepared' if prepared_world(n) else 'not prepared':<13} {d['title']}")
         return 0
     if a.cmd == "prepare":
-        return max(prepare(n, a.force, _console) for n in a.name)
+        return max(prepare(n, a.force, print, _stderr) for n in a.name)
     d = load_definition(a.name)
     if a.cmd == "path":
         print(world_dir(d["name"]))

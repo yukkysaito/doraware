@@ -18,7 +18,7 @@ Pure geometry, no I/O; deterministic.
 """
 from __future__ import annotations
 
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 import shapely
@@ -236,9 +236,3 @@ def merge(parts: Sequence[Triangles]) -> Optional[Triangles]:
         return None
     off = np.cumsum([0] + [len(v) for v, _ in parts])
     return np.concatenate([v for v, _ in parts]), np.concatenate([t + o for (_, t), o in zip(parts, off)])
-
-
-def color_layers(classes: Dict[str, Tuple[float, float, float]], order: Sequence[str],
-                 polys: Dict[str, List[shapely.Polygon]]):
-    """``paint`` layers in ``order`` from per-class polygons."""
-    return [(classes[c], polys.get(c, [])) for c in order]

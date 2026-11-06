@@ -28,23 +28,26 @@ def test_clip_below_keeps_the_part_under_the_limit():
     assert np.allclose(_clip_below(tri, np.zeros(3), 1.0), tri)
 
 
-def test_resting_parts_are_the_deck_within_rest_above_the_terrain_or_below_it():
+def test_resting_parts_are_the_deck_within_rest_of_the_terrain():
     terrain = _field(lambda x, y: 0.3 * x / 20.0)                 # a gentle slope (planar: exact)
     box = shapely.box(2.0, 2.0, 18.0, 18.0)
-    # a deck rising from 0.1 m below to 0.5 m above the terrain along y: it rests where it is
-    # at most REST above it, i.e. for y below 2 + 16 * (REST + 0.1) / 0.6
-    v, t = drape(box, terrain, z=lambda xy: terrain.sample(xy[:, 0], xy[:, 1]) - 0.1 + 0.6 * (xy[:, 1] - 2.0) / 16.0)
+    # a deck rising from 1 m below to 1 m above the terrain along y (a tunnel portal ramp):
+    # it rests where it is within REST of it, i.e. for |y - 10| <= 8 * REST; deeper it stays
+    # under the terrain (no trench), higher the terrain stays under it
+    def z(xy):
+        return terrain.sample(xy[:, 0], xy[:, 1]) - 1.0 + 2.0 * (xy[:, 1] - 2.0) / 16.0
+    v, t = drape(box, terrain, z=z)
     parts = resting_parts(v, t, terrain)
     rest = shapely.union_all([p for p, _ in parts])
-    y_cut = 2.0 + 16.0 * (REST + 0.1) / 0.6
-    assert abs(rest.area - 16.0 * (y_cut - 2.0)) < 1e-6
-    assert abs(rest.bounds[3] - y_cut) < 1e-9
+    assert abs(rest.area - 16.0 * 16.0 * REST) < 1e-6
+    assert abs(rest.bounds[1] - (10.0 - 8.0 * REST)) < 1e-9 and abs(rest.bounds[3] - (10.0 + 8.0 * REST)) < 1e-9
     for p, (a, b, c) in parts:                                     # each with its triangle's plane
         x, y = np.asarray(p.exterior.coords).T
-        assert np.allclose(a * x + b * y + c, terrain.sample(x, y) - 0.1 + 0.6 * (y - 2.0) / 16.0)
-    # well above the terrain: nothing rests (the terrain under an elevated deck stays)
-    v, t = drape(box, terrain, z=lambda xy: terrain.sample(xy[:, 0], xy[:, 1]) + REST + 0.01)
-    assert resting_parts(v, t, terrain) == []
+        assert np.allclose(a * x + b * y + c, z(np.column_stack([x, y])))
+    # well above or well below the terrain: nothing rests
+    for dz in (REST + 0.01, -REST - 0.01):
+        v, t = drape(box, terrain, z=lambda xy: terrain.sample(xy[:, 0], xy[:, 1]) + dz)
+        assert resting_parts(v, t, terrain) == []
 
 
 def test_cut_removes_the_hole_and_keeps_the_rest_on_the_terrain():

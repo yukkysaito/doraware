@@ -38,8 +38,9 @@ def glb_triangles(path, keep=lambda mesh, material: True) -> np.ndarray:
 
 
 def lying_on(lower: np.ndarray, upper: np.ndarray, limit: float) -> float:
-    """Area [m2] where a triangle of ``upper`` overlaps one of ``lower`` in plan and is at
-    most ``limit`` above it (or below it) somewhere there: surfaces that cross or flicker."""
+    """Area [m2] where a triangle of ``upper`` overlaps one of ``lower`` in plan and comes
+    within ``limit`` of it (above or below) somewhere there: surfaces that cross or flicker.
+    (Both are planar on the overlap, so their height difference is linear on it.)"""
     if not len(lower) or not len(upper):
         return 0.0
 
@@ -55,6 +56,6 @@ def lying_on(lower: np.ndarray, upper: np.ndarray, limit: float) -> float:
     for k in np.flatnonzero(area > 1e-6):
         c = shapely.get_coordinates(inter[k])
         gap = (c @ pu[iu[k], :2] + pu[iu[k], 2]) - (c @ pl[il[k], :2] + pl[il[k], 2])
-        if gap.min() <= limit:
+        if gap.min() <= limit and gap.max() >= -limit:
             bad += area[k]
     return float(bad)

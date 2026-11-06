@@ -322,15 +322,17 @@ surfaces (a road's surfaces lie at different levels); surfaces listed twice in t
 `nishishinjuku`) are read once. Deck parts more than 0.5 m below the terrain (measured underpasses and tunnels
 that the DEM does not show, decks beside embankments: 3,893 m² in `nishishinjuku`, 9 m² in
 `heiwajima`) are left out, so the car stays on the
-terrain above them. Where a deck **rests on the terrain** (at most `decks.REST` = 0.15 m above it, or
-below it: the parts at grade of measured roads, bridge abutments) the terrain is cut away under it, in
+terrain above them. Where a deck **rests on the terrain** (within `decks.REST` = 0.15 m of it, above or
+below: the parts at grade of measured roads, bridge abutments) the terrain is cut away under it, in
 the display and in the ground alike, so the deck's surface is the one seen and driven on. Before, both
 were drawn there and crossed each other on the 4 m grid: in `nishishinjuku` 46,000 m² of measured deck
 surface lay within 5 cm of the terrain and 12,000 m² crossed it, which showed as flickering patches
-(z-fighting). The cut is exact (the deck parts are clipped where they rise to `REST` on each terrain
-triangle); where the terrain stands above the deck at the cut, vertical skirts close the step, and
-where the deck is above it the deck slab (at least 0.3 m) closes it. The cut covers 63,543 m² in
-`nishishinjuku`, 2,093 m² in `kamata` and 6,251 m² in `heiwajima`
+(z-fighting). The cut is exact (the deck parts are clipped at -`REST` and +`REST` on each terrain
+triangle), so its edges step by at most `REST` (drivable) and it never opens a trench where a deck
+dips under the terrain (a tunnel portal: the car stays on the terrain there, as before); where the
+terrain stands above the deck at the cut, vertical skirts close the step (display), and where the
+deck is above it the deck slab (at least 0.3 m) closes it. The cut covers 61,431 m² in
+`nishishinjuku`, 2,033 m² in `kamata` and 6,022 m² in `heiwajima`
 (noted); `tests/integration/test_prepared_worlds.py` checks that no terrain lies on a deck.
 
 
@@ -384,6 +386,7 @@ keyboard as the operator and real-time pacing.
 | Z / C | left / right indicator (press again to cancel) |
 | X | hazard lights |
 | 1-4, G, H | cameras, grid, help (as in every run) |
+| Esc | the app's menu: another world or spawn point, a scenario (the car brakes to a stop meanwhile) |
 
 The cameras follow the mouse as in every run (README, "The simulator GUI"): drag to orbit around
 the vehicle or the city, middle drag to pan, the wheel to zoom; the camera's key again

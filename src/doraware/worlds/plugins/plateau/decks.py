@@ -12,10 +12,12 @@ vehicle's ground ray, 2 m up, would lift it onto the deck); higher up only the
 slab and parapet block, and roads below pass under. Deck parts more than
 ``BURIED`` below the terrain (measured underpasses and tunnels that the DEM does not
 show) are left out: no surface, no barrier (the car stays on the terrain above).
-Deck parts **resting** on the terrain (at most ``REST`` above it, or below it) are
+Deck parts **resting** on the terrain (within ``REST`` of it, above or below) are
 listed in ``Decks.resting``: the terrain is cut away under them (``ground.cut``), for the
 display and the ground alike, so the measured surface is what is seen and driven on
-(the two surfaces would otherwise cross and flicker: z-fighting).
+(the two surfaces would otherwise cross and flicker: z-fighting). Deck parts lower than
+that stay under the terrain, as before (the car stays on the terrain above them): the
+cut never opens a trench at a tunnel portal, and its edges step by at most ``REST``.
 Piers are drawn under the roads with estimated heights (expressways, viaducts) on a
 fixed ``PIER_SPACING`` lattice, never on a road surface below; they are display only
 and, like those heights, an **estimate**. Bridges and measured decks get none (the
@@ -44,8 +46,9 @@ PIER_SPACING = 25.0   # [m] lattice of the piers (display, estimate)
 PIER_SIZE = 1.6       # [m] square piers
 PIER_MIN = 2.5        # [m] no pier under lower deck parts
 BURIED = 0.5          # [m] deck parts this far below the terrain are left out (underpasses, tunnels)
-REST = 0.15           # [m] deck parts at most this far above the terrain rest on it: the terrain is cut away
-                      # under them (below MIN_SLAB: the slab's side and underside close the step at the cut)
+REST = 0.15           # [m] deck parts within this of the terrain (above or below) rest on it: the terrain is
+                      # cut away under them (below MIN_SLAB: the slab's side and underside close a step up
+                      # to the deck at the cut; skirts close one down to it)
 
 
 @dataclass
@@ -54,7 +57,7 @@ class Decks:
     concrete: List[Triangles] = field(default_factory=list)          # slab sides and underside, piers
     parapets: List[Triangles] = field(default_factory=list)          # barrier display (double sided)
     resting: List[Tuple[shapely.Polygon, np.ndarray]] = field(default_factory=list)   # (part, plane (a, b, c):
-                                      # z = a x + b y + c) of the tops resting on the terrain (REST)
+                                      # z = a x + b y + c) of the tops resting on the terrain (within REST)
     barriers: List[Dict] = field(default_factory=list)               # collision.json barriers (map frame)
     buried_area: float = 0.0                                          # [m2] deck surface left out below the terrain
     vanished: int = 0                 # bridge / viaduct / expressway roads wholly below the terrain (a self-check: 0)
@@ -150,21 +153,23 @@ def build_decks(roads: Sequence[Tuple[int, str, shapely.Polygon]], heights: Road
 
 
 def resting_parts(v: np.ndarray, t: np.ndarray, terrain: HeightField) -> List[Tuple[shapely.Polygon, np.ndarray]]:
-    """The parts of the deck top triangles ``(v, t)`` that are at most REST above the
-    terrain (or below it), each with the plane (a, b, c) of its triangle (z = a x + b y + c).
+    """The parts of the deck top triangles ``(v, t)`` within REST of the terrain (above
+    or below it), each with the plane (a, b, c) of its triangle (z = a x + b y + c).
     The tops are draped (``ground.drape``): every triangle lies on one terrain triangle,
     so its height above the terrain is linear in it and the part is the triangle
-    clipped at REST (exact)."""
+    clipped at -REST and +REST (exact)."""
     gap = v[:, 2] - terrain.sample(v[:, 0], v[:, 1])
     g = gap[t]
     out: List[Tuple[shapely.Polygon, np.ndarray]] = []
-    for k in np.flatnonzero(g.min(axis=1) <= REST):
+    for k in np.flatnonzero((g.min(axis=1) <= REST) & (g.max(axis=1) >= -REST)):
         p = v[t[k]]
         a = np.column_stack([p[:, :2], np.ones(3)])
         if abs(np.linalg.det(a)) < 1e-12:
             continue
         plane = np.linalg.solve(a, p[:, 2])
-        ring = _clip_below(p[:, :2], g[k], REST)
+        ring, gr = _clip_below(p[:, :2], g[k], REST, with_values=True)
+        if len(ring) >= 3:
+            ring = _clip_below(ring, -gr, REST)                   # and not lower than -REST
         if len(ring) >= 3:
             part = shapely.Polygon(ring)
             if part.area > 1e-6:
@@ -172,18 +177,22 @@ def resting_parts(v: np.ndarray, t: np.ndarray, terrain: HeightField) -> List[Tu
     return out
 
 
-def _clip_below(xy: np.ndarray, g: np.ndarray, limit: float) -> np.ndarray:
-    """The polygon ``xy`` (vertices with values ``g``, linear between them) where g <= limit."""
-    out = []
+def _clip_below(xy: np.ndarray, g: np.ndarray, limit: float, with_values: bool = False):
+    """The polygon ``xy`` (vertices with values ``g``, linear between them) where g <= limit
+    (and the values at its vertices if ``with_values``)."""
+    out, vals = [], []
     n = len(xy)
     for i in range(n):
         j = (i + 1) % n
         if g[i] <= limit:
             out.append(xy[i])
+            vals.append(g[i])
         if (g[i] <= limit) != (g[j] <= limit):
             s = (limit - g[i]) / (g[j] - g[i])
             out.append(xy[i] + s * (xy[j] - xy[i]))
-    return np.array(out)
+            vals.append(limit)
+    ring = np.array(out)
+    return (ring, np.array(vals)) if with_values else ring
 
 
 def _slab(v: np.ndarray, terrain: HeightField) -> np.ndarray:
