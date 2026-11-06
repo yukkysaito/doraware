@@ -265,7 +265,7 @@ func _reset(msg: Dictionary) -> void:
 	scan_pending = false
 	if msg.has("lidar"):
 		lidar = Lidar.new()
-		lidar.setup(msg["lidar"])
+		lidar.setup(msg["lidar"], int(msg.get("seed", 0)))
 		lidar.level_ground = world_ground == null
 	camera_on = msg.has("camera") and gui != null
 	if msg.has("camera") and gui == null:

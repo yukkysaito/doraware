@@ -235,3 +235,19 @@ def test_town_parking_scenes_have_a_free_goal_bay_among_parked_cars(tmp_path, mo
         parked = np.stack([b.scene.waypoint_x, b.scene.waypoint_y], 1)
         assert np.min(np.hypot(*(parked - [goal.x, goal.y]).T)) > 2.0        # nobody in the goal bay
         assert 0.1 < occ.mean() < 0.5
+
+
+def test_random_town_routes_are_seeded_and_drivable(tmp_path, monkeypatch):
+    from doraware.evaluation.scenarios.town import TownScenarios
+    from doraware.planning.trajectory_planning.plugins.lane_follow.route import route_centerline
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert prepare("town") == 0
+    cfg = load_config(path="configs/town.yaml")
+    src = TownScenarios()
+    ids = src.suite("random", 12)
+    assert ids == [f"TR-{k:03d}" for k in range(12)] and src.suite("all", 2)[-1] == "TR-001"
+    for sid in ids:
+        a, b = src.build(sid, 0, cfg), src.build(sid, 5, cfg)
+        assert list(a.request.route.lane_ids) == list(b.request.route.lane_ids)     # the id fixes the route
+        r = a.request
+        assert route_centerline(r.lanes, r.route, r.start, r.goal).s[-1] > 100.0

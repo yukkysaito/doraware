@@ -177,6 +177,8 @@ simulation:
       azimuth_step: 0.5          # [deg]
       range: 100.0               # [m]
       mount: [1.4, 0.0, 1.9]     # [m] base_link x, y, z of the sensor (yaw 0)
+      range_noise: 0.0           # [m] 1 sigma Gaussian range noise (seeded by the run's seed)
+      dropout: 0.0               # probability a return is lost (seeded)
     camera:                      # a front camera rendered by the GUI (needs --gui), published at timing.planner_hz
       enabled: false             # sim_bridge/camera_image (CameraImage, JPEG)
       width: 640

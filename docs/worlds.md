@@ -522,7 +522,15 @@ and passes a stopped vehicle only where no faster vehicle comes up behind in the
 ```bash
 doraware run --config configs/town.yaml --scenario T1 --gui    # T1-T4: straight, near turn, far turn, local street
 doraware run --config configs/town.yaml --suite fixed            # all four, headless
+doraware run --config configs/town.yaml --suite random --random 50   # TR-000 ...: seeded random routes
 ```
+
+**Data for learning** (E2E driving, perception, prediction): run random routes with the sensors on
+(the camera needs `--gui`) and export the recordings with `doraware dataset export <run dirs> --out
+<dir>` (`recording/dataset.py`): per sensor tick a camera frame, a LiDAR scan (`.npz`: points in the
+sensor frame, labels, rings, sensor pose), the ego state and control command, the ground truth
+objects in the ego frame, the route's light states and the ego's actual next 3 s (the planning
+label). LiDAR noise: `simulation.sensors.lidar.range_noise` / `dropout` (seeded by the run's seed).
 
 All four reach their goal among 100 vehicles and 500 pedestrians without a collision, never crossing a
 stop line on red (T1 waited about 50 s at red lights, T4 25 s; `tests/e2e` runs T2 and T4 and checks

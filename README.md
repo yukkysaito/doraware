@@ -69,6 +69,9 @@ doraware run --suite all --random 100 --workers 8                  # every parki
 doraware run --config configs/road.yaml --scenario R3 --gui        # lane following, a pedestrian crosses
 doraware run --config configs/town.yaml --scenario T2 --gui        # autonomous drive in the town: traffic, signals
 doraware run --config configs/town_parking.yaml --scenario P3 --gui   # parking in the town's lot among parked cars
+doraware run --config configs/town.yaml --suite random --random 50 --gui \
+  --set simulation.sensors.camera.enabled=true simulation.sensors.lidar.enabled=true   # collect data on random routes
+doraware dataset export results/runs/<run>/* --out data/town_ds   # camera, LiDAR, ego, ground truth, future path
 doraware regression                                                # compare with tests/regression/baseline.json
 doraware replay states results/runs/<run>/<scenario>               # offline metrics + plot from a recording
 ```
@@ -206,7 +209,7 @@ src/doraware/
   maps/            map loaders (Lanelet2 OSM, OpenDRIVE, yaml -> LaneMap) + registry
   worlds/          world sources (city models -> simulator worlds) + registry, plugins/plateau, plugins/town
   teleop/          manual driving: teleop node (OperatorInput -> commands), scripted operator
-  recording/       MCAP recorder node, replay
+  recording/       MCAP recorder node, replay, dataset export
   app/             the app (`doraware`): menu catalog, menu <-> run loop
   cli.py           the `doraware` command
 dataflows/         Dora dataflows: closed_loop.yml (path planner), trajectory_planner.yml, manual(_scripted).yml

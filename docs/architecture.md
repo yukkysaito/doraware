@@ -114,9 +114,10 @@ src/doraware/
     suite/                   runner (`doraware run`), reports, closed-loop regression
   maps/                  map loaders (file formats -> LaneMap) + registry.py, plugins: lanelet2_osm, opendrive, yaml_lanes,
                          traffic_lanes (a generated world's traffic.json)
-  recording/             MCAP recorder node, replay (a tool: it uses the simulation and evaluation packages)
+  recording/             MCAP recorder node, replay (a tool: it uses the simulation and evaluation packages),
+                         dataset export (recordings -> samples for learning)
   app/                   the app (`doraware`): menu catalog, menu <-> run loop, world preparation from the menu
-  cli.py                 `doraware [app] | run | regression | replay | world | drive`
+  cli.py                 `doraware [app] | run | regression | replay | world | drive | dataset`
 ```
 
 Conventions:

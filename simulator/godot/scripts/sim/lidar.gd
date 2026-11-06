@@ -3,7 +3,9 @@
 ## actors, traffic, the world's ground, or (a world without one) the level plane y = 0.
 ## One scan is taken at an instant (no motion during the sweep), at the end of the
 ## step that asks for it. Points in the sensor frame (x forward, y left, z up),
-## with a semantic label per point (doraware.interfaces.sensing.PointLabel).
+## with a semantic label per point (doraware.interfaces.sensing.PointLabel). Optional
+## noise: Gaussian range noise (`range_noise` [m], 1 sigma) and random dropout of returns
+## (`dropout`), from the reset's seed: the same seed gives the same noise.
 extends RefCounted
 
 const UNKNOWN := 0
@@ -19,13 +21,19 @@ var fov_up := 10.0                       # [deg]
 var fov_down := -25.0
 var azimuth_step := 0.5                  # [deg]
 var max_range := 100.0                   # [m]
+var range_noise := 0.0                   # [m] 1 sigma
+var dropout := 0.0                       # probability a return is lost
+var _rng := RandomNumberGenerator.new()
 var level_ground := true                 # no world ground: rays that hit nothing meet the plane y = 0
 var mount := Vector3(1.4, 1.9, 0.0)      # Godot vehicle-local (x forward, y up, z right) of the sensor
 var _dirs := PackedVector3Array()        # unit directions, sensor frame in Godot axes
 var _rings := PackedByteArray()
 
 
-func setup(cfg: Dictionary) -> void:
+func setup(cfg: Dictionary, seed: int = 0) -> void:
+	range_noise = float(cfg.get("range_noise", 0.0))
+	dropout = float(cfg.get("dropout", 0.0))
+	_rng.seed = hash(seed) ^ 0x5eed1da7
 	channels = int(cfg.get("channels", channels))
 	fov_up = float(cfg.get("fov_up", fov_up))
 	fov_down = float(cfg.get("fov_down", fov_down))
@@ -76,6 +84,10 @@ func scan(vehicle: Node3D, space: PhysicsDirectSpaceState3D) -> Dictionary:
 			label = GROUND
 		else:
 			continue
+		if dropout > 0.0 and _rng.randf() < dropout:
+			continue
+		if range_noise > 0.0:
+			p = origin + (p - origin) * (1.0 + _rng.randfn(0.0, range_noise) / maxf((p - origin).length(), 1e-6))
 		var loc := inv * (p - origin)                              # Godot local -> sensor (x, -z, y)
 		xyz.append(loc.x)
 		xyz.append(-loc.z)

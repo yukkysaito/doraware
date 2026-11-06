@@ -7,6 +7,9 @@ graph as the planner's ``LaneMap`` (maps loader ``traffic``) and a route of lane
     T3  the avenue's inner lane, then the far turn (right) across the oncoming traffic
     T4  a local street north, straight through two junctions
 
+    TR-000 ...  random routes (``--suite random --random N``): a seeded road lane to start
+        from (12 m into it) and 2 to 4 junctions with seeded movements, for data collection
+
 Each starts at rest in its lane and must reach its goal (30 m into the last road lane)
 without a collision; the traffic (``simulation.traffic``) and the lights are the world's.
 Run with ``configs/town.yaml`` (the lane_follow trajectory planner, which stops at red
@@ -15,6 +18,7 @@ lights from ``sim_bridge/traffic_lights``).
 from __future__ import annotations
 
 import math
+import random
 from typing import Dict, List, Tuple
 
 import numpy as np
@@ -78,25 +82,56 @@ def plan_route(traffic: dict, lanes: LaneMap, start_xy, moves: List[str]):
     return route, start, goal
 
 
+def random_route(traffic: dict, k: int) -> Tuple[str, Tuple[float, float], List[str]]:
+    """Route ``TR-<k>``: a seeded road lane (long enough to start in) and 2-4 seeded
+    movements that exist from the lanes reached (title, a point on the first lane, moves)."""
+    rng = random.Random(1_000_003 * (k + 1))
+    by_id = {int(ln["id"]): ln for ln in traffic["lanes"]}
+    roads = sorted((ln for ln in traffic["lanes"] if ln["kind"] == "road" and len(ln["points"]) > 50),
+                   key=lambda ln: int(ln["id"]))
+    for _ in range(100):
+        first = rng.choice(roads)
+        lane, moves = first, []
+        for _ in range(rng.randint(2, 4)):
+            options = sorted({by_id[s]["turn"] for s in lane["successors"]})
+            if not options:
+                break
+            mv = rng.choice(options)
+            moves.append(mv)
+            conn = next(by_id[s] for s in lane["successors"] if by_id[s]["turn"] == mv)
+            lane = by_id[conn["successors"][0]]
+        if len(moves) >= 2 and len(lane["points"]) > 70:
+            p = first["points"][len(first["points"]) // 2]
+            return f"Random route {k}: " + ", ".join(moves), (float(p[0]), float(p[1])), moves
+    raise ValueError(f"no random route {k}")
+
+
 class TownScenarios:
-    """Scenario source ``town``. Suites: ``fixed`` / ``all`` (T1-T4)."""
+    """Scenario source ``town``. Suites: ``fixed`` (T1-T4), ``random`` (``TR-000`` ...,
+    seeded random routes) and ``all``."""
 
     def suite(self, name: str, n_random: int = 0) -> List[str]:
-        if name not in ("fixed", "all") or n_random:
-            raise ValueError("town scenarios: suites 'fixed' and 'all', no random scenes")
-        return sorted(ROUTES)
+        if name not in ("fixed", "random", "all"):
+            raise ValueError("town scenarios: suites 'fixed', 'random' and 'all'")
+        out = sorted(ROUTES) if name in ("fixed", "all") else []
+        if name in ("random", "all") or n_random:
+            out += [f"TR-{k:03d}" for k in range(n_random or 20)]
+        return out
 
     def build(self, scenario_id: str, seed: int, cfg: dict) -> ScenarioBundle:
         import json
         from doraware.maps.registry import load_lane_map
-        if scenario_id not in ROUTES:
-            raise ValueError(f"unknown town scenario {scenario_id!r}; available: {sorted(ROUTES)}")
-        title, start_xy, moves = ROUTES[scenario_id]
         d = load_definition(WORLD)
         directory, manifest = require_world(WORLD)
         if not manifest.traffic:
             raise RuntimeError(f"world {WORLD!r} has no lane graph")
         traffic = json.loads((directory / manifest.traffic).read_text(encoding="utf-8"))
+        if scenario_id.startswith("TR-") and scenario_id[3:].isdigit():
+            title, start_xy, moves = random_route(traffic, int(scenario_id[3:]))
+        elif scenario_id in ROUTES:
+            title, start_xy, moves = ROUTES[scenario_id]
+        else:
+            raise ValueError(f"unknown town scenario {scenario_id!r}; available: {sorted(ROUTES)}, TR-<n>")
         lanes = load_lane_map(str(directory / manifest.traffic), "traffic")
         route, start, goal = plan_route(traffic, lanes, start_xy, moves)
         planner_vehicle, sim_vehicle = _vehicle(cfg)

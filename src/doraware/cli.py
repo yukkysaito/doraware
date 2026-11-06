@@ -24,6 +24,7 @@ COMMANDS = {
     "replay": ("doraware.recording.replay", "replay a recorded run (state playback / command re-simulation)"),
     "world": ("doraware.worlds.cli", "prepare / inspect worlds (city models such as PLATEAU)"),
     "drive": ("doraware.teleop.cli", "drive a prepared world with the keyboard (GUI)"),
+    "dataset": ("doraware.recording.dataset", "export recorded runs (sensors, ego, ground truth) as a dataset"),
 }
 
 

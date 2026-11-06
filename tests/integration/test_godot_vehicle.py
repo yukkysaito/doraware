@@ -722,3 +722,20 @@ def test_a_lidar_scan_is_taken_at_the_pose_of_the_step_end_while_driving(sim):
         if k % 5 == 4:
             pc = gf.state_to_point_cloud(st)
             assert pc.sensor_pose.position.x == pytest.approx(pose(st)[0] + 1.4, abs=1e-4)
+
+
+def test_lidar_noise_and_dropout_are_seeded():
+    s = make_sim("test_godot_lidar_noise")
+    try:
+        noisy = dict(LIDAR, range_noise=0.05, dropout=0.2)
+
+        def scan(cfg, seed):
+            s.reset(scene(0.0, 0.0, 0.0, obstacles=[[11.9, 0.0, 0.0, 1.0, 6.0]]), actuator(), HZ, seed, lidar=cfg)
+            return gf.state_to_point_cloud(s.step(2, 0.0, 0.0, 0, sense=True))
+        clean, a, b, c = scan(LIDAR, 1), scan(noisy, 1), scan(noisy, 1), scan(noisy, 2)
+        assert np.array_equal(a.x, b.x) and not np.array_equal(a.x, c.x)        # seeded
+        assert 0.7 < len(a.x) / len(clean.x) < 0.9                                 # ~20 % dropped
+        box = (a.label == 5) & (np.abs(a.y) < 0.5)
+        assert 0.02 < float(np.std(a.x[box] - 10.0)) < 0.1                       # ~5 cm range noise
+    finally:
+        s.close()
