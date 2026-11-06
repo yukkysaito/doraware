@@ -3,8 +3,10 @@
 A **world** is the static 3D environment of a scene beyond the scenario's own
 obstacles: a city model with buildings and roads. You can drive a world with the
 keyboard (`doraware drive`), and a scenario can be set in one through
-`SimulationScene.world` (not yet one with obstacles or scripted actors in a world with a
-ground: they do not follow it, see [Known limitations](#known-limitations)).
+`SimulationScene.world` (not yet one with obstacles, scripted actors or traffic in a world with a
+ground: they do not follow it, see [Known limitations](#known-limitations)). The generated
+[doraware Town](#doraware-town-a-generated-city-with-traffic) adds a lane graph, signals,
+markings, street furniture and traffic.
 
 ```bash
 doraware world list                 # defined worlds and whether they are prepared
@@ -34,6 +36,78 @@ elevated roads are placed as described in [Heights](#heights-terrain-bridges-and
 | `kamata` | -6.8 .. 6.0 m (river channels below, the origin at 3.77 m T.P.) | 10 bridges |
 | `heiwajima` | -6.6 .. 7.5 m (canals) | 11 bridges, 8 bridge roads lifted over the roads they cross (estimate); 8 expressway roads at +12 m (estimate) |
 | `nishishinjuku` | -13.4 .. 4.6 m (the sunken lower streets) | 45 roads with measured heights (the upper-level streets) |
+
+## doraware Town: a generated city with traffic
+
+`town` (`data/worlds/town.yaml`, source `town`, `worlds/plugins/town/`) is an original city that
+doraware generates from a seed: no external data, nothing to download, prepared in about a second,
+and covered by the repository's licence (so, unlike the PLATEAU worlds, its images can be
+published). It is built as a driving simulator town needs: everything that is drawn is also data the
+simulation uses.
+
+```bash
+doraware world prepare town          # generate it (~1 s)
+doraware drive town                  # drive among its traffic (spawn points: avenue, downtown, side_street, parking_lot)
+doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.pedestrians=600
+```
+
+* **Streets** (`network.py`, `layout.py`): a 5 x 5 grid of junctions 100 m apart (a 514 m square
+  with an outer belt), a four-lane arterial avenue and street through the centre, two-lane local
+  streets elsewhere; Japanese rules (`drive_side: left`; `right` mirrors everything). Kerbs, 3 to
+  4.5 m paved sidewalks, rounded kerb corners. 21 of the 25 junctions are signalised (three or four
+  arms), the four corners are bends.
+* **Markings** (`markings.py`, after 道路標示): white or double yellow centre lines, dashed lane
+  lines (solid near stop lines), edge lines, stop lines, zebra crosswalks, diamond marks before
+  crosswalks and direction arrows on the arterials' approach lanes, parking bays; tactile paving at
+  every crosswalk.
+* **Signals**: two groups per junction (the arms along x and along y) with fixed cycles (green 24 s
+  on local, 32 s on arterial axes, 3 s yellow, 2 s all red) and offsets; pedestrian signals walk with
+  the parallel traffic and flash 5 s before turning red, 3 s before the vehicles' yellow. Japanese
+  horizontal vehicle heads over the lanes on the far side, pedestrian heads at every crosswalk; the
+  GUI lights the lamps from the simulated states.
+* **Land use and buildings** (`buildings.py`): downtown towers on podiums (some glass curtain
+  walls), mid-rise perimeter blocks, houses with gable roofs, a park, a parking lot with painted
+  bays (a `parking` surface, for parking scenarios later), a belt of buildings around the town.
+  Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
+  instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
+* **Lane graph** (`traffic.json`, manifest `traffic`): road lanes and junction connectors (straight;
+  near turns concentric with the kerb corner; far turns as wide as the junction allows), their
+  successors, speed limits (40 km/h arterial, 30 km/h local), signal groups, the conflicts between
+  connectors with their zones, where connectors cross crosswalks, and the pedestrians' walkways
+  (a loop along every sidewalk, joined by the crosswalks; how busy each block is).
+
+### Traffic
+
+A drive in a world with a lane graph has traffic (`simulation.traffic`: `vehicles` / `pedestrians`
+default to the definition's `traffic`, 70 and 400 for the town; `0` turns it off; `seed` places and
+routes it). It is a deterministic model in plain Python (`simulation/traffic/`), stepped by the sim
+bridge between physics chunks with the ego vehicle as an obstacle; the simulator moves its bodies,
+and contacts with them are collisions. The ground truth objects include it (ids `2_000_000 + k`).
+
+* **Vehicles** (sedans, kei cars, minivans, taxis, box trucks, city buses) follow their lane's centre
+  line with the Intelligent Driver Model: the vehicle ahead, red and yellow signals (a vehicle that
+  cannot stop comfortably on yellow goes; a decision holds for one passage), the curve speed,
+  junction conflicts (priority straight > near turn > far turn, among equals whoever reaches the
+  conflict first; a vehicle waits before the conflict zone, far turns inside the junction; after
+  25 s of waiting only vehicles inside the zone are waited for, counted as `deadlock_breaks`),
+  pedestrians on the crosswalks they cross and on the road in their corridor, a full exit lane (no
+  blocking of the junction), and the ego vehicle in their corridor. They choose a movement at every
+  junction, indicate their turns, show brake lights, and change lanes on four-lane roads to pass a
+  stopped ego vehicle or a slow vehicle.
+* **Pedestrians** walk the sidewalks (keeping to a side, following slower people), cross only on
+  the walk signal with time left and when no vehicle is on or near the crosswalk, hurry when the
+  signal flashes, and stop for a vehicle in front of them.
+* **Checked** by unit tests (`tests/unit/simulation/test_traffic.py`) on a generated town: no two
+  vehicles overlap, no vehicle touches a pedestrian, no vehicle's front crosses a stop line on red,
+  vehicles stop behind a stopped ego vehicle and pass it where there is a lane beside, and pedestrians
+  do not step onto a crosswalk a vehicle stands on. Ten-minute runs of the town with 70 to 110
+  vehicles and 300 to 400 pedestrians gave the same (0 overlaps, 0 pedestrian contacts, 0 red light
+  runs), with up to 4 `deadlock_breaks` in the densest run.
+* **Limits**: vehicles keep to lane centre lines (no swerving, no passing on two-lane roads: they
+  wait behind a stopped ego vehicle there); signals are fixed-time (no actuation); pedestrians cross
+  only at crosswalks; traffic needs a level world (it does not follow a ground yet), so the PLATEAU
+  worlds have none; the traffic sees the ego vehicle, the ego's planners see the traffic only as
+  ground truth objects (no signal states are published yet).
 
 ## Data and licences (read before using a world)
 
@@ -414,11 +488,15 @@ For a reproducible drive without a keyboard, use a scripted operator
   `prepare(out_dir, log) -> WorldManifest`. Write layers as GLB in the Godot / glTF
   axes (`worlds.mesh.map_to_godot`), footprints and surfaces in the map frame, and
   a non-empty attribution (the JSON files with `"frame": "map"`), and optionally a ground file (Godot frame) for terrain and
-  decks. Nothing in the simulator changes.
+  decks, a lane graph for traffic (`traffic`, the format of `worlds/plugins/town/network.py`
+  `to_json`) and street furniture (`furniture`). Nothing in the simulator changes.
 
 ## Towards autonomous driving in a world (not implemented)
 
-The planners need a `LaneMap` and a route. Candidates for building one in a world:
+The planners need a `LaneMap` and a route. The town's lane graph (`traffic.json`) is one
+already: its lanes, widths, successors and signal groups map onto `LaneMap` directly (a loader
+and a route are the next step, with signal states as a message). Candidates for the PLATEAU
+worlds:
 
 * **PLATEAU road LOD3** (`tran:TrafficArea` with function 1010 車線, lanes as
   surfaces): where a dataset has LOD3, lane polygons can be turned into centrelines

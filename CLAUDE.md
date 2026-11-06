@@ -32,7 +32,7 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
   `core/registry.py`, which also loads entry points; create plugins with `create_from_section`). Today:
   planning/path_planning (state_lattice),
   planning/trajectory_planning (path_pipeline, lane_follow), control (mpc), simulation (godot),
-  evaluation/scenarios (parking, road, city), maps (yaml, lanelet2, opendrive), worlds (plateau).
+  evaluation/scenarios (parking, road, city), maps (yaml, lanelet2, opendrive), worlds (plateau, town).
   Setups are config overlays (`configs/road.yaml`, `configs/drive.yaml`, `doraware run --config`).
 * The app (`doraware` without a command): `src/doraware/app/` (menu catalog, the menu <-> run loop
   outside Dora, world preparation from the menu) and the menu `simulator/godot/scripts/gui/menu.gd`
@@ -54,6 +54,11 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
   keep measured heights as the data says (only the documented joint blend), and keep the converter's
   `CHECK:` notes at zero (`tests/integration/test_prepared_worlds.py` fails on them). After converter
   changes prepare the worlds again (`doraware world prepare <name> --force`) before running that test.
+* The generated town (`worlds/plugins/town/`, `data/worlds/town.yaml`) and its traffic
+  (`simulation/traffic/`, stepped by the sim bridge; `scripts/sim/traffic.gd` moves the bodies,
+  `gui/street_view.gd` / `traffic_view.gd` draw furniture, signals and NPCs). The traffic model must
+  stay deterministic and keep its invariants (`tests/unit/simulation/test_traffic.py`: no overlapping
+  vehicles, no pedestrian contacts, no red light runs); never loosen them to make a change pass.
 * Messages: `src/doraware/interfaces/<domain>.py`. Every dataclass with a `header` is a topic message.
   Interfaces matter most: design them as documented contracts (complete-state commands, request vs.
   reported state, frames/units/stamps) and update architecture.md §4.

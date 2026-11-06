@@ -60,7 +60,10 @@ A scene can be set in a **world** (a city model, `SimulationScene.world`;
 [worlds.md](worlds.md)): prepared offline by `doraware world prepare` into the
 cache, it is displayed by the GUI, its building footprints and deck barriers are
 static walls in the physics, and the vehicle follows its ground (terrain, bridges,
-decks) with planar dynamics on the grade.
+decks) with planar dynamics on the grade. A world with a lane graph (the generated
+town) also has **traffic**: NPC vehicles and pedestrians (`simulation/traffic`), stepped
+by the sim bridge between physics chunks (seeing the ego vehicle), moved as kinematic
+bodies by the simulator and published with the ground truth objects (§7, "Traffic").
 
 The **app** (`doraware` without a command, `doraware.app`) is a loop outside Dora
 around these runs: the simulator's window in menu mode (no dataflow) lets the user
@@ -94,11 +97,13 @@ src/doraware/
   control/               controller node + registry.py, gear manager, delay compensation
     plugins/mpc/             LTV-MPC trajectory follower: model, reference, QP, modes
   simulation/            sim bridge node, lockstep coordinator, ground truth, backend contract + registry.py
+    traffic/                 NPC vehicles and pedestrians on a world's lane graph (stepped by the sim bridge)
     plugins/godot/           Godot backend: process, protocol, frame conversion
   teleop/                manual driving: teleop node (OperatorInput -> commands), scripted/ operator node
   worlds/                world sources (city models -> simulator worlds) + registry.py, manifest,
                          projection (geo.py), meshing, texture atlases, glTF writer, spawn point checks,
-                         `doraware world`; plugins/plateau (PLATEAU CityGML, terrain, road heights, decks)
+                         `doraware world`; plugins/plateau (PLATEAU CityGML, terrain, road heights, decks),
+                         plugins/town (a generated city: lane graph, signals, markings, furniture, buildings)
   evaluation/            evaluator node, metrics, judge
     scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road, city
     suite/                   runner (`doraware run`), reports, closed-loop regression
@@ -133,7 +138,7 @@ Conventions:
 | controller | `control/registry.py` | `control.controller.type` |
 | simulator backend | `simulation/registry.py` | `simulation.backend` |
 | scenario source | `evaluation/scenarios/registry.py` | `evaluation.scenario_source` |
-| world source (city models; built in: PLATEAU) | `worlds/registry.py` | `source:` of a world definition (`data/worlds/*.yaml`) |
+| world source (city models; built in: PLATEAU, the generated town) | `worlds/registry.py` | `source:` of a world definition (`data/worlds/*.yaml`) |
 | operator input device (keyboard, joystick, script) | any node publishing `OperatorInput` | dataflow (`teleop/operator_input`) |
 | new component (perception, localization, ...) | `src/doraware/<component>/`, `interfaces/<domain>.py` | dataflow |
 
@@ -163,7 +168,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `Route` | lane ids to drive, start lane to goal lane |
 | `PlanningRequest` | start, goal (`Pose2D`), occupancy grid, vehicle, opaque `planner_config` JSON, and (on roads) `lanes` and `route` |
 | `PlanningResult` | `status` (`PlanningStatus`), message, planning time, `GeometricPath` (x, y, yaw, curvature, gear) |
-| `SimulationScene` | map bounds, obstacle boxes, initial pose, goal pose (for display; equal to the start = no goal), vehicle, scripted actors (id, `ObjectClass`, box size, timed waypoints; linear interpolation by sim time), `world` (name of a prepared world, "" = none) |
+| `SimulationScene` | map bounds, obstacle boxes, initial pose, goal pose (for display; equal to the start = no goal), vehicle, scripted actors (id, `ObjectClass`, box size, timed waypoints; linear interpolation by sim time), `world` (name of a prepared world, "" = none), traffic on the world's lane graph (`traffic_vehicles`, `traffic_pedestrians`, `traffic_seed`; 0 = none; reactive, unlike actors) |
 | `SimulationStatus` | state (`STOPPED`: the simulator's user closed it), step count, physics dt, collision count/objects, command timeouts, longest lockstep wait (wall), `ground_misses` (steps on which an axle found no world ground; any fails the run) |
 | `Diagnostics` | node, level, message, JSON values |
 | `ScenarioDone` | outcome, passed, JSON summary |
@@ -271,9 +276,11 @@ steps t → t + Δ (n = physics_hz / controller_hz steps) → state(t + Δ).
 ## 7. Simulator backend and the Godot protocol
 
 The sim bridge drives the simulator through the `SimulatorBackend` contract
-(`simulation/backend.py`): `reset(scene, seed)`, `step(n, command, signals)`
+(`simulation/backend.py`): `reset(scene, seed, traffic)`, `step(n, command, signals, traffic)`
 and the GUI-only `send_viz` / `screenshot`, plus `closed_by_user()` and
-`close()`, all in interface types and the map frame. A step returns a `SimFrame`
+`close()`, all in interface types and the map frame. `traffic` is the scene's
+traffic (below): its models at a reset (`TrafficAgents`) and its poses at the end
+of each step (`TrafficFrame`). A step returns a `SimFrame`
 (`VehicleState`, `VehicleSignalStatus`, contacts, `ground_misses`, and the
 keyboard's `operator` controls when `simulation.keyboard_operator` is set). The Godot backend (`simulation/plugins/godot/`) implements it with
 the protocol below; `frame.py` is the only place where the map and Godot
@@ -286,7 +293,7 @@ in the **Godot frame** (see §5), rear-axle reference.
 | Request | Reply |
 |---|---|
 | `{"type":"reset","physics_hz":100,"seed":0,"vehicle":{…VehicleParameters…},"actuator":{…},"scene":{"bounds":[xmin,xmax,zmin,zmax],"obstacles":[{"x","z","rot_y","length","width","height"}],"goal":{"x","z","rot_y"}},"initial":{"x","z","rot_y"}}` | `state` |
-| `{"type":"step","n":2,"command":{"accel","steer","gear","emergency","signals":{"turn_indicator","hazard_lights"}}}` | `state` after n physics steps |
+| `{"type":"step","n":2,"command":{"accel","steer","gear","emergency","signals":{"turn_indicator","hazard_lights"}},"traffic":{"v":[…],"p":[…],"signals":{…}}}` | `state` after n physics steps |
 | `{"type":"viz","planned":[[x,z],…],"predicted":[[x,z],…],"path":[[x,z],…],"path_gear":[…],"info":{…}}` | none |
 | `{"type":"screenshot","path":"…","camera":0}` | none |
 | `{"type":"quit"}` | none (Godot exits) |
@@ -332,7 +339,8 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
 * **App menu** (GUI only, `gui/menu.gd`; `doraware.app.main`): with `--menu=<catalog.json>
   --choice=<choice.json>` (and `--status=<status.json>`) but no `--port`, Godot shows only the
   menu (no simulation). The catalog lists the worlds (`name`, `title`, `prepared`, `spawns`,
-  the dataset, its terms and URL, `attribution`) and the scenarios (`id`, `source`, `title`,
+  `generated`: made on this computer without a download, the dataset, its terms and URL,
+  `attribution`) and the scenarios (`id`, `source`, `title`,
   `config`). The menu writes one choice and closes: `{"action": "drive", "world", "spawn"}`,
   `{"action": "watch", "scenario", "config"}`; `{"action": "prepare", "world"}` keeps it open,
   and it shows the app's `status.json` (`{"world", "state": running | done | failed, "log"}`)
@@ -348,6 +356,21 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
 * `reset.scene.actors` lists the scripted actors (`id`, `cls`, box size,
   `waypoints: [[t, x, z, rot_y], …]`); `state.actors` reports `[[id, x, z, rot_y], …]`
   (float32 node transforms) for tests.
+* **Traffic** (a scene with `traffic_vehicles` / `traffic_pedestrians`; `simulation/traffic`,
+  `scripts/sim/traffic.gd`): the sim bridge owns the traffic model and steps it before each
+  chunk, seeing the ego vehicle at the chunk's start; the simulator only moves its kinematic
+  bodies. `reset.scene.traffic`: `vehicles` (`{id, kind, cls, length, width, height, color}`),
+  `pedestrians` (`{id, height, look}`) and their first poses; every `step` carries `traffic`
+  with the poses at the end of its `n` steps: `v` rows `[x, z, rot_y, speed, lights]` (lights:
+  bit 0 brake, bits 1-2 indicator 1 left / 2 right), `p` rows `[x, z, rot_y, speed, y]` (`y`:
+  the ground under a pedestrian, e.g. a raised sidewalk), and `signals` (`{group: [vehicle,
+  pedestrian]}` states, only when they changed; the GUI lights the lamps). Bodies move linearly
+  to those poses within the step (before Jolt integrates it, like the actors); a contact with
+  the ego vehicle is a collision (`npc_<kind>_<id>`, `pedestrian_<id>`). Traffic in a world
+  with a ground is refused (it does not follow the ground yet).
+* `reset.scene.world.furniture` (GUI only): street trees `[x, z, kind, scale, rot_y]`, lights
+  `[x, z, rot_y]` and signal heads `{group, kind: vehicle | pedestrian, x, y, z, rot_y, pole:
+  [x, z]}` of the world's `furniture` file; the trunks and poles are walls of the world.
 * `state` additionally carries `shifting` (gear engagement in progress) and
   `gear_refusals` (cumulative gear requests refused because the car was moving).
 * `viz` (GUI only) updates the overlays: `planned` (trajectory window),
@@ -405,6 +428,14 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   (an integration test compares them at every step). Contacts with them count as
   collisions. The ground truth (`ground_truth_objects`) includes them with their
   velocities (ids `1_000_000 + actor id`).
+* Traffic (NPC vehicles and pedestrians, `scripts/sim/traffic.gd`) are kinematic boxes
+  moved like the actors, to the poses the sim bridge sends with each step
+  (`simulation/traffic/model.py`: IDM car following, signals, junction priorities,
+  lane changes; pedestrians on walkways and crosswalks). Contacts with them count as
+  collisions; the ground truth includes them (ids `2_000_000 + k`, vehicles then
+  pedestrians). The model is deterministic: the same seed, network and ego motion give
+  the same traffic (unit tests check its safety invariants: no overlapping vehicles,
+  no vehicle touching a pedestrian, no red light run).
 * A world's building footprints and deck barriers are static walls
   (`scripts/sim/world_walls.gd`, building walls from 1 m below the base to the top,
   at least 3 m; one concave shape built once per reset, deterministic); contacts
