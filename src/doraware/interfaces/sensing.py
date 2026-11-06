@@ -20,6 +20,22 @@ class PointLabel(IntEnum):
 
 
 @dataclass
+class CameraImage:
+    """A camera frame at ``header.stamp`` (``header.frame_id`` "camera": x forward, y left,
+    z up at the optical centre; the image's up is z): ``encoding`` "jpeg" bytes in ``data``,
+    ``width`` x ``height`` pixels, horizontal field of view ``fov`` [rad]; ``sensor_pose``:
+    the camera in the map frame at the stamp. A simulated frame is rendered at that instant
+    (the GUI's renderer: no lens distortion, no noise, no motion blur)."""
+    header: Header = field(default_factory=Header)
+    sensor_pose: Pose = field(default_factory=Pose)
+    width: int = 0
+    height: int = 0
+    fov: float = 0.0
+    encoding: str = "jpeg"
+    data: U8Array = field(default_factory=lambda: np.zeros(0, dtype=np.uint8))
+
+
+@dataclass
 class PointCloud:
     """A LiDAR scan at ``header.stamp``: points in the sensor frame (``header.frame_id``
     "lidar": x forward, y left, z up, origin at the sensor), one per return, with the

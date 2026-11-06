@@ -75,7 +75,9 @@ the menu; closing a window ends the app (§7, "App menu").
 
 Localization and perception are not implemented yet; of sensing, the simulator has a LiDAR
 (`simulation.sensors.lidar`: ray casts into the physics world, published as `PointCloud` on
-`sim_bridge/lidar_points` at `planner_hz`; a camera is next). The simulator
+`sim_bridge/lidar_points` at `planner_hz`, headless too) and a front camera
+(`simulation.sensors.camera`: rendered by the GUI, so it needs `--gui`; `CameraImage` on
+`sim_bridge/camera_image` at `planner_hz`). The simulator
 currently provides ground truth in the contracts those components will use:
 `VehicleState`, and `PerceivedObjects` on `sim_bridge/ground_truth_objects`
 (at `planner_hz`). The planner receives the map directly. A perception node's
@@ -165,6 +167,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `VehicleSignalCommand` | `turn_indicator` (`TurnIndicator`: `OFF`/`LEFT`/`RIGHT`), `hazard_lights` |
 | `VehicleSignalStatus` | active `turn_indicator` / `hazard_lights`, instantaneous `left_lamp_on` / `right_lamp_on` |
 | `TrafficLights` | the state (`TrafficLightState`: unknown, green, yellow, red) of the light governing each stop line, keyed by the `LaneMap` lane id ending at it; the simulator publishes ground truth on `sim_bridge/traffic_lights` at `planner_hz` (empty without a world with signals), so traffic light recognition can replace it |
+| `CameraImage` (`sensing`) | a camera frame: JPEG bytes, size, horizontal field of view, the camera's map pose at the stamp (frame `camera`) |
 | `PointCloud` (`sensing`) | a LiDAR scan: points in the sensor frame (`lidar`: x forward, y left, z up; float32), `ring` (beam), `label` (`PointLabel`: what a simulated ray hit; UNKNOWN from a real sensor), the sensor's map pose at the stamp |
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |
 | `VehicleParameters` | Autoware VehicleInfo geometry + mass, CoG, yaw inertia, friction, actuator limits |
@@ -310,6 +313,11 @@ pose}`, base64 little-endian float32 `x, y, z` triples in the sensor frame and u
 rings, and the sensor pose `[x, y, z, rot_y]` (Godot frame). The scan is instantaneous at the end
 of the step (`scripts/sim/lidar.gd`: one ray per beam and azimuth against the walls, obstacles,
 actors, traffic and the world's ground, else the level plane; no noise, no motion distortion).
+With a `camera` in the reset (`width`, `height`, `fov_deg`, `mount`, `quality`; GUI only, a
+headless reset with one fails), the state has `camera`: `{jpeg, width, height, fov, pose}`. The
+step arms the camera (`gui/sensor_camera.gd`), which is placed after the physics step and drawn
+with that frame, and the reply reads the frame: it shows the scene at the end of the step.
+Overlays (paths, markers, LiDAR points) are on visual layer 2, which the camera does not see.
 
 `state`: `{"type":"state","step","time","x","z","rot_y","y","pitch","ground_misses","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes; `y`: height of the

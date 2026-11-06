@@ -48,6 +48,8 @@ var world_ground: Node = null          # drivable ground of the scene's world (t
 var traffic: Node = null               # the world's NPC vehicles and pedestrians (sim/traffic.gd)
 var lidar: RefCounted = null           # sim/lidar.gd when the reset configured one
 var scan_pending := false              # the current step asked for a scan at its end
+var sense_pending := false             # ... or for any sensor (the camera too)
+var camera_on := false                 # GUI: the reset configured a vehicle camera
 var reset_error := ""                  # why the last reset could not build the scene ("" = fine)
 var keyboard_operator := false         # report the GUI keyboard's controls with each state
 
@@ -114,6 +116,7 @@ func _physics_process(_delta: float) -> void:
 				command = msg.get("command", {})
 				steps_left = int(msg.get("n", 1))
 				scan_pending = bool(msg.get("sense", false)) and lidar != null
+				sense_pending = bool(msg.get("sense", false))
 				if traffic != null and msg.has("traffic"):
 					traffic.set_target(msg["traffic"], steps_left)
 					if gui != null and msg["traffic"].has("signals"):
@@ -154,6 +157,8 @@ func _do_step() -> void:
 	steps_left -= 1
 	if steps_left == 0:
 		reply_pending = true   # sent at the next tick, after Jolt integrated this step
+		if sense_pending and camera_on:
+			gui.request_camera_frame(vehicle)   # drawn with this frame, read by the reply
 
 
 func _process(_delta: float) -> void:
@@ -183,6 +188,9 @@ func _send_state() -> void:
 	s["step_wall_time"] = (Time.get_ticks_usec() - _chunk_t0) * 1e-6
 	if keyboard_operator and gui != null:
 		s["operator"] = gui.operator.snapshot()
+	if sense_pending and camera_on and vehicle != null:
+		s["camera"] = gui.camera_frame()      # rendered after the step (gui.request_camera_frame)
+	sense_pending = false
 	if scan_pending and vehicle != null:
 		s["lidar"] = lidar.scan(vehicle, get_world_3d().direct_space_state)
 		scan_pending = false
@@ -242,6 +250,11 @@ func _reset(msg: Dictionary) -> void:
 	if msg.has("lidar"):
 		lidar = Lidar.new()
 		lidar.setup(msg["lidar"])
+	camera_on = msg.has("camera") and gui != null
+	if msg.has("camera") and gui == null:
+		reset_error = "the camera needs the GUI's renderer (run with --gui)"
+	if gui != null:
+		gui.setup_camera(msg.get("camera", {}))
 	var i := 0
 	for ob in scene.get("obstacles", []):
 		obstacles.append(_make_obstacle(ob, i))

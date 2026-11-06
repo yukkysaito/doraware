@@ -174,6 +174,13 @@ simulation:
       azimuth_step: 0.5          # [deg]
       range: 100.0               # [m]
       mount: [1.4, 0.0, 1.9]     # [m] base_link x, y, z of the sensor (yaw 0)
+    camera:                      # a front camera rendered by the GUI (needs --gui), published at timing.planner_hz
+      enabled: false             # sim_bridge/camera_image (CameraImage, JPEG)
+      width: 640
+      height: 360
+      fov_deg: 75.0              # horizontal
+      mount: [1.8, 0.0, 1.45]    # [m] base_link x, y, z (looking forward, level)
+      quality: 0.85              # JPEG quality
   traffic:                       # NPC vehicles and pedestrians of worlds with a lane graph (simulation/traffic)
     vehicles: null               # null = the world's default (its definition's `traffic`), 0 = none
     pedestrians: null

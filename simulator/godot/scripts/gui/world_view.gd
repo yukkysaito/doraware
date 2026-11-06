@@ -18,6 +18,7 @@ const GOAL := Color(0.30, 0.95, 0.55)
 const PAINT := Color(0.93, 0.94, 0.95)
 
 const CITY_GROUND := Color(0.29, 0.30, 0.27)
+const OVERLAY := 2                      # visual layer of overlays (markers, grid): the sensor camera skips it
 const FACADE = preload("res://scripts/gui/facade.gdshader")
 const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
@@ -403,6 +404,7 @@ func _add_footprint(xf: Transform3D, length: float, width: float, fx: float, fz:
 		var fill := D.box(Vector3(length + 0.2, 0.004, width + 0.2), D.mat(Color(color.r, color.g, color.b, 0.16), true))
 		fill.transform = Transform3D(Basis(Vector3.UP, rot), center + Vector3(0, 0.003, 0))
 		fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fill.layers = OVERLAY
 		_root.add_child(fill)
 	var l := Label3D.new()
 	l.text = label
@@ -415,6 +417,7 @@ func _add_footprint(xf: Transform3D, length: float, width: float, fx: float, fz:
 	l.outline_modulate = Color(0, 0, 0, 0.75)
 	l.position = center + Vector3(0, 1.9, 0)
 	l.no_depth_test = goal            # the goal label stays visible; the start label is occluded
+	l.layers = OVERLAY
 	_root.add_child(l)
 
 
@@ -424,6 +427,7 @@ func _commit(b) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.layers = OVERLAY
 	_root.add_child(mi)
 	return mi
 

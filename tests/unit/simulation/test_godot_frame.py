@@ -179,3 +179,16 @@ def test_a_lidar_scan_is_decoded_into_a_point_cloud():
     back = decode(encode(pc), PointCloud)
     assert np.array_equal(back.z, pc.z) and back.z.dtype == np.float32
     assert gf.state_to_point_cloud({"time": 0.0}) is None
+
+
+def test_a_camera_frame_is_decoded():
+    import base64
+    import numpy as np
+    jpeg = bytes([0xFF, 0xD8, 0xFF, 0xD9])
+    state = {"time": 2.0, "camera": {"jpeg": base64.b64encode(jpeg).decode(), "width": 4, "height": 2,
+                                     "fov": 1.3, "pose": [1.0, 1.45, -2.0, 0.0]}}
+    im = gf.state_to_camera_image(state)
+    assert im.header.frame_id == "camera" and im.header.stamp == 2_000_000_000
+    assert bytes(im.data.astype(np.uint8)) == jpeg and (im.width, im.height, im.fov) == (4, 2, 1.3)
+    assert (im.sensor_pose.position.x, im.sensor_pose.position.y, im.sensor_pose.position.z) == (1.0, 2.0, 1.45)
+    assert gf.state_to_camera_image({"time": 0.0}) is None

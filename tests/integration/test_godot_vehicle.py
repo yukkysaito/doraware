@@ -653,3 +653,41 @@ def test_lidar_labels_traffic(sim):
         np.array([[15.0, 0.0, 0.0, 0.0, 0]]), np.array([[8.0, 4.0, 0.0, 0.0, 0.0]]), {}))))
     labels = set(np.unique(pc.label).tolist())
     assert {int(PointLabel.VEHICLE), int(PointLabel.PEDESTRIAN), int(PointLabel.GROUND)} <= labels
+
+
+CAMERA = {"width": 320, "height": 180, "fov_deg": 75.0, "mount": [1.8, 0.0, 1.45], "quality": 0.9}
+
+
+def test_the_camera_needs_the_gui():
+    s = make_sim("test_godot_camera_headless")        # its own process: the refusal is logged as an error
+    try:
+        with pytest.raises(RuntimeError, match="camera needs the GUI"):
+            s.reset(scene(), actuator(), HZ, 0, camera=CAMERA)
+    finally:
+        s.close()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="GUI mode needs $DISPLAY")
+def test_the_camera_renders_the_scene_at_the_step_that_asks_for_it():
+    """A frame per asking step, of the given size, at the camera's pose; a box straight
+    ahead fills the image's centre (and the frame without it differs there)."""
+    import io
+    from PIL import Image
+    gui = make_sim("test_godot_camera", headless=False)
+    try:
+        def centre(obstacles):
+            gui.reset(scene(0.0, 0.0, 0.0, obstacles=obstacles), actuator(), HZ, 0, camera=CAMERA)
+            assert "camera" not in gui.step(2, 0.0, 0.0, 0)
+            im = gf.state_to_camera_image(gui.step(2, 0.0, 0.0, 0, sense=True))
+            assert (im.width, im.height, im.encoding) == (320, 180, "jpeg")
+            assert im.sensor_pose.position.x == pytest.approx(1.8, abs=1e-4)
+            assert im.sensor_pose.position.z == pytest.approx(1.45, abs=1e-4)
+            px = np.asarray(Image.open(io.BytesIO(im.data.tobytes())).convert("RGB"), float)
+            assert px.shape == (180, 320, 3)
+            return px[80:100, 150:170].mean(axis=(0, 1))
+        free = centre([])
+        box = centre([[8.0, 0.0, 0.0, 1.0, 6.0]])                  # a 1.5 m high box 6 m ahead of the camera
+        assert np.abs(box - free).max() > 20.0
+    finally:
+        gui.close()
+    assert_clean_log("test_godot_camera")

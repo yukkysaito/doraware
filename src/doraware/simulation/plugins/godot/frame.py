@@ -24,7 +24,8 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 
 from doraware.core.geometry import wrap_angle
-from doraware.interfaces import (Gear, Header, LaneMap, OperatorInput, PerceivedObjects, PointCloud, Pose, Quaternion,
+from doraware.interfaces import (CameraImage, Gear, Header, LaneMap, OperatorInput, PerceivedObjects, PointCloud, Pose,
+                                 Quaternion,
                                  SimulationScene,
                                  TurnIndicator, Twist,
                                  Vector3,
@@ -199,7 +200,8 @@ def world_request(directory, manifest) -> Dict:
 
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
                   initial_gear: Optional[int] = None, world: Optional[Dict] = None,
-                  keyboard_operator: bool = False, traffic=None, lidar: Optional[Dict] = None) -> Dict:
+                  keyboard_operator: bool = False, traffic=None, lidar: Optional[Dict] = None,
+                  camera: Optional[Dict] = None) -> Dict:
     """Build the ``reset`` request (architecture §7) from a map-frame scene;
     ``world``: :func:`world_request` of the scene's world, if it has one. A goal
     equal to the start pose (free driving) is not sent: there is no goal to show."""
@@ -227,6 +229,7 @@ def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, see
         "initial": init,
         "keyboard_operator": bool(keyboard_operator),
         **({"lidar": dict(lidar)} if lidar else {}),
+        **({"camera": dict(camera)} if camera else {}),
     }
 
 
@@ -267,6 +270,20 @@ def state_to_point_cloud(state: Dict) -> Optional[PointCloud]:
                       x=xyz[:, 0].copy(), y=xyz[:, 1].copy(), z=xyz[:, 2].copy(),
                       ring=np.frombuffer(base64.b64decode(sc["ring"]), dtype=np.uint8).copy(),
                       label=np.frombuffer(base64.b64decode(sc["label"]), dtype=np.uint8).copy())
+
+
+def state_to_camera_image(state: Dict) -> Optional[CameraImage]:
+    """The ``camera`` frame of a ``state`` reply -> :class:`CameraImage` stamped ``state.time``."""
+    import base64
+    c = state.get("camera")
+    if not c:
+        return None
+    gx, gy, gz, rot = (float(v) for v in c["pose"])
+    x, y, yaw = godot_to_map_pose(gx, gz, rot)
+    return CameraImage(header=Header(stamp=to_ns(float(state["time"])), frame_id="camera"),
+                       sensor_pose=Pose(Vector3(x, y, gy), Quaternion.from_yaw(yaw)), width=int(c["width"]),
+                       height=int(c["height"]), fov=float(c["fov"]), encoding="jpeg",
+                       data=np.frombuffer(base64.b64decode(c["jpeg"]), dtype=np.uint8).copy())
 
 
 def state_to_operator(state: Dict, header: Optional[Header] = None) -> Optional[OperatorInput]:

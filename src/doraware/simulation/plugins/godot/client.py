@@ -130,13 +130,14 @@ class GodotSimulator:
     # ------------------------------------------------------------ API
     def reset(self, scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
               initial_gear: Optional[int] = None, world: Optional[Dict] = None,
-              keyboard_operator: bool = False, traffic=None, lidar: Optional[Dict] = None) -> Dict:
+              keyboard_operator: bool = False, traffic=None, lidar: Optional[Dict] = None,
+              camera: Optional[Dict] = None) -> Dict:
         """Rebuild the scene; returns the raw ``state`` reply (step 0). ``world``:
         :func:`frame.world_request` of the scene's world; ``keyboard_operator``:
         the GUI reports the keyboard's controls with every state."""
         self.physics_dt = 1.0 / float(physics_hz)
         state = self.request(gf.reset_request(scene, actuator, physics_hz, seed, initial_gear, world,
-                                              keyboard_operator, traffic, lidar))
+                                              keyboard_operator, traffic, lidar, camera))
         if state.get("error"):
             raise RuntimeError(f"simulator reset failed: {state['error']}")
         return state

@@ -14,6 +14,7 @@ const Operator = preload("res://scripts/gui/operator.gd")
 const Menu = preload("res://scripts/gui/menu.gd")
 const StreetView = preload("res://scripts/gui/street_view.gd")
 const TrafficView = preload("res://scripts/gui/traffic_view.gd")
+const SensorCamera = preload("res://scripts/gui/sensor_camera.gd")
 
 signal quit_requested         # a choice in the menu (Esc) ends the run: close the window normally
 
@@ -68,7 +69,9 @@ func _ready() -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = m
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = WorldView.OVERLAY
 		world.add_child(mi)
+	_points_mi.layers = WorldView.OVERLAY
 	_points_mi.mesh = _points_mesh
 	_points_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var pm := StandardMaterial3D.new()
@@ -172,6 +175,34 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	hud.set_limits(float(vp.get("max_acceleration", 1.5)), float(vp.get("max_deceleration", 3.0)))
 
 
+var sensor_camera: SubViewport = null
+
+
+## The vehicle camera of a reset (`camera` config), or none.
+func setup_camera(cfg: Dictionary) -> void:
+	if sensor_camera != null:
+		sensor_camera.queue_free()
+		sensor_camera = null
+	if cfg.is_empty():
+		return
+	sensor_camera = SensorCamera.new()
+	add_child(sensor_camera)
+	sensor_camera.setup(cfg)
+
+
+var _arm_vehicle: Node3D = null
+
+
+## A step asked for a frame: render the camera with the coming frame (placed in _process,
+## after the physics step), read it with `camera_frame` at the next state reply.
+func request_camera_frame(vehicle: Node3D) -> void:
+	_arm_vehicle = vehicle
+
+
+func camera_frame() -> Dictionary:
+	return sensor_camera.frame() if sensor_camera != null else {}
+
+
 ## A LiDAR scan (state `lidar`): points coloured by their label, in the world.
 func update_points(scan: Dictionary) -> void:
 	_points_mesh.clear_surfaces()
@@ -239,6 +270,10 @@ func queue_screenshot(path: String, camera: int) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _arm_vehicle != null:
+		if sensor_camera != null and is_instance_valid(_arm_vehicle):
+			sensor_camera.arm(_arm_vehicle)
+		_arm_vehicle = null
 	if _shots.is_empty():
 		return
 	var shot: Array = _shots[0]
@@ -319,6 +354,7 @@ func _draw_objects(objects: Array) -> void:
 		for y in [bottom + 0.03, bottom + h + 0.02]:
 			b.rect_outline(center, float(o.rot_y), float(o.length), float(o.width), 0.06, y, c)
 		var l := Label3D.new()
+		l.layers = WorldView.OVERLAY
 		var oid := int(o.get("id", -1))
 		l.text = ("#%d " % oid if oid >= 0 else "") + str(CLASS_NAMES[cls])
 		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED

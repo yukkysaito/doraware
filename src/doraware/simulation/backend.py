@@ -13,7 +13,8 @@ from typing import Dict, List, Optional, Protocol, Sequence, Tuple
 
 import numpy as np
 
-from doraware.interfaces import (ControlCommand, LaneMap, OperatorInput, PerceivedObjects, PointCloud, SimulationScene,
+from doraware.interfaces import (CameraImage, ControlCommand, LaneMap, OperatorInput, PerceivedObjects, PointCloud,
+                                 SimulationScene,
                                  VehicleSignalCommand, VehicleSignalStatus, VehicleState)
 
 Polyline = Sequence[Tuple[float, float]]
@@ -44,6 +45,7 @@ class SimFrame:
     ground_misses: int = 0                   # cumulative steps on which an axle found no world ground
     operator: Optional[OperatorInput] = None # controls of a GUI input device (keyboard_operator), else None
     point_cloud: Optional[PointCloud] = None # a LiDAR scan at the end of a step that asked for one
+    camera_image: Optional[CameraImage] = None   # a camera frame at the end of a step that asked for one
 
 
 @dataclass

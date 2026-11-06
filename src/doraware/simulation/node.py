@@ -51,7 +51,8 @@ class Bridge:
         self.done = False
         self.scene: Optional[SimulationScene] = None
         self.traffic = None       # simulation/traffic: NPC vehicles and pedestrians of the scene's world
-        self.lidar = bool(((cfg["simulation"].get("sensors") or {}).get("lidar") or {}).get("enabled"))
+        sensors = cfg["simulation"].get("sensors") or {}
+        self.sensing = any(bool((sensors.get(k) or {}).get("enabled")) for k in ("lidar", "camera"))
         # control commands (keyed by stamp); a silent controller is not waited for again
         self.commands: Dict[int, ControlCommand] = {}
         self.cmd: Optional[ControlCommand] = None
@@ -167,6 +168,9 @@ class Bridge:
             if self.traffic is not None:              # the stop lines' lights (ground truth), empty without
                 lights.lane_id, lights.state = self.traffic.lights()
             self.rt.send("traffic_lights", lights)
+            if f.camera_image is not None:
+                self.rt.send("camera_image", dataclasses.replace(
+                    f.camera_image, header=self.rt.header(t, "camera_image", frame_id="camera")))
             if f.point_cloud is not None:             # sensors measure at the planner rate
                 self.rt.send("lidar_points", dataclasses.replace(
                     f.point_cloud, header=self.rt.header(t, "lidar_points", frame_id="lidar")))
@@ -305,7 +309,7 @@ class Bridge:
                     self.traffic.step(n * self.coord.dt, ego_box(self.frame.vehicle_state, self.scene.vehicle))
                     traffic = self.traffic.frame()
                 try:
-                    sense = self.lidar and self.coord.planner.is_tick(self.step + n)
+                    sense = self.sensing and self.coord.planner.is_tick(self.step + n)
                     self.frame = self.sim.step(n, cmd, signals, traffic, sense)
                     self.step += n
                     if self.coord.publishes_state(self.step):
