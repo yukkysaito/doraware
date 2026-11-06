@@ -1,0 +1,6 @@
+# Parking in the generated town's parking lot among parked cars (overlay on default.yaml):
+#   doraware world prepare town
+#   doraware run --config configs/town_parking.yaml --scenario P1 --gui
+# The default parking pipeline (path planner + trajectory generation + MPC) on a grid of the lot.
+evaluation:
+  scenario_source: town_parking

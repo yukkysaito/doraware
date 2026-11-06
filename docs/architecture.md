@@ -109,7 +109,8 @@ src/doraware/
                          `doraware world`; plugins/plateau (PLATEAU CityGML, terrain, road heights, decks),
                          plugins/town (a generated city: lane graph, signals, markings, furniture, buildings)
   evaluation/            evaluator node, metrics, judge
-    scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road, city, town
+    scenarios/               scenario manager node, ScenarioBundle, registry.py, sources: parking, road, city, town,
+                             town_parking
     suite/                   runner (`doraware run`), reports, closed-loop regression
   maps/                  map loaders (file formats -> LaneMap) + registry.py, plugins: lanelet2_osm, opendrive, yaml_lanes,
                          traffic_lanes (a generated world's traffic.json)

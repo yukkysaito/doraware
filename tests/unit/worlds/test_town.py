@@ -212,3 +212,26 @@ def test_town_scenarios_route_through_the_lane_graph(tmp_path, monkeypatch):
                        for f, t, ty in zip(r.lanes.relation_from, r.lanes.relation_to, r.lanes.relation_type))
         path = route_centerline(r.lanes, r.route, r.start, r.goal)
         assert path.s[-1] > 40.0 and b.scene.world == "town" and b.scene.traffic_vehicles > 0
+
+
+def test_town_parking_scenes_have_a_free_goal_bay_among_parked_cars(tmp_path, monkeypatch):
+    from doraware.evaluation.scenarios.town_parking import TownParkingScenarios
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert prepare("town") == 0
+    cfg = load_config(path="configs/town_parking.yaml")
+    src = TownParkingScenarios()
+    assert src.suite("fixed") == ["P1", "P2", "P3"]
+    for sid in src.suite("fixed"):
+        b = src.build(sid, 42, cfg)
+        g = b.request.map
+        occ = np.asarray(g.data).reshape(g.height, g.width) > 0
+
+        def free(x, y):
+            i, j = int((y - g.origin_y) / g.resolution), int((x - g.origin_x) / g.resolution)
+            return not occ[i, j]
+        s, goal = b.request.start, b.request.goal
+        assert free(s.x, s.y) and free(goal.x, goal.y)
+        assert len(b.scene.actor_id) > 10 and b.scene.world == "town"
+        parked = np.stack([b.scene.waypoint_x, b.scene.waypoint_y], 1)
+        assert np.min(np.hypot(*(parked - [goal.x, goal.y]).T)) > 2.0        # nobody in the goal bay
+        assert 0.1 < occ.mean() < 0.5

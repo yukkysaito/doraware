@@ -68,6 +68,7 @@ doraware run --scenario B2                                         # headless, a
 doraware run --suite all --random 100 --workers 8                  # every parking scenario
 doraware run --config configs/road.yaml --scenario R3 --gui        # lane following, a pedestrian crosses
 doraware run --config configs/town.yaml --scenario T2 --gui        # autonomous drive in the town: traffic, signals
+doraware run --config configs/town_parking.yaml --scenario P3 --gui   # parking in the town's lot among parked cars
 doraware regression                                                # compare with tests/regression/baseline.json
 doraware replay states results/runs/<run>/<scenario>               # offline metrics + plot from a recording
 ```

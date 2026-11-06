@@ -331,3 +331,13 @@ def test_town_drive_among_traffic_and_signals(sid, tmp_path, monkeypatch):
                     crossed[lid] = cur[lid]
                 last[lid] = ahead
     assert crossed and all(s != 3 for s in crossed.values()), crossed     # never on red
+
+
+def test_town_parking_among_parked_cars(tmp_path, monkeypatch):
+    """Parking in the town's lot (configs/town_parking.yaml): the parking pipeline reverses into the
+    tight gap of P3 (both neighbouring bays taken) with the town's traffic around the lot."""
+    from doraware.worlds.cli import prepare
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert prepare("town") == 0
+    r = run_scenario("P3", OUT / "town_P3", [], False, 42, True, config=REPO_ROOT / "configs" / "town_parking.yaml")
+    _assert_goal(r, r["metrics"])

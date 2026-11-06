@@ -32,7 +32,7 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
   `core/registry.py`, which also loads entry points; create plugins with `create_from_section`). Today:
   planning/path_planning (state_lattice),
   planning/trajectory_planning (path_pipeline, lane_follow), control (mpc), simulation (godot),
-  evaluation/scenarios (parking, road, city, town), maps (yaml, lanelet2, opendrive, traffic), worlds (plateau, town).
+  evaluation/scenarios (parking, road, city, town, town_parking), maps (yaml, lanelet2, opendrive, traffic), worlds (plateau, town).
   Setups are config overlays (`configs/road.yaml`, `configs/drive.yaml`, `doraware run --config`).
 * The app (`doraware` without a command): `src/doraware/app/` (menu catalog, the menu <-> run loop
   outside Dora, world preparation from the menu) and the menu `simulator/godot/scripts/gui/menu.gd`

@@ -362,7 +362,10 @@ func _build_actor_visual(a: Node3D) -> void:
 		var view := VehicleView.new()
 		view.position = Vector3(-(vp.wheel_base + vp.front_overhang - vp.rear_overhang) / 2.0, 0, 0)
 		a.add_child(view)
-		view.build(vp, c.darkened(0.15))
+		var paint := c.darkened(0.15)
+		if cls == 1:                    # cars in the colours of a street (traffic_view.gd)
+			paint = TrafficView._pick(TrafficView.PALETTE, int(a.actor_id) * 7919 + 13)
+		view.build(vp, paint)
 		return
 	var mi := MeshInstance3D.new()
 	if cls >= 4 and cls <= 7:          # motorcycle, bicycle, pedestrian, animal

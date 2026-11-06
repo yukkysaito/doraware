@@ -530,6 +530,17 @@ traffic queues behind it or passes it on the avenue. Not yet: yielding to oncomi
 turn by the planner itself (the traffic yields to the ego), pedestrians on crosswalks beyond the
 corridor check, routing (the routes are given), learned planners.
 
+**Parking in the town** (`configs/town_parking.yaml`, scenario source `town_parking`): the parking
+pipeline (path planner, trajectory generation, MPC) reverses into a free bay of the town's lot among
+parked cars (stationary actors: car models, ground truth, collisions; occupied cells of the planner's
+grid, as is everything outside the lot), with the town's traffic and pedestrians around the lot.
+P1 and P2 take a bay in either row, P3 a tight gap between two parked cars; all three reach the bay
+(position errors 3 to 30 mm, yaw errors 0.03 to 0.21 deg; `tests/e2e` runs P3).
+
+```bash
+doraware run --config configs/town_parking.yaml --scenario P3 --gui
+```
+
 **The PLATEAU worlds** have no lane graph. Candidates for building one:
 
 * **PLATEAU road LOD3** (`tran:TrafficArea` with function 1010 車線, lanes as
