@@ -53,13 +53,14 @@ from doraware.worlds.gltf import GlbWriter, Material, Mesh, Primitive, flat_norm
 from doraware.worlds.manifest import WorldLayer, WorldManifest
 from doraware.worlds.mesh import map_to_godot, triangulate
 from doraware.worlds.plugins.plateau.citygml import CityObject, TextureCoords, read_citygml
-from doraware.worlds.plugins.plateau.decks import build_decks
+from doraware.worlds.plugins.plateau.decks import REST, build_decks
 from doraware.worlds.plugins.plateau.elevation import (BRIDGE, CLEARANCE, DRIVABLE_GRADE, EXPRESSWAY, GROUND,
                                                        EXPRESSWAY_SMOOTHING, MEASURED, OVERPASS, ROOM, ElevationParams,
                                                        RoadHeights,
                                                        inside_road)
 from doraware.worlds.plugins.plateau.fetch import RemoteZip
-from doraware.worlds.plugins.plateau.ground import densify, drape, merge, paint, plane_grade, rings_out, side_faces
+from doraware.worlds.plugins.plateau.ground import (cut, densify, drape, merge, paint, plane_grade, rings_out,
+                                                   side_faces, skirts)
 from doraware.worlds.plugins.plateau.terrain import HeightField, dem_file, flat_field, read_tin, terrain_field
 from doraware.worlds.registry import cache_dir
 
@@ -277,7 +278,8 @@ class PlateauSource:
         at_grade = [r for r in roads if kinds[r.owner] == GROUND]
         # under estimated decks: paved (the at-grade roads of e.g. heiwajima end at the expressway's edges)
         under = [_Road(r.owner, "parking", r.poly, r.gml_id) for r in roads if kinds[r.owner] in (EXPRESSWAY, OVERPASS)]
-        layers.append(self._terrain_layer(terrain, under + at_grade, out_dir))
+        hole, deck_z = _resting(decks.resting)
+        layers.append(self._terrain_layer(terrain, under + at_grade, out_dir, hole, deck_z))
         layer = self._road_layer(terrain, at_grade, out_dir)
         if layer is not None:
             layers.append(layer)
@@ -288,7 +290,7 @@ class PlateauSource:
             f"({time.monotonic() - t0:.1f} s)")
 
         # 6. ground, collision, surfaces
-        ground = [self._terrain_triangles(terrain)]
+        ground = [self._terrain_triangles(terrain, hole)]
         for parts in decks.tops.values():
             for v, t in parts:
                 ground.append(map_to_godot(v)[t])
@@ -372,6 +374,10 @@ class PlateauSource:
         if decks.buried_area:
             notes.append(f"{decks.buried_area:.0f} m2 of deck surface lie more than 0.5 m below the terrain "
                          "(measured underpasses and tunnels, decks beside embankments the DEM does not show): left out.")
+        if decks.resting:
+            notes.append(f"The terrain is cut away under {sum(p.area for p, _ in decks.resting):.0f} m2 of deck surface "
+                         f"resting on it (at most {REST} m above it, or below it): the deck's surface is shown and "
+                         "driven on (the terrain on its 4 m grid would cross it: flicker, z-fighting).")
         if decks.steep_area:
             notes.append(f"{decks.steep_area:.0f} m2 of deck surface are steeper than {e.max_grade:.0%}"
                          + (f", {decks.steep_data:.0f} m2 of them as steep in the measured data" if decks.steep_data else "")
@@ -704,9 +710,10 @@ class PlateauSource:
             log(f"  terrain: {member} streamed ({time.monotonic() - t0:.1f} s), TIN of {', '.join(missing)} cached")
         return {c: np.load(cache / f"{c}.npy") for c in codes}
 
-    def _terrain_triangles(self, terrain: HeightField) -> np.ndarray:
+    def _terrain_triangles(self, terrain: HeightField, hole: Optional[shapely.Geometry]) -> np.ndarray:
+        """The ground's terrain: the displayed terrain mesh, cut where decks rest on it."""
         ny, nx = terrain.z.shape
-        v, t = terrain.mesh(slice(0, ny - 1), slice(0, nx - 1))
+        v, t, _ = cut(terrain, slice(0, ny - 1), slice(0, nx - 1), hole)
         return map_to_godot(v)[t]
 
     def _chunks(self, terrain: HeightField):
@@ -722,7 +729,10 @@ class PlateauSource:
                 iy, ix = terrain.cells(x0 + 1e-6, x1 - 1e-6, y0 + 1e-6, y1 - 1e-6)
                 yield (cx, cy), iy, ix
 
-    def _terrain_layer(self, terrain: HeightField, at_grade: List[_Road], out_dir: Path) -> WorldLayer:
+    def _terrain_layer(self, terrain: HeightField, at_grade: List[_Road], out_dir: Path,
+                       hole: Optional[shapely.Geometry] = None, deck_z=None) -> WorldLayer:
+        """The terrain with the at-grade road surfaces painted on (per chunk), cut away
+        under the decks resting on it (``hole``), with skirts where it stands above them."""
         by_cls: Dict[str, List[shapely.Polygon]] = defaultdict(list)
         for r in at_grade:
             by_cls[r.cls].append(r.poly)
@@ -730,9 +740,12 @@ class PlateauSource:
         w = GlbWriter()
         triangles = 0
         for (cx, cy), iy, ix in self._chunks(terrain):
-            verts, tris = terrain.mesh(iy, ix)
-            x0, x1 = float(verts[:, 0].min()), float(verts[:, 0].max())
-            y0, y1 = float(verts[:, 1].min()), float(verts[:, 1].max())
+            verts, tris, normals = cut(terrain, iy, ix, hole)
+            if not len(tris):
+                continue
+            ys = terrain.y0 + np.array([iy.start, iy.stop]) * terrain.res
+            xs = terrain.x0 + np.array([ix.start, ix.stop]) * terrain.res
+            x0, x1, y0, y1 = float(xs[0]), float(xs[1]), float(ys[0]), float(ys[1])
             box = shapely.box(x0, y0, x1, y1)
             layers = []
             for c in _PAINT_ORDER:
@@ -746,10 +759,18 @@ class PlateauSource:
             mat = w.add_material(Material(f"terrain_{cx}_{cy}", (1.0, 1.0, 1.0, 1.0), 0.95, image=buf.getvalue()))
             uv = np.stack([(verts[:, 0] - x0) / (x1 - x0), (y1 - verts[:, 1]) / (y1 - y0)], axis=1)
             mesh = Mesh(f"terrain_{cx}_{cy}")
-            mesh.primitives.append(Primitive(map_to_godot(verts), tris.reshape(-1), mat,
-                                             map_to_godot(terrain.normals(iy, ix)), uv))
+            mesh.primitives.append(Primitive(map_to_godot(verts), tris.reshape(-1), mat, map_to_godot(normals), uv))
             w.add_mesh(mesh)
             triangles += len(tris)
+        sk = skirts(hole, terrain, deck_z) if hole is not None else None
+        if sk is not None:
+            v, t = sk
+            mat = w.add_material(Material("skirts", (*_GROUND, 1.0), 0.95))
+            mesh = Mesh("skirts")
+            pv, n = flat_normals(map_to_godot(v), t.reshape(-1))
+            mesh.primitives.append(Primitive(pv, np.arange(len(pv)), mat, n))
+            w.add_mesh(mesh)
+            triangles += len(t)
         w.write(out_dir / "terrain.glb", extras={"source": "PLATEAU", "kind": "terrain"})
         return WorldLayer("terrain", "terrain", "terrain.glb", triangles)
 
@@ -974,6 +995,27 @@ class PlateauSource:
         name = f"buildings_{code}.glb"
         w.write(out_dir / name, extras={"source": "PLATEAU", "mesh_code": code})
         return WorldLayer(f"buildings_{code}", "buildings", name, triangles), fps, (lo, hi)
+
+
+def _resting(parts) -> Tuple[Optional[shapely.Geometry], Optional[Callable[[np.ndarray], np.ndarray]]]:
+    """The area of the deck parts resting on the terrain (``Decks.resting``) and the
+    height of the lowest such deck at map points (NaN off them)."""
+    if not parts:
+        return None, None
+    polys = [p for p, _ in parts]
+    planes = np.array([abc for _, abc in parts])
+    hole = shapely.union_all(polys)
+    shapely.prepare(hole)
+    tree = STRtree(polys)
+
+    def deck_z(xy: np.ndarray) -> np.ndarray:
+        z = np.full(len(xy), np.nan)
+        ip, ik = tree.query_nearest(shapely.points(xy), max_distance=0.05, all_matches=True)
+        if len(ip):
+            zk = planes[ik, 0] * xy[ip, 0] + planes[ik, 1] * xy[ip, 1] + planes[ik, 2]
+            np.fmin.at(z, ip, zk)
+        return z
+    return hole, deck_z
 
 
 def _ring_heights(ring: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:

@@ -315,7 +315,16 @@ surfaces (a road's surfaces lie at different levels); surfaces listed twice in t
 `nishishinjuku`) are read once. Deck parts more than 0.5 m below the terrain (measured underpasses and tunnels
 that the DEM does not show, decks beside embankments: 3,893 m² in `nishishinjuku`, 9 m² in
 `heiwajima`) are left out, so the car stays on the
-terrain above them.
+terrain above them. Where a deck **rests on the terrain** (at most `decks.REST` = 0.15 m above it, or
+below it: the parts at grade of measured roads, bridge abutments) the terrain is cut away under it, in
+the display and in the ground alike, so the deck's surface is the one seen and driven on. Before, both
+were drawn there and crossed each other on the 4 m grid: in `nishishinjuku` 46,000 m² of measured deck
+surface lay within 5 cm of the terrain and 12,000 m² crossed it, which showed as flickering patches
+(z-fighting). The cut is exact (the deck parts are clipped where they rise to `REST` on each terrain
+triangle); where the terrain stands above the deck at the cut, vertical skirts close the step, and
+where the deck is above it the deck slab (at least 0.3 m) closes it. The cut covers 63,543 m² in
+`nishishinjuku`, 2,093 m² in `kamata` and 6,251 m² in `heiwajima`
+(noted); `tests/integration/test_prepared_worlds.py` checks that no terrain lies on a deck.
 
 
 ## In the simulator

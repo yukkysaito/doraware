@@ -4,9 +4,11 @@ their data is downloaded by the user, `doraware world prepare <name>`).
 For each prepared world: the display meshes (Godot frame), the collision footprints and
 the road surfaces (map frame) occupy the same area, building meshes and footprints line
 up building by building, buildings stand on the ground, no deck barrier blocks a road at
-grade, the spawn points pass the checks, and the origin landmark is at the origin."""
+grade, the spawn points pass the checks, the origin landmark is at the origin, and the
+terrain never lies on a deck (it is cut away under decks resting on it: no z-fighting)."""
 import json
 import struct
+import sys
 
 import numpy as np
 import pytest
@@ -15,6 +17,10 @@ import shapely
 from doraware.worlds.check import check_spawn_points
 from doraware.worlds.gltf import read_glb_json
 from doraware.worlds.registry import available_worlds, load_definition, prepared_world, world_dir
+from doraware.core.config import REPO_ROOT
+
+sys.path.insert(0, str(REPO_ROOT / "tests" / "unit" / "worlds"))
+from mesh_checks import glb_triangles, lying_on  # noqa: E402
 
 WORLDS = [w for w in available_worlds() if prepared_world(w) is not None]
 from doraware.worlds.plugins.plateau.elevation import ROOM  # noqa: E402  (vehicle box 1.55 m + 0.15 m)
@@ -99,3 +105,17 @@ def test_layers_walls_surfaces_and_spawns_share_one_frame(name):
     assert check_spawn_points(d, directory, m) == []
     # the origin is the landmark building of the definition (a station, an office): it is there
     assert min(w.distance(shapely.Point(0.0, 0.0)) for w in walls) < 5.0
+
+
+@pytest.mark.skipif(not WORLDS, reason="no world prepared (doraware world prepare <name>)")
+@pytest.mark.parametrize("name", WORLDS)
+def test_the_terrain_never_lies_on_a_deck(name):
+    from doraware.worlds.plugins.plateau.decks import REST
+    directory, m = world_dir(name), prepared_world(name)
+    terrain = [layer for layer in m.layers if layer.kind == "terrain"]
+    decks = [layer for layer in m.layers if layer.kind == "bridges"]
+    if not terrain or not decks:
+        pytest.skip(f"{name}: no terrain or no decks")
+    t = glb_triangles(directory / terrain[0].file, lambda mesh, mat: mesh != "skirts")
+    tops = glb_triangles(directory / decks[0].file, lambda mesh, mat: mat not in ("deck_concrete", "deck_parapet"))
+    assert lying_on(t, tops, REST - 0.01) < 1.0, f"{name}: terrain lying on decks (prepare it again after converter changes)"

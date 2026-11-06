@@ -287,3 +287,23 @@ def test_a_vehicle_too_tall_for_the_decks_is_refused(prepared):
     problems = check_spawn_points(d, out, m, VehicleParameters(vehicle_height=1.6))
     assert any("under its decks" in p for p in problems)
 
+
+
+def test_the_terrain_is_cut_under_decks_resting_on_it(prepared):
+    """Where a deck lies on the terrain (its abutments here) the terrain is cut away, in
+    the display and in the ground, so the two surfaces never lie on each other (z-fighting)."""
+    from doraware.worlds.plugins.plateau.decks import REST
+    from mesh_checks import glb_triangles, lying_on
+    _, out, m = prepared
+    assert any("cut away under" in n for n in m.notes)
+    terrain = glb_triangles(out / "terrain.glb", lambda mesh, mat: mesh != "skirts")
+    tops = glb_triangles(out / "decks.glb", lambda mesh, mat: mat not in ("deck_concrete", "deck_parapet"))
+    assert len(terrain) and len(tops)
+    assert lying_on(terrain, tops, REST - 0.01) < 1e-3
+    g = np.fromfile(out / m.ground, "<f4").reshape(-1, 3, 3).astype(float)
+    g = g[:, :, [0, 2, 1]] * np.array([1.0, -1.0, 1.0])
+    g = g[np.abs(np.cross(g[:, 1] - g[:, 0], g[:, 2] - g[:, 0])[:, 2]) > 1e-9]
+    deck_keys = {tuple(c) for c in np.round(tops.mean(axis=1), 2)}           # the ground's deck tops
+    ground_terrain = g[[tuple(c) not in deck_keys for c in np.round(g.mean(axis=1), 2)]]
+    assert len(ground_terrain) < len(g)
+    assert lying_on(ground_terrain, tops, REST - 0.01) < 1e-3

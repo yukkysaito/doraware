@@ -5,6 +5,9 @@
   piece its height: on the terrain (plus an offset, raised sidewalks) or from
   any height function (bridge and elevated decks). Each piece is planar on one
   terrain triangle, so a draped surface follows the displayed terrain exactly.
+* :func:`cut` removes the parts of the terrain mesh under deck parts resting on
+  the terrain (``decks.Decks.resting``), and :func:`skirts` closes the step where
+  the terrain stands above such a deck at the cut's edge.
 * :func:`side_faces` builds vertical faces along a polyline between two height
   profiles (kerbs, deck edges, parapets).
 * :func:`paint` rasterises at-grade surfaces by class into an RGB image: the
@@ -149,6 +152,73 @@ def paint(layers: Sequence[Tuple[Tuple[float, float, float], List[shapely.Polygo
     rng = np.random.default_rng(seed)
     img *= 1.0 + grain * rng.standard_normal((h, w, 1)).astype(np.float32)
     return Image.fromarray(np.clip(img * 255.0 + 0.5, 0, 255).astype(np.uint8), "RGB")
+
+
+def cut(field: HeightField, iy: slice, ix: slice, hole: Optional[shapely.Geometry],
+        min_area: float = 1e-4) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """The terrain mesh of the cells ``iy`` x ``ix`` (:meth:`HeightField.mesh`) without
+    the parts inside ``hole``: (vertices, triangles, vertex normals), map frame. The
+    triangles the hole touches are replaced by their remaining parts, which stay on
+    the terrain triangle's plane (heights from :meth:`HeightField.sample`)."""
+    verts, tris = field.mesh(iy, ix)
+    normals = field.normals(iy, ix)
+    if hole is None or hole.is_empty:
+        return verts, tris, normals
+    cells = shapely.polygons(verts[tris][:, :, :2])
+    hit = shapely.intersects(cells, hole) & ~shapely.touches(cells, hole)
+    if not hit.any():
+        return verts, tris, normals
+    keep = tris[~hit]
+    used = np.unique(keep)
+    remap = np.full(len(verts), -1)
+    remap[used] = np.arange(len(used))
+    out_v, out_n, out_t = [verts[used]], [normals[used]], [remap[keep]]
+    n = len(used)
+    for piece in shapely.difference(cells[hit], hole):
+        for p in _polygons(piece):
+            if p.area < min_area:
+                continue
+            p = shapely.geometry.polygon.orient(p, 1.0)
+            rings = [np.asarray(p.exterior.coords)[:-1]] + [np.asarray(r.coords)[:-1] for r in p.interiors]
+            tri = triangulate([np.hstack([r, np.zeros((len(r), 1))]) for r in rings])
+            if tri is None:
+                continue
+            v, t = tri
+            e1, e2 = v[t[:, 1], :2] - v[t[:, 0], :2], v[t[:, 2], :2] - v[t[:, 0], :2]
+            t = t[e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0] > 1e-9]
+            if not len(t):
+                continue
+            v[:, 2] = field.sample(v[:, 0], v[:, 1])
+            out_v.append(v)
+            out_t.append(t + n)
+            n += len(v)
+    if len(out_v) > 1:
+        new = np.concatenate(out_v[1:])
+        out_n.append(field.normal_at(new[:, 0], new[:, 1]))
+    return np.concatenate(out_v), np.concatenate(out_t), np.concatenate(out_n)
+
+
+def skirts(hole: shapely.Geometry, field: HeightField, deck_z: HeightFn, step: float = 1.0,
+           min_height: float = 0.01) -> Optional[Triangles]:
+    """Vertical faces (both sides) along the edge of ``hole`` where the terrain stands
+    above the deck under the hole (``deck_z``, NaN where none): from the deck up to the
+    terrain, so the cut shows no gap."""
+    parts = []
+    for poly in _polygons(hole):
+        for ring in [poly.exterior, *poly.interiors]:
+            pts = densify(np.asarray(ring.coords)[:-1], step, closed=True)
+            top = field.sample(pts[:, 0], pts[:, 1])
+            bottom = deck_z(pts)
+            up = np.isfinite(bottom) & (top - bottom > min_height)
+            if not up.any():
+                continue
+            bottom = np.where(up, bottom, top)
+            v, t = side_faces(pts, bottom, top, closed=True, facing_right=True)
+            nz = np.abs(np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])).sum(axis=1) > 1e-9
+            t = t[nz]
+            if len(t):
+                parts.append((v, np.concatenate([t, t[:, ::-1]])))
+    return merge(parts)
 
 
 def plane_grade(ring: np.ndarray) -> float:

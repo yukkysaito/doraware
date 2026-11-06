@@ -168,6 +168,19 @@ class HeightField:
         return n / np.linalg.norm(n, axis=1, keepdims=True)
 
 
+    def normal_at(self, x, y) -> np.ndarray:
+        """Normals (n, 3) at map (x, y), bilinear between the grid's vertex normals."""
+        ny, nx = self.z.shape
+        n = self.normals(slice(0, ny - 1), slice(0, nx - 1)).reshape(ny, nx, 3)
+        fx = np.clip((np.asarray(x, float) - self.x0) / self.res, 0.0, nx - 1.000001)
+        fy = np.clip((np.asarray(y, float) - self.y0) / self.res, 0.0, ny - 1.000001)
+        ix, iy = np.floor(fx).astype(int), np.floor(fy).astype(int)
+        tx, ty = (fx - ix)[:, None], (fy - iy)[:, None]
+        m = (n[iy, ix] * (1 - tx) * (1 - ty) + n[iy, ix + 1] * tx * (1 - ty)
+             + n[iy + 1, ix] * (1 - tx) * ty + n[iy + 1, ix + 1] * tx * ty)
+        return m / np.linalg.norm(m, axis=1, keepdims=True)
+
+
 def terrain_field(tin_latlonh: np.ndarray, to_map: Callable, bounds, res: float, margin: float = 20.0) -> HeightField:
     """Height field over ``bounds`` (map frame) + ``margin`` from TIN vertices."""
     if len(tin_latlonh) == 0:
