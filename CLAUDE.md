@@ -45,7 +45,7 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
   source changes. Tests use the hand-written CityGML of `tests/unit/worlds/plateau_fixture.py`, never
   real PLATEAU data.
 * World heights (`worlds/plugins/plateau/elevation.py`, `decks.py`; the terrain under roads in
-  `source.py`): PLATEAU LOD1/2 roads have no heights, so the converter places them and conditions the
+  `conditioning.py`): PLATEAU LOD1/2 roads have no heights, so the converter places them and conditions the
   4 m DEM under them. Label every estimate (`ESTIMATED` notes, `estimated_heights`),
   keep measured heights as the data says (only the documented joint blend), and keep the converter's
   `CHECK:` notes at zero (`tests/integration/test_prepared_worlds.py` fails on them). After converter

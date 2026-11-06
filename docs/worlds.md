@@ -90,7 +90,8 @@ maintainer confirmed are not the binaries this rule is about.
 
 ## How a PLATEAU world is made
 
-`worlds/plugins/plateau/source.py`, parameters in `data/worlds/kamata.yaml`:
+`worlds/plugins/plateau/`: `source.py` runs the steps below (parameters in `params.py`; see
+`data/worlds/kamata.yaml`), the other modules each do one part of them, named in the step:
 
 1. **Fetch.** PLATEAU publishes a city as one ZIP (Ota City: 527 MB). Only the
    needed members are downloaded with HTTP range requests (`fetch.py`): for each
@@ -107,7 +108,7 @@ maintainer confirmed are not the binaries this rule is about.
    solids; roads with LOD2/3 traffic areas by `function` (carriageway, sidewalk,
    median, parking, track), else LOD1 surfaces, with the road's `function`
    (Road_function) and `uro:sectionType` (通常, 高架橋, 橋梁, 交差部, アンダーパス,
-   トンネル); the terrain's `dem:TINRelief` of each mesh code. The CRS must be
+   トンネル; road surface polygons: `roads.py`); the terrain's `dem:TINRelief` of each mesh code. The CRS must be
    EPSG:6697 (JGD2011 latitude, longitude + height, T.P.); other CRSs are refused.
 3. **Project** (`worlds/geo.py`): a Transverse Mercator projection of GRS80 with
    its origin at the world's `origin` and scale 1 there (the Japanese plane
@@ -121,7 +122,8 @@ maintainer confirmed are not the binaries this rule is about.
    Structures without walls (building class 3003 / 3004 普通・堅ろう無壁舎: canopies,
    arcades, carports) are shown by their roofs only and are not walls, so the road
    under them stays drivable (239 of them in `kamata`).
-5. **Mesh** (`worlds/mesh.py`, `atlas.py`, `gltf.py`, `ground.py`, `decks.py`):
+5. **Mesh** (`worlds/mesh.py`, `atlas.py`, `gltf.py`, `ground.py`, `decks.py`; the layers in
+   `buildings.py` and `layers.py`, their colours in `style.py`):
    constrained Delaunay triangulation in each polygon's plane (no new vertices, holes
    kept), facade textures packed into 4096 px atlases with padded edges. The terrain
    is a mesh textured with the road surfaces at grade painted onto it
@@ -243,7 +245,7 @@ Expressway on/off ramps cannot be told apart in the data, so they stay at
 grade and the expressway is not reachable by car (a barrier runs along its edges). Piers are
 drawn only under roads with estimated heights, at assumed positions (every 25 m) and never on a
 road below; bridges and measured decks get none (the data does not say where their supports are).
-Estimated heights are listed in the manifest notes (`ESTIMATED: ...`), the manifest says
+Estimated heights are listed in the manifest notes (`ESTIMATED: ...`; written by `notes.py`), the manifest says
 `estimated_heights: true`, and the GUI then shows "一部の地形・高架・橋の高さと橋脚は推定 /
 Some terrain, elevated road and bridge heights and the piers are estimated (not in the data)"
 with the credits. The parameters are in each definition's `plateau.elevation` (`expressway_functions`,
@@ -275,7 +277,7 @@ test measures any low barrier length inside the roads at grade.
 
 The terrain is the DEM on a 4 m grid: kerbs, retaining walls and banks become slopes across a
 road, and the DEM is the surface above a tunnel. Under the roads at grade the converter conditions
-it (`source.py`, all noted):
+it (`conditioning.py`, all noted):
 
 * measured (LOD3) road surfaces at grade set the terrain under them, each from its own vertices
   (a footway beside a carriageway keeps its height; 12,979 grid points in `nishishinjuku`; data);
