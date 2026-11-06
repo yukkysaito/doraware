@@ -688,6 +688,37 @@ def test_the_camera_renders_the_scene_at_the_step_that_asks_for_it():
         free = centre([])
         box = centre([[8.0, 0.0, 0.0, 1.0, 6.0]])                  # a 1.5 m high box 6 m ahead of the camera
         assert np.abs(box - free).max() > 20.0
+        gui.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, Gear.DRIVE, camera=CAMERA)   # moving: the frame's pose
+        for k in range(150):                                       # is the step's end pose (not a stale one)
+            st = gui.step(2, 1.0, 0.0, 0, sense=(k % 5 == 4))
+            if k % 5 == 4:
+                im = gf.state_to_camera_image(st)
+                assert im.sensor_pose.position.x == pytest.approx(pose(st)[0] + 1.8, abs=1e-3)
     finally:
         gui.close()
     assert_clean_log("test_godot_camera")
+
+
+def test_lidar_in_a_world_with_its_own_ground_sees_only_that_ground(sim, ramp_world):
+    """No level plane is invented where a world has its ground: rays beyond the ramp's ground
+    (40 m wide, from x = -40 to 100) return nothing."""
+    from doraware.interfaces import PointLabel
+    sim.request(gf.reset_request(scene(30.0, 0.0, 0.0), actuator(), HZ, 0, Gear.PARK, world=ramp_world,
+                                 lidar=dict(LIDAR, range=60.0)))
+    pc = gf.state_to_point_cloud(sim.step(2, 0.0, 0.0, 0, sense=True))
+    ground = pc.label == int(PointLabel.GROUND)
+    yaw = pc.sensor_pose.yaw
+    p = pc.sensor_pose.position
+    gx = p.x + np.cos(yaw) * pc.x[ground] - np.sin(yaw) * pc.y[ground]
+    gy = p.y + np.sin(yaw) * pc.x[ground] + np.cos(yaw) * pc.y[ground]
+    assert ground.sum() > 100
+    assert np.all(np.abs(gy) <= 20.0 + 0.05) and np.all((gx >= -40.05) & (gx <= 100.05))
+
+
+def test_a_lidar_scan_is_taken_at_the_pose_of_the_step_end_while_driving(sim):
+    sim.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, Gear.DRIVE, lidar=LIDAR)
+    for k in range(150):
+        st = sim.step(2, 1.0, 0.0, 0, sense=(k % 5 == 4))
+        if k % 5 == 4:
+            pc = gf.state_to_point_cloud(st)
+            assert pc.sensor_pose.position.x == pytest.approx(pose(st)[0] + 1.4, abs=1e-4)

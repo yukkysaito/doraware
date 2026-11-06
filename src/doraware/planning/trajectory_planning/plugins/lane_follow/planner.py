@@ -11,9 +11,10 @@ largest speed that respects, along the path ahead,
 * the speed limit (lanes, ``max_forward_speed``), the lateral acceleration and
   the steering-rate limits (``planning.trajectory_generation``),
 * stopping exactly at the goal,
-* traffic lights (the ``traffic_lights`` input, when wired): the front stops at the end
-  of a route lane whose light is red, or yellow while a comfortable stop is still possible
-  (a decision to go on yellow holds until the light is green again),
+* traffic lights (the ``traffic_lights`` input, when wired; without it no light is
+  known): the front stops at the end of a route lane whose light is red, or yellow if a
+  comfortable stop was possible when it turned yellow (decided once per yellow: a car
+  that went on yellow keeps going on red only if its front is at the line),
 * objects in the corridor of the path (now, or ``prediction_time`` ahead at
   their velocity): a vehicle moving along the path is **followed** (its speed
   at a gap of ``stop_margin + time_gap * v``), anything else is **stopped
@@ -99,7 +100,7 @@ class LaneFollow:
         self.lane_changes: List[dict] = []
         self.lights: Optional[Dict[int, int]] = None      # lane id -> TrafficLightState (None: none received)
         self.stop_lines: List[tuple] = []                  # (lane id, x, y) ends of route lanes
-        self.go_on_yellow: set = set()
+        self.yellow: Dict[int, bool] = {}               # lane id -> go (True) / stop, decided once per yellow
 
     # ---------------------------------------------------------------- inputs
     def on_input(self, name: str, msg: Any) -> None:
@@ -117,7 +118,7 @@ class LaneFollow:
             return PlanningResult(request_id=request.request_id, status=PlanningStatus.INVALID_INPUT,
                                   message=str(exc), goal=request.goal)
         self.base, self.lane_change_end, self.lane_changes = self.path, None, []
-        self.stop_lines, self.go_on_yellow = [], set()
+        self.stop_lines, self.yellow = [], {}
         for lid in request.route.lane_ids:           # where each route lane ends (a possible stop line)
             c = request.lanes.centerline(request.lanes.index_of(int(lid)))
             self.stop_lines.append((int(lid), float(c[-1, 0]), float(c[-1, 1])))
@@ -243,12 +244,12 @@ class LaneFollow:
         return False
 
     def _queuing(self, s_front: float, path: DensePath) -> bool:
-        """A stopped object whose front is within QUEUE_DISTANCE before a stop line with a
-        traffic light on the route."""
+        """A stopped object whose front is within QUEUE_DISTANCE before a stop line on the
+        route whose light is red or yellow (a vehicle waiting there)."""
         if not self.lights:
             return False
         for lid, x, y in self.stop_lines:
-            if lid in self.lights:
+            if self.lights.get(lid) in (int(TrafficLightState.RED), int(TrafficLightState.YELLOW)):
                 s_line = path.project_s(x, y)
                 if 0.0 <= s_line - s_front <= QUEUE_DISTANCE:
                     return True
@@ -354,17 +355,20 @@ class LaneFollow:
             if state is None:
                 continue
             if state == int(TrafficLightState.GREEN):
-                self.go_on_yellow.discard(lid)
+                self.yellow.pop(lid, None)
                 continue
             s_line = self.path.project_s(x, y)
             gap = s_line - (s0 + front)                         # front to the line
-            if gap < 0.0 or s_line >= float(self.path.s[-1]) - 1e-6 or lid in self.go_on_yellow:
-                continue                                        # passed, the route's end, or going
-            if state == int(TrafficLightState.YELLOW) and v0 * v0 > 2.0 * self.a_dec * gap:
-                self.go_on_yellow.add(lid)                      # too close to stop comfortably
-                continue
-            if state in (int(TrafficLightState.RED), int(TrafficLightState.YELLOW)):
-                out.append((s_line - front - 0.5, 0.0))
+            if gap < 0.0 or s_line >= float(self.path.s[-1]) - 1e-6:
+                continue                                        # passed, or the route's end
+            if state == int(TrafficLightState.YELLOW):
+                if lid not in self.yellow:                      # decided once, when it turns yellow
+                    self.yellow[lid] = v0 * v0 > 2.0 * self.a_dec * gap
+                if self.yellow[lid]:
+                    continue                                    # too close to stop comfortably: go
+            elif state == int(TrafficLightState.RED) and self.yellow.get(lid) and gap < 1.0:
+                continue                                        # went on yellow and is at the line
+            out.append((s_line - front - 0.5, 0.0))
         return out
 
     def _corridor_objects(self, s0: float, v0: float, path: Optional[DensePath] = None,

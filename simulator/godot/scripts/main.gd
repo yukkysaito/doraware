@@ -50,6 +50,10 @@ var lidar: RefCounted = null           # sim/lidar.gd when the reset configured 
 var scan_pending := false              # the current step asked for a scan at its end
 var sense_pending := false             # ... or for any sensor (the camera too)
 var camera_on := false                 # GUI: the reset configured a vehicle camera
+var frames_drawn := 0                  # GUI: frames rendered (RenderingServer.frame_post_draw)
+var camera_after := -1                 # the reply waits until a frame after this one is drawn (-1: no wait)
+var camera_wait := 0
+const CAMERA_WAIT_TICKS := 200         # physics ticks to wait for a drawn frame before replying without it
 var reset_error := ""                  # why the last reset could not build the scene ("" = fine)
 var keyboard_operator := false         # report the GUI keyboard's controls with each state
 
@@ -68,6 +72,7 @@ func _ready() -> void:
 		quitting = true                    # no simulation in menu mode
 		return
 	if not headless:
+		RenderingServer.frame_post_draw.connect(func(): frames_drawn += 1)
 		gui = Gui.new()
 		add_child(gui)
 		if args.has("menu"):
@@ -95,6 +100,12 @@ func _physics_process(_delta: float) -> void:
 	if steps_left > 0:
 		_do_step()
 		return
+	if reply_pending and camera_after >= 0 and frames_drawn <= camera_after:
+		camera_wait += 1
+		if camera_wait < CAMERA_WAIT_TICKS:
+			return                         # the camera's frame of this step is not drawn yet
+		push_warning("doraware_sim: no frame drawn for the camera (window hidden?): reply without it")
+		camera_after = -2                  # the reply goes without the frame
 	if reply_pending:
 		_send_state()
 		reply_pending = false
@@ -159,6 +170,7 @@ func _do_step() -> void:
 		reply_pending = true   # sent at the next tick, after Jolt integrated this step
 		if sense_pending and camera_on:
 			gui.request_camera_frame(vehicle)   # drawn with this frame, read by the reply
+			camera_after = frames_drawn         # the reply waits for that frame's draw
 
 
 func _process(_delta: float) -> void:
@@ -188,8 +200,10 @@ func _send_state() -> void:
 	s["step_wall_time"] = (Time.get_ticks_usec() - _chunk_t0) * 1e-6
 	if keyboard_operator and gui != null:
 		s["operator"] = gui.operator.snapshot()
-	if sense_pending and camera_on and vehicle != null:
+	if sense_pending and camera_on and vehicle != null and camera_after != -2:
 		s["camera"] = gui.camera_frame()      # rendered after the step (gui.request_camera_frame)
+	camera_after = -1
+	camera_wait = 0
 	sense_pending = false
 	if scan_pending and vehicle != null:
 		s["lidar"] = lidar.scan(vehicle, get_world_3d().direct_space_state)
@@ -210,6 +224,8 @@ func _reset(msg: Dictionary) -> void:
 	step_count = 0
 	steps_left = 0
 	reply_pending = false
+	camera_after = -1
+	camera_wait = 0
 	contacts = 0
 	contact_names = []
 	command = {}
@@ -250,6 +266,7 @@ func _reset(msg: Dictionary) -> void:
 	if msg.has("lidar"):
 		lidar = Lidar.new()
 		lidar.setup(msg["lidar"])
+		lidar.level_ground = world_ground == null
 	camera_on = msg.has("camera") and gui != null
 	if msg.has("camera") and gui == null:
 		reset_error = "the camera needs the GUI's renderer (run with --gui)"

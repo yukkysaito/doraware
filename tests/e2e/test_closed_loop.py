@@ -294,7 +294,8 @@ def test_manual_drive_in_a_world(tmp_path, monkeypatch):
 def test_town_drive_among_traffic_and_signals(sid, tmp_path, monkeypatch):
     """The generated town end to end (configs/town.yaml): the lane_follow planner drives a
     route among the town's traffic (a turn; a street through two signalised junctions),
-    reaches the goal without a collision, and crosses every stop line on green."""
+    reaches the goal without a collision, and never crosses a stop line on red (green, or yellow
+    when it was too close to stop)."""
     from doraware.interfaces import PlanningRequest, TrafficLights, VehicleState, to_sec
     from doraware.recording.replay import read_topics
     from doraware.worlds.cli import prepare
@@ -327,7 +328,7 @@ def test_town_drive_among_traffic_and_signals(sid, tmp_path, monkeypatch):
             rel = f - p
             ahead = float(rel @ u)
             if abs(u[0] * rel[1] - u[1] * rel[0]) < 3.0 and abs(ahead) < 15.0:
-                if last.get(lid, -99.0) < 0.0 <= ahead:
+                if lid in last and last[lid] < 0.0 <= ahead:
                     crossed[lid] = cur[lid]
                 last[lid] = ahead
     assert crossed and all(s != 3 for s in crossed.values()), crossed     # never on red

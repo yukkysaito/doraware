@@ -155,8 +155,10 @@ plugin's `PlanningResult` and `trajectory_status` after each plan.
 
    Extra inputs a plugin declares in `inputs` are delivered through `on_input`. In
    lockstep the node waits for the message of the current tick first, so the plugin
-   always sees the objects of the same sim time. `dataflows/trajectory_planner.yml`
-   wires `objects` to the simulator's ground truth; a perception node replaces it.
+   always sees the objects of the same sim time; an input the dataflow does not wire is
+   not waited for (the plugin never gets it). `dataflows/trajectory_planner.yml`
+   wires `objects` and `traffic_lights` to the simulator's ground truth; perception
+   (and traffic light recognition) nodes replace them.
 
    The trajectory must use a fixed `time_step`, a signed velocity and an explicit
    `gear` per point. An empty trajectory means "stop": the controller stops safely and

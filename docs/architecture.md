@@ -316,8 +316,10 @@ of the step (`scripts/sim/lidar.gd`: one ray per beam and azimuth against the wa
 actors, traffic and the world's ground, else the level plane; no noise, no motion distortion).
 With a `camera` in the reset (`width`, `height`, `fov_deg`, `mount`, `quality`; GUI only, a
 headless reset with one fails), the state has `camera`: `{jpeg, width, height, fov, pose}`. The
-step arms the camera (`gui/sensor_camera.gd`), which is placed after the physics step and drawn
-with that frame, and the reply reads the frame: it shows the scene at the end of the step.
+step arms the camera (`gui/sensor_camera.gd`), which is placed at the body's pose after the physics
+step and drawn with that frame; the reply waits for that frame's draw
+(`RenderingServer.frame_post_draw`; after 200 ticks without one, e.g. a hidden window, it goes without
+the frame) and reads it: the frame shows the scene at the end of the step.
 Overlays (paths, markers, LiDAR points) are on visual layer 2, which the camera does not see.
 
 `state`: `{"type":"state","step","time","x","z","rot_y","y","pitch","ground_misses","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`

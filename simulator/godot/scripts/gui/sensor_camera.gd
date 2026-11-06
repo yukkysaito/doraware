@@ -30,11 +30,19 @@ func setup(cfg: Dictionary) -> void:
 
 ## Place the camera on the vehicle and render it with the coming frame.
 func arm(vehicle: Node3D) -> void:
-	var xf := vehicle.global_transform
+	var xf := _body_transform(vehicle)
 	var origin := xf * mount
 	cam.global_transform = Transform3D(xf.basis * Basis(Vector3.UP, -PI / 2.0), origin)
 	_pose = [origin.x, origin.y, origin.z, xf.basis.get_euler().y]
 	render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+## The vehicle's pose in the physics server (the node's transform follows it a step later).
+static func _body_transform(vehicle: Node3D) -> Transform3D:
+	if vehicle is CollisionObject3D:
+		return PhysicsServer3D.body_get_state((vehicle as CollisionObject3D).get_rid(),
+			PhysicsServer3D.BODY_STATE_TRANSFORM)
+	return vehicle.global_transform
 
 
 ## {"jpeg": base64, "width", "height", "fov" [rad], "pose": [X, Y, Z, rot_y]} of the armed frame.

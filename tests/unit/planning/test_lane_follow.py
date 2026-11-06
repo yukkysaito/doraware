@@ -184,16 +184,30 @@ def test_lane_follow_stops_at_a_red_light_and_goes_on_green():
     lf.on_input("traffic_lights", _lights(first, 1))                       # green
     lf.window, lf.hold_s = None, None
     assert lf.trajectory_at(_state(x0, line[1], 0.0, 2.0, 2.0), to_ns(2.0)).longitudinal_velocity[-1] > 2.0
-    # yellow: stops if it comfortably can, goes when too close (and keeps going)
+    # yellow, far enough to stop: it stops, and keeps that decision while braking (no flip to "go"
+    # when the last metres get short), through red, until green
     lf.on_input("traffic_lights", _lights(first, 2))
     lf.window = None
     assert lf.trajectory_at(_state(x0, line[1], 0.0, 3.0, 2.0), to_ns(3.0)).longitudinal_velocity[-1] == 0.0
+    near = float(line[0]) - front - 1.9                                     # 1.9 m to the line at 2 m/s
+    lf.window = None
+    tr = lf.trajectory_at(_state(near, line[1], 0.0, 3.1, 2.0), to_ns(3.1))
+    assert tr.longitudinal_velocity[-1] == 0.0 and tr.x[-1] + front <= float(line[0]) - 0.45
+    lf.on_input("traffic_lights", _lights(first, 3))
+    for t in (3.5, 4.5, 5.5):
+        lf.window = None
+        tr = lf.trajectory_at(_state(near + 1.0, line[1], 0.0, t, 0.3), to_ns(t))
+        assert tr.longitudinal_velocity[-1] == 0.0 and tr.x[-1] + front <= float(line[0]) - 0.45
+    # a fresh yellow when too close to stop comfortably: it goes, and passes the line on red
+    lf.on_input("traffic_lights", _lights(first, 1))
+    lf.trajectory_at(_state(x0, line[1], 0.0, 6.0, 2.0), to_ns(6.0))
     lf.window, lf.hold_s = None, None
     close = float(line[0]) - front - 1.0
-    assert lf.trajectory_at(_state(close, line[1], 0.0, 4.0, 2.5), to_ns(4.0)).longitudinal_velocity[-1] > 2.0
+    lf.on_input("traffic_lights", _lights(first, 2))
+    assert lf.trajectory_at(_state(close, line[1], 0.0, 7.0, 2.5), to_ns(7.0)).longitudinal_velocity[-1] > 2.0
     lf.on_input("traffic_lights", _lights(first, 3))
     lf.window = None
-    assert lf.trajectory_at(_state(close + 0.1, line[1], 0.0, 4.1, 2.5), to_ns(4.1)).longitudinal_velocity[-1] > 2.0
+    assert lf.trajectory_at(_state(close + 0.6, line[1], 0.0, 7.2, 2.5), to_ns(7.2)).longitudinal_velocity[-1] > 2.0
 
 
 def test_lane_follow_queues_behind_a_vehicle_waiting_at_a_light_instead_of_passing():

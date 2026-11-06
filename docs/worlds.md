@@ -515,7 +515,8 @@ lane graph (map loader `traffic`: road lanes and junction connectors with the sa
 successors and same-direction neighbours), the route is a list of its lanes, the traffic comes as
 ground truth objects and the lights as `TrafficLights` (`sim_bridge/traffic_lights`: per lane ending
 at a stop line). The lane_follow reference planner stops its front 0.5 m before a red or (when it
-comfortably can) yellow light, queues behind vehicles waiting at a light instead of passing them,
+comfortably could when it turned yellow; decided once) yellow light, queues behind vehicles waiting at a
+red or yellow light instead of passing them,
 and passes a stopped vehicle only where no faster vehicle comes up behind in the other lane.
 
 ```bash
@@ -523,8 +524,8 @@ doraware run --config configs/town.yaml --scenario T1 --gui    # T1-T4: straight
 doraware run --config configs/town.yaml --suite fixed            # all four, headless
 ```
 
-All four reach their goal among 100 vehicles and 500 pedestrians without a collision, crossing every
-stop line on green (T1 waited about 50 s at red lights, T4 25 s; `tests/e2e` runs T2 and T4 and checks
+All four reach their goal among 100 vehicles and 500 pedestrians without a collision, never crossing a
+stop line on red (T1 waited about 50 s at red lights, T4 25 s; `tests/e2e` runs T2 and T4 and checks
 the lights). The planner is slow on purpose (2.5 m/s: the kinematic MPC's domain), so the town's
 traffic queues behind it or passes it on the avenue. Not yet: yielding to oncoming traffic on a far
 turn by the planner itself (the traffic yields to the ego), pedestrians on crosswalks beyond the

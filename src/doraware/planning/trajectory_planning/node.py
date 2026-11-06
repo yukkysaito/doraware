@@ -33,7 +33,9 @@ def main() -> None:
     # extra inputs declared by the plugin (e.g. objects): delivered in lockstep, others ignored
     extra = dict(getattr(planner, "inputs", None) or {})
     rt.inputs.update(extra)
-    barriers = [InputBarrier(rt, name, lambda msg, n=name: planner.on_input(n, msg)) for name in extra]
+    # only inputs the dataflow wires are waited for: a plugin's optional input left unwired is simply absent
+    barriers = [InputBarrier(rt, name, lambda msg, n=name: planner.on_input(n, msg)) for name in extra
+                if rt.input_connected(name)]
     pending: Optional[PlanningRequest] = None
     planned = False
     failed = False          # the plugin raised: publish "stop" (empty trajectories) from then on

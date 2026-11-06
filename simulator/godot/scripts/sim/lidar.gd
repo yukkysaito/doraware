@@ -1,6 +1,6 @@
 ## A rotating LiDAR on the ego vehicle, simulated by ray casts into the physics world
 ## (deterministic, headless too): world walls (buildings, trunks, poles), obstacles,
-## actors, traffic, the world's ground, else the level ground plane y = 0.
+## actors, traffic, the world's ground, or (a world without one) the level plane y = 0.
 ## One scan is taken at an instant (no motion during the sweep), at the end of the
 ## step that asks for it. Points in the sensor frame (x forward, y left, z up),
 ## with a semantic label per point (doraware.interfaces.sensing.PointLabel).
@@ -19,6 +19,7 @@ var fov_up := 10.0                       # [deg]
 var fov_down := -25.0
 var azimuth_step := 0.5                  # [deg]
 var max_range := 100.0                   # [m]
+var level_ground := true                 # no world ground: rays that hit nothing meet the plane y = 0
 var mount := Vector3(1.4, 1.9, 0.0)      # Godot vehicle-local (x forward, y up, z right) of the sensor
 var _dirs := PackedVector3Array()        # unit directions, sensor frame in Godot axes
 var _rings := PackedByteArray()
@@ -47,7 +48,10 @@ func setup(cfg: Dictionary) -> void:
 ## A scan from `vehicle` (its global transform): {"n", "xyz": base64 float32 x,y,z (sensor frame,
 ## x fwd, y left, z up), "label": base64 uint8, "ring": base64 uint8, "pose": [X, Y, Z, rot_y]}.
 func scan(vehicle: Node3D, space: PhysicsDirectSpaceState3D) -> Dictionary:
-	var xf := vehicle.global_transform
+	var xf := vehicle.global_transform                         # as the state's pose: the body after the step
+	if vehicle is CollisionObject3D:
+		xf = PhysicsServer3D.body_get_state((vehicle as CollisionObject3D).get_rid(),
+			PhysicsServer3D.BODY_STATE_TRANSFORM)
 	var origin := xf * mount
 	var basis := xf.basis
 	var q := PhysicsRayQueryParameters3D.new()
@@ -67,7 +71,7 @@ func scan(vehicle: Node3D, space: PhysicsDirectSpaceState3D) -> Dictionary:
 		if not hit.is_empty():
 			p = hit.position
 			label = _label(hit.collider)
-		elif d.y < -1e-4 and -origin.y / d.y <= max_range:          # the level ground plane
+		elif level_ground and d.y < -1e-4 and -origin.y / d.y <= max_range:   # the level ground plane
 			p = origin + d * (-origin.y / d.y)
 			label = GROUND
 		else:
