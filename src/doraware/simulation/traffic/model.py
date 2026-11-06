@@ -2,13 +2,16 @@
 (``network.py``), stepped by the sim bridge between physics chunks. Deterministic:
 the same network, counts, seed and ego motion give the same traffic.
 
-Vehicles (kinematic, along lane centre lines; synchronous update from one snapshot)
+Vehicles (kinematic, along lane centre lines). Each step: lane changes, then every
+vehicle's route and yellow-light decision, then all accelerations from that one
+snapshot, then all moves (so the vehicles' order does not matter).
 
 * longitudinal: the Intelligent Driver Model (IDM) towards the most restrictive of:
   the vehicle ahead on its route, red / yellow signals at stop lines (a vehicle that
   cannot stop comfortably on yellow goes), conflicting junction traffic it must yield
   to, pedestrians on crosswalks it crosses, a full exit lane (no blocking of the
-  junction), the ego vehicle in its corridor, and the curve speed ahead;
+  junction), the ego vehicle in its corridor or about to cross its path through a
+  junction (the ego always has priority), and the curve speed ahead;
 * junctions: priority by movement (straight > near turn > far turn); among equals
   the one that reaches the conflict first (then the lower id). A vehicle yields if a
   vehicle is inside the conflict zone, or a priority vehicle will reach it within
@@ -18,8 +21,9 @@ Vehicles (kinematic, along lane centre lines; synchronous update from one snapsh
   stopped ego vehicle or a slow vehicle, where the lane beside has room.
 
 Pedestrians walk the sidewalks, cross at crosswalks only on the walk signal (with
-time left to cross) and when no vehicle is on the crosswalk, keep to their side and
-follow slower pedestrians ahead.
+time left to cross) and when no vehicle is on the crosswalk, keep to their side,
+follow slower pedestrians ahead and stop for a vehicle in front of them (on a
+crosswalk any vehicle, on a sidewalk, e.g. across a driveway, the ego vehicle).
 
 The ego vehicle is an obstacle to both; nothing here knows about the controller.
 """
@@ -53,6 +57,7 @@ DEADLOCK = 25.0           # [s] waiting for a conflict this long: only vehicles 
 PED_CLEARANCE = 2.0       # [m] beside a vehicle's half lane on a crosswalk
 BESIDE = 15.0             # [m] vehicles on connectors leaving the same lane are checked this far
 PED_LOOK = 20.0           # [m] pedestrians on the road this far ahead are looked for
+IMMINENT = 2.0            # [s] a vehicle this close to a conflict is always waited for
 LC_BLOCKED = 3.0          # [s] held up by a stopped ego vehicle this long: pass it in the lane beside
 LC_SLOW = 6.0             # [s] behind a slow vehicle this long: pass it
 LC_COOLDOWN = 10.0        # [s] between lane changes of a vehicle
@@ -114,6 +119,7 @@ class Vehicle:
     a: float = 0.0
     wait: float = 0.0              # [s] waiting for a conflict
     conflict_wait: bool = False    # the last acceleration yields to a conflict
+    yaw_rate: float = 0.0          # [rad/s] over the last step
     pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     indicator: int = 0             # 0 off, 1 left, 2 right
     lat: float = 0.0               # [m] offset from the lane's centre line (+ left): changing lanes
@@ -137,6 +143,7 @@ class Pedestrian:
     waiting: bool = False
     pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     z: float = 0.0                 # [m] the ground under it: kerb height on sidewalks
+    yaw_rate: float = 0.0          # [rad/s] over the last step
 
 
 class TrafficModel:
@@ -216,8 +223,22 @@ class TrafficModel:
                 occ.setdefault(v.from_lane, []).append(v)
         for lst in occ.values():
             lst.sort(key=lambda q: q.s)
+        changed = False
         for v in self.vehicles:
+            lane = v.lane
             self._maybe_change_lane(v, occ, ego, dt)
+            changed = changed or v.lane != lane
+        if changed:                                  # the snapshot after the lane changes
+            occ = {}
+            for v in self.vehicles:
+                occ.setdefault(v.lane, []).append(v)
+                if v.from_lane >= 0:
+                    occ.setdefault(v.from_lane, []).append(v)
+            for lst in occ.values():
+                lst.sort(key=lambda q: q.s)
+        for v in self.vehicles:                      # decisions everyone else reads, before any acceleration
+            self._extend_route(v, LOOKAHEAD + v.length / 2)
+            self._decide_yellow(v, t)
         on_cw: Dict[int, List[Pedestrian]] = {}
         for p in self.pedestrians:
             e = self.net.walkways.edges[p.edge]
@@ -359,14 +380,7 @@ class TrafficModel:
             gap = off + ln.length - front
             if gap < 0.0:
                 continue                      # over the line: committed
-            state = net.signals.vehicle(ln.group, t)
-            if state == GREEN:
-                v.go.pop(lid, None)
-                continue
-            if v.go.get(lid):
-                continue
-            if lid == v.lane and state == YELLOW and v.v * v.v > 2 * YELLOW_DECEL * gap:
-                v.go[lid] = True              # too close to stop: clear the junction
+            if net.signals.vehicle(ln.group, t) == GREEN or v.go.get(lid):
                 continue
             obstacles.append((gap, 0.0, STOP_GAP))
         # junction conflicts, crosswalks, a full exit lane
@@ -374,6 +388,10 @@ class TrafficModel:
             ln = lanes[lid]
             if ln.kind != "connector" or off > APPROACH:
                 continue
+            ob = self._ego_crossing(v, ln, off, front, ego)
+            if ob is not None and ob[0] > -1.0:
+                obstacles.append(ob)
+                conflict_wait = True
             for (other, s0, s1, o0, o1, merge) in ln.conflicts:
                 my_front = front - off                          # s of my front on this connector
                 my_rear = -v.length / 2 - off
@@ -390,14 +408,14 @@ class TrafficModel:
                     if w_front >= o0:
                         must = True                             # it is in the zone
                     else:
-                        if v.wait > DEADLOCK:
-                            continue
                         t_w = (o0 - w_front) / max(w.v, 0.5)
+                        if v.wait > DEADLOCK and t_w > IMMINENT:
+                            continue                            # waited long: only imminent ones
                         prio = (lanes[other].rank > ln.rank or
                                 (lanes[other].rank == ln.rank and (t_w, w.id) < (t_v, v.id)))
                         must = prio and t_w < (T_GAP_MERGE if merge else T_GAP)
-                    if must:
-                        obstacles.append((off + s0 - front - 1.0, 0.0, STOP_GAP))
+                    if must:                                    # wait before the zone (corners included)
+                        obstacles.append((off + s0 - front - (2.0 if ln.turn == "far" else 1.0), 0.0, STOP_GAP))
                         conflict_wait = True
                         break
             for (cw, s0, s1, pt) in ln.crossings:
@@ -444,6 +462,45 @@ class TrafficModel:
             a = min(a, ACCEL * (1.0 - (v.v / max(v0, 0.1)) ** 4 - (max(s_star, s0g) / gap) ** 2))
         v.conflict_wait = conflict_wait
         return max(a, -MAX_DECEL)
+
+    def _decide_yellow(self, v: Vehicle, t: float) -> None:
+        """At its own stop line: a vehicle too close to stop comfortably on yellow goes (and
+        the decision holds for this passage); on green the decision is cleared."""
+        ln = self.net.lanes[v.lane]
+        if ln.kind != "road" or not ln.group:
+            return
+        gap = ln.length - v.s - v.length / 2
+        state = self.net.signals.vehicle(ln.group, t)
+        if state == GREEN:
+            v.go.pop(ln.id, None)
+        elif state == YELLOW and gap >= 0.0 and v.v * v.v > 2 * YELLOW_DECEL * gap:
+            v.go[ln.id] = True
+
+    def _ego_crossing(self, v: Vehicle, ln, off: float, front: float, ego: Optional[Ego]):
+        """The ego vehicle about to cross this connector (its motion extrapolated over T_GAP):
+        a waiting point before where it would pass, or None. The ego has priority; ego
+        traffic in this vehicle's own direction is car following (``_box_obstacle``)."""
+        if ego is None or ego.speed < 0.3:
+            return None
+        my_front = front - off
+        pts, ss = ln.points, ln.s
+        m = ss > my_front
+        if not m.any():
+            return None
+        pts, ss, hs = pts[m], ss[m], ln.heading[m]
+        c = pts.mean(axis=0)
+        if math.hypot(ego.x - c[0], ego.y - c[1]) > ego.speed * T_GAP + 40.0:
+            return None
+        reach = v.width / 2 + 0.6
+        for t in np.arange(0.0, T_GAP + 1e-9, 0.25):
+            fut = Ego(ego.x + math.cos(ego.yaw) * ego.speed * t, ego.y + math.sin(ego.yaw) * ego.speed * t,
+                      ego.yaw, ego.length, ego.width, ego.speed)
+            hit = np.nonzero(fut.distance(pts) < reach)[0]
+            for k in hit:
+                if math.cos(ego.yaw - hs[k]) > 0.85:      # same direction: following, not crossing
+                    continue
+                return (off + float(ss[k]) - front - 2.0, 0.0, STOP_GAP)
+        return None
 
     def _approaching(self, lid: int, occ, t: float):
         """Vehicles on connector ``lid`` or about to take it, with their front's s on it."""
@@ -521,11 +578,13 @@ class TrafficModel:
                 v.lat, v.from_lane = 0.0, -1
             elif abs(v.lat) < lanes[v.lane].width * 0.45:
                 v.from_lane = -1                       # clear of the old lane
+        old_yaw = v.pose[2]
         x, y, yaw = lanes[v.lane].pose(v.s)
         if v.lat != 0.0:
             x, y = x - math.sin(yaw) * v.lat, y + math.cos(yaw) * v.lat
             yaw += math.atan2(lat_rate, max(v.v, 2.0))
         v.pose = (x, y, yaw)
+        v.yaw_rate = ((yaw - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt
         v.indicator = 0
         if lat_rate != 0.0 and abs(v.lat) > 0.3:
             v.indicator = 2 if v.lat > 0 else 1       # moving right / left
@@ -566,6 +625,8 @@ class TrafficModel:
                 v *= 1.35                                   # hurry across
             if self._vehicle_ahead(p, 1.6, ego):
                 return 0.0
+        elif ego is not None and self._ego_ahead(p, 1.6, ego):   # e.g. a car in a driveway
+            return 0.0
         for q in same_edge:                                 # a slower pedestrian just ahead on the same side
             if q is p or abs(q.offset - p.offset) > 0.45:
                 continue
@@ -573,6 +634,13 @@ class TrafficModel:
             if 0.0 < gap < 1.6:
                 v = min(v, q.v if gap > 0.9 else 0.0)
         return v
+
+    def _ego_ahead(self, p: Pedestrian, dist: float, ego: Ego) -> bool:
+        x, y, yaw = p.pose
+        if abs(ego.x - x) > 8.0 or abs(ego.y - y) > 8.0:
+            return False
+        probe = np.array([[x + math.cos(yaw) * dist * f, y + math.sin(yaw) * dist * f] for f in (0.0, 0.5, 1.0)])
+        return float(ego.distance(probe).min()) < 0.6
 
     def _vehicle_ahead(self, p: Pedestrian, dist: float, ego: Optional[Ego]) -> bool:
         x, y, yaw = p.pose
@@ -627,8 +695,10 @@ class TrafficModel:
             p.s = 0.0
             p.edge = nxt
             p.waiting = ne["kind"] == "crosswalk"
+        old_yaw = p.pose[2]
         p.pose = self._ped_pose(p)
         p.z = self._ped_z(p)
+        p.yaw_rate = ((p.pose[2] - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt
 
     def _ped_z(self, p: Pedestrian) -> float:
         e = self.net.walkways.edges[p.edge]
@@ -668,6 +738,7 @@ class TrafficModel:
             out["length"][i], out["width"][i], out["height"][i] = v.length, v.width, v.height
             out["z"][i] = v.height / 2
             out["velocity_x"][i], out["velocity_y"][i] = v.v * math.cos(yaw), v.v * math.sin(yaw)
+            out["yaw_rate"][i] = v.yaw_rate
             cls[i] = v.cls
         for j, p in enumerate(ps):
             i = len(vs) + j
@@ -676,6 +747,7 @@ class TrafficModel:
             out["length"][i], out["width"][i], out["height"][i] = 0.5, 0.5, p.height
             out["z"][i] = p.z + p.height / 2
             out["velocity_x"][i], out["velocity_y"][i] = p.v * math.cos(yaw), p.v * math.sin(yaw)
+            out["yaw_rate"][i] = p.yaw_rate
             cls[i] = int(ObjectClass.PEDESTRIAN)
         out["classification"] = cls
         out["object_id"] = np.arange(n, dtype=np.int64)

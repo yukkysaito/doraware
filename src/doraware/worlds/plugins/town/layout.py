@@ -102,7 +102,7 @@ def build_layout(net: Network) -> Layout:
         blocks.append(Block(len(blocks), (i, j), kind, lot))
     drive = unary_union(driveways) if driveways else shapely.Polygon()
     sidewalks = outer.difference(car).difference(drive)
-    nodes, edges = _walkways(net, blocks)
+    nodes, edges = _walkways(net, blocks, drive)
     return Layout(bounds, car, sidewalks, drive, blocks, nodes, edges)
 
 
@@ -115,7 +115,26 @@ def _driveway(net: Network, lot: shapely.Polygon, i: int, j: int) -> shapely.Pol
     return shapely.box(xmax - 1.0, y - DRIVEWAY / 2, x, y + DRIVEWAY / 2)
 
 
-def _walkways(net: Network, blocks: List[Block]):
+def _raised(pts: np.ndarray, drive: shapely.Geometry) -> List[List[float]]:
+    """The stretches of a walkway polyline on the raised sidewalk (not across a driveway)."""
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+    if drive.is_empty:
+        return [[0.0, round(float(s[-1]), 3)]]
+    zone = drive.buffer(0.05)
+    up = [not zone.contains(shapely.Point(p)) for p in pts]
+    out, start = [], None
+    for k, u in enumerate(up):
+        if u and start is None:
+            start = s[k]
+        if not u and start is not None:
+            out.append([round(float(start), 3), round(float(s[k - 1]), 3)])
+            start = None
+    if start is not None:
+        out.append([round(float(start), 3), round(float(s[-1]), 3)])
+    return out
+
+
+def _walkways(net: Network, blocks: List[Block], drive: shapely.Geometry = shapely.Polygon()):
     """Walk loops along the sidewalks (one per block), split at the crosswalk landings,
     and the crosswalks between them."""
     loops = []
@@ -156,9 +175,8 @@ def _walkways(net: Network, blocks: List[Block]):
                 s1 += loop.length
             pts = _along(loop, s0, s1)
             if len(pts) >= 2:
-                length = float(np.sum(np.linalg.norm(np.diff(pts, axis=0), axis=1)))
                 edges.append({"a": n0, "b": n1, "points": [[round(a, 3), round(b, 3)] for a, b in pts],
-                              "kind": "sidewalk", "crosswalk": -1, "raised": [[0.0, round(length, 3)]],
+                              "kind": "sidewalk", "crosswalk": -1, "raised": _raised(pts, drive),
                               "weight": BUSY[blocks[k].kind]})
     for cid, na, nb, pts in cw_nodes:
         seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)          # landing, kerb, kerb, landing

@@ -132,3 +132,63 @@ def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     assert g["v"][0][0] == f.vehicles[0, 0] and g["v"][0][1] == -f.vehicles[0, 1]
     assert len(g["p"][0]) == 5 and set(g["signals"]) == set(f.signals)
     assert "signals" not in gf.traffic_poses(f, signals=False)
+
+
+def test_a_far_turning_vehicle_yields_to_an_ego_driving_straight_through_the_junction(net):
+    """An oncoming vehicle turning across the ego's path (far turn) at the moment the ego
+    drives straight through the centre junction on green: it waits, the ego passes."""
+    import random as _random
+    from doraware.simulation.traffic.model import Vehicle
+    j = next(g for g in net.signals.groups if g.startswith("J4") and g.endswith("x"))
+    plan = net.signals.groups[j]
+    # the westbound lane into the centre junction and its far turn (to the north when driving on the left)
+    west_in = next(ln for ln in net.lanes if ln.kind == "road" and ln.group == j
+                   and ln.points[-1][0] < ln.points[0][0] - 1.0)
+    far = next(q for q in west_in.successors if net.lanes[q].turn == "far")
+    # several timings, all with the ego near enough to be seen before the vehicle enters the junction
+    # (a vehicle already turning when the ego comes is the ego's to wait for)
+    for lead, before in ((0.0, 10.0), (0.0, 20.0), (4.0, 10.0), (8.0, 10.0), (12.0, 10.0), (12.0, 20.0)):
+        m = TrafficModel(net, 0, 0, 0)
+        m.t = (plan.green[0] - plan.offset) % plan.cycle      # the start of the green
+        v = Vehicle(0, "sedan", 1, 4.5, 1.76, 1.45, 0, west_in.id, west_in.length - before, 6.0, 1.0,
+                    _random.Random(0), route=[far])
+        v.pose = west_in.pose(v.s)
+        m.vehicles = [v]
+        x0 = -40.0 + lead
+        for k in range(int(12 / DT)):
+            ego = Ego(x0 + 9.0 * k * DT, 1.65, 0.0, 4.9, 1.9, 9.0)
+            m.step(DT, ego)
+            assert not _box_hits_quad(_box(v), ego.corners(), -0.05), f"the far turner hits the ego {lead, before}"
+
+
+def test_pedestrians_do_not_walk_into_an_ego_standing_in_the_driveway():
+    n = _net()
+    road = [e for e in n.walkways.edges if e["kind"] == "sidewalk" and len(e["raised"]) > 1]
+    assert road, "a sidewalk loop crosses the parking lot's driveway at road level"
+    e = road[0]
+    s_gap = (e["raised"][0][1] + e["raised"][1][0]) / 2                   # the middle of the driveway
+    k = int(np.searchsorted(e["s"], s_gap))
+    x, y = e["points"][k]
+    d = e["points"][k + 1] - e["points"][k]
+    ego = Ego(float(x), float(y), math.atan2(d[1], d[0]) + math.pi / 2, 4.9, 1.9, 0.0)
+    m = TrafficModel(n, 0, 150, 6, ego)
+    for _ in range(int(150 / DT)):
+        m.step(DT, ego)
+        for p in m.pedestrians:
+            assert ego.distance(np.array([p.pose[:2]]))[0] > 0.25, f"pedestrian {p.id} walks into the ego"
+            if p.edge == road[0] and abs(p.s - s_gap) < 1.0:
+                assert p.z == 0.0, "the driveway is at road level"
+
+
+def test_ground_truth_yaw_rates_follow_the_turns(net):
+    m = TrafficModel(net, 20, 10, 1)
+    seen = 0.0
+    for _ in range(int(30 / DT)):
+        prev = [v.pose[2] for v in m.vehicles]
+        m.step(DT)
+        o = m.objects()
+        for i, v in enumerate(m.vehicles):
+            dyaw = (v.pose[2] - prev[i] + math.pi) % (2 * math.pi) - math.pi
+            assert o["yaw_rate"][i] == pytest.approx(dyaw / DT)
+            seen = max(seen, abs(o["yaw_rate"][i]))
+    assert seen > 0.2, "no vehicle turned"

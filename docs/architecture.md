@@ -369,8 +369,9 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   the ego vehicle is a collision (`npc_<kind>_<id>`, `pedestrian_<id>`). Traffic in a world
   with a ground is refused (it does not follow the ground yet).
 * `reset.scene.world.furniture` (GUI only): street trees `[x, z, kind, scale, rot_y]`, lights
-  `[x, z, rot_y]` and signal heads `{group, kind: vehicle | pedestrian, x, y, z, rot_y, pole:
-  [x, z]}` of the world's `furniture` file; the trunks and poles are walls of the world.
+  `[x, z, rot_y]`, signal heads `{group, kind: vehicle | pedestrian, x, y, z, rot_y, pole:
+  [x, z]}`, utility poles `[x, z, rot_y]` and their wires `[i, j]` (indices into the poles) of
+  the world's `furniture` file; the trunks and poles are walls of the world.
 * `state` additionally carries `shifting` (gear engagement in progress) and
   `gear_refusals` (cumulative gear requests refused because the car was moving).
 * `viz` (GUI only) updates the overlays: `planned` (trajectory window),

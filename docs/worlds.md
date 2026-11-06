@@ -91,22 +91,27 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   cannot stop comfortably on yellow goes; a decision holds for one passage), the curve speed,
   junction conflicts (priority straight > near turn > far turn, among equals whoever reaches the
   conflict first; a vehicle waits before the conflict zone, far turns inside the junction; after
-  25 s of waiting only vehicles inside the zone are waited for, counted as `deadlock_breaks`),
-  pedestrians on the crosswalks they cross and on the road in their corridor, a full exit lane (no
-  blocking of the junction), and the ego vehicle in their corridor. They choose a movement at every
+  25 s of waiting only vehicles inside the zone or less than 2 s from it are waited for, counted as
+  `deadlock_breaks`), pedestrians on the crosswalks they cross and on the road in their corridor, a
+  full exit lane (no blocking of the junction), and the ego vehicle: in their corridor, or about to
+  cross their path through a junction (its motion extrapolated 4.5 s; the ego always has priority). They choose a movement at every
   junction, indicate their turns, show brake lights, and change lanes on four-lane roads to pass a
   stopped ego vehicle or a slow vehicle.
 * **Pedestrians** walk the sidewalks (keeping to a side, following slower people), cross only on
   the walk signal with time left and when no vehicle is on or near the crosswalk, hurry when the
-  signal flashes, and stop for a vehicle in front of them.
+  signal flashes, and stop for a vehicle in front of them (on a crosswalk any vehicle; on a sidewalk,
+  e.g. across the parking lot's driveway, which is at road level, the ego vehicle).
 * **Checked** by unit tests (`tests/unit/simulation/test_traffic.py`) on a generated town: no two
   vehicles overlap, no vehicle touches a pedestrian, no vehicle's front crosses a stop line on red,
-  vehicles stop behind a stopped ego vehicle and pass it where there is a lane beside, and pedestrians
-  do not step onto a crosswalk a vehicle stands on. Ten-minute runs of the town (seeds 0, 3, 5 with
+  vehicles stop behind a stopped ego vehicle and pass it where there is a lane beside, yield to an
+  ego vehicle driving through a junction on green, pedestrians do not step onto a crosswalk a vehicle
+  stands on nor walk into an ego vehicle standing in the driveway, and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
-  contacts, 0 red light runs, with 1, 2 and 0 `deadlock_breaks`.
+  contacts, 0 red light runs, with 1, 5 and 0 `deadlock_breaks`; the longest standstill of a vehicle
+  was 46, 101 and 36 s (dense traffic queues through more than one signal cycle).
 * **Limits**: vehicles keep to lane centre lines (no swerving, no passing on two-lane roads: they
-  wait behind a stopped ego vehicle there); signals are fixed-time (no actuation); pedestrians cross
+  wait behind a stopped ego vehicle there); a vehicle already turning through a junction when the
+  ego vehicle comes does not stop for it (as on a real road, the ego has to wait); signals are fixed-time (no actuation); pedestrians cross
   only at crosswalks; traffic needs a level world (it does not follow a ground yet), so the PLATEAU
   worlds have none; the traffic sees the ego vehicle, the ego's planners see the traffic only as
   ground truth objects (no signal states are published yet).
