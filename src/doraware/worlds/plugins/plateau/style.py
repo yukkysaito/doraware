@@ -19,8 +19,9 @@ ROAD = {"carriageway": ((0.15, 0.155, 0.17), 0.004), "sidewalk": ((0.42, 0.41, 0
 # vehicle's ground is the road level, so a car may still cross them).
 KERB = ("sidewalk", "median")
 # The terrain texture (sRGB, unlike the linear material colours above): the ground outside the
-# roads, the road classes at grade, and their painting order.
-GROUND = (0.55, 0.53, 0.48)
+# roads (a neutral concrete grey: in these cities mostly paved plazas and lots, not bare earth;
+# the data does not say), the road classes at grade, and their painting order.
+GROUND = (0.50, 0.50, 0.49)
 PAINT = {"carriageway": (0.25, 0.255, 0.27), "parking": (0.32, 0.325, 0.34), "track": (0.44, 0.40, 0.35),
          "sidewalk": (0.63, 0.61, 0.57), "median": (0.36, 0.45, 0.30)}
 PAINT_ORDER = ("parking", "track", "carriageway", "sidewalk", "median")

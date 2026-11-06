@@ -19,12 +19,15 @@ const PAINT := Color(0.93, 0.94, 0.95)
 
 const CITY_GROUND := Color(0.29, 0.30, 0.27)
 const FACADE = preload("res://scripts/gui/facade.gdshader")
+const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 
 var grid: MeshInstance3D
 var failed_layers: Array[String] = []   # world layers that could not be loaded (shown by the HUD)
 var sun: DirectionalLight3D
 var env_res: Environment
 var sky_mat: ProceduralSkyMaterial
+var _sky: Sky
+var _city_sky := ShaderMaterial.new()
 var _root: Node3D
 
 
@@ -37,10 +40,24 @@ func _ready() -> void:
 	sky_mat.ground_horizon_color = Color(0.40, 0.42, 0.45)
 	sky_mat.ground_bottom_color = Color(0.12, 0.13, 0.14)
 	sky_mat.sun_angle_max = 20.0
-	var sky := Sky.new()
-	sky.sky_material = sky_mat
+	_sky = Sky.new()
+	_sky.sky_material = sky_mat
+	_city_sky.shader = CITY_SKY
+	var noise := FastNoiseLite.new()          # clouds: fixed seed, the same sky in every run
+	noise.seed = 7
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.fractal_type = FastNoiseLite.FRACTAL_FBM
+	noise.fractal_octaves = 5
+	noise.frequency = 0.008
+	var tex := NoiseTexture2D.new()
+	tex.width = 512
+	tex.height = 512
+	tex.seamless = true
+	tex.generate_mipmaps = true
+	tex.noise = noise
+	_city_sky.set_shader_parameter("cloud_noise", tex)
 	e.background_mode = Environment.BG_SKY
-	e.sky = sky
+	e.sky = _sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	e.ambient_light_energy = 0.75
 	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR   # overlay colours must match the legend
@@ -128,6 +145,8 @@ func _lot_look() -> void:
 	e.fog_density = 0.0007
 	e.fog_light_color = Color(0.62, 0.66, 0.72)
 	e.fog_aerial_perspective = 0.0
+	e.fog_sky_affect = 1.0
+	e.ssr_enabled = false
 	e.ambient_light_energy = 0.75
 	e.ambient_light_color = Color(0, 0, 0)
 	e.ambient_light_sky_contribution = 1.0
@@ -136,6 +155,7 @@ func _lot_look() -> void:
 	sun.light_color = Color(1.0, 0.97, 0.92)
 	sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(35), 0)
 	sun.directional_shadow_max_distance = 80.0
+	_sky.sky_material = sky_mat
 	sky_mat.sky_energy_multiplier = 1.0
 	sky_mat.sky_top_color = Color(0.32, 0.42, 0.58)
 	sky_mat.sky_horizon_color = Color(0.66, 0.70, 0.76)
@@ -165,14 +185,15 @@ func _city_look() -> void:
 	e.fog_density = 0.00015
 	e.fog_light_color = Color(0.70, 0.76, 0.84)
 	e.fog_aerial_perspective = 0.4
+	e.fog_sky_affect = 0.15            # haze on the buildings, not a uniform sky (the sky would be all fog)
+	e.ssr_enabled = true               # reflections of the street in glass and paint (Forward+ only)
+	e.ssr_max_steps = 48
 	sun.light_energy = 2.4
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.rotation = Vector3(deg_to_rad(-38), deg_to_rad(-42), 0)
 	sun.shadow_blur = 1.0
 	sun.directional_shadow_max_distance = 260.0
-	sky_mat.sky_top_color = Color(0.22, 0.40, 0.72)
-	sky_mat.sky_horizon_color = Color(0.72, 0.78, 0.86)
-	sky_mat.sky_energy_multiplier = 1.4
+	_sky.sky_material = _city_sky     # clouds (sky.gdshader)
 
 
 ## A glTF file (absolute path) as a scene; null with an error on failure.
