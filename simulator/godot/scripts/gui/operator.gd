@@ -31,6 +31,15 @@ var turn_indicator := TURN_OFF
 var hazard_lights := false
 
 
+## The app's menu opens / closes (Esc): not in control meanwhile; the pedals are released
+## (keys held when it opened must not still press them when driving resumes).
+func set_paused(p: bool) -> void:
+	paused = p
+	if p:
+		accelerator = 0.0
+		brake = 0.0
+
+
 func reset() -> void:
 	steering = 0.0
 	accelerator = 0.0

@@ -17,8 +17,15 @@ offers, :mod:`doraware.app.catalog`), ``choice.json`` (written by the menu:
 "config"}``, ``{"action": "prepare", "world"}``, ``{"action": "menu"}``; a run's window
 writes ``{"action": "quit"}`` when it is closed; a run that ends on its own leaves the
 menu) and
-``status.json`` (written here while a world is prepared: ``{"world", "state":
-running | done | failed, "log": [...]}``).
+``status.json`` (written here while a world is prepared: ``{"world", "request",
+"state": running | done | failed, "log": [...]}``; ``request`` echoes the menu's
+``prepare`` choice, so it never takes an old status for its new request). The menu
+writes its choice to ``choice.json.part`` and renames it; the app renames it away
+before reading it.
+
+Exit code: 1 if the app itself failed (the menu, a preparation) or a run failed on its
+own (not one the user ended: from the menu or by closing its window, a drive is
+recorded ``ended_by_operator``, a scenario ``aborted``, "stopped by its user").
 """
 from __future__ import annotations
 
@@ -47,18 +54,25 @@ class Session:
         self.catalog = self.dir / "catalog.json"
         self.choice = self.dir / "choice.json"
         self.status = self.dir / "status.json"
+        self.failures: List[str] = []         # what failed in the app itself (menu, preparation, a run)
 
     def write_catalog(self) -> None:
         _write_json(self.catalog, catalog())
 
     def take_choice(self) -> Optional[Dict[str, Any]]:
         """The menu's choice (removed once read), or None."""
+        taken = self.choice.with_suffix(".taken")
         try:
-            choice = json.loads(self.choice.read_text(encoding="utf-8"))
-        except (FileNotFoundError, json.JSONDecodeError):
+            self.choice.replace(taken)          # atomic: a choice written meanwhile is not lost
+        except FileNotFoundError:
             return None
-        self.choice.unlink(missing_ok=True)
-        return choice
+        try:
+            return json.loads(taken.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:            # the writer renames a complete file into place
+            self.failures.append(f"unreadable menu choice: {taken.read_text(errors='replace')!r}")
+            return None
+        finally:
+            taken.unlink(missing_ok=True)
 
     def overrides(self) -> List[str]:
         """Config overrides that give a run's window the menu behind Esc."""
@@ -74,8 +88,9 @@ def _write_json(path: Path, data: Any) -> None:
 class Preparation:
     """Prepares a world in a thread, reporting its log to ``status.json``."""
 
-    def __init__(self, session: Session, world: str, prepare: Callable[[str, Callable[[str], None]], None]):
-        self.session, self.world, self.lines = session, world, []
+    def __init__(self, session: Session, world: str, prepare: Callable[[str, Callable[[str], None]], None],
+                 request: Any = None):
+        self.session, self.world, self.lines, self.request = session, world, [], request
         self.done = threading.Event()
         self.state = "running"
         self._write()
@@ -94,12 +109,14 @@ class Preparation:
         except Exception as e:                  # reported in the menu and the terminal, never hidden
             self._log(f"FAILED: {e}")
             self.state = "failed"
+            self.session.failures.append(f"preparing {self.world} failed: {e}")
         self.session.write_catalog()
         self._write()
         self.done.set()
 
     def _write(self) -> None:
-        _write_json(self.session.status, {"world": self.world, "state": self.state, "log": self.lines})
+        _write_json(self.session.status, {"world": self.world, "request": self.request, "state": self.state,
+                                          "log": self.lines})
 
 
 def prepare_world(name: str, log: Callable[[str], None]) -> None:
@@ -132,7 +149,9 @@ def show_menu(session: Session, prepare=prepare_world, popen=subprocess.Popen) -
         if c is not None:
             if c.get("action") == "prepare":
                 if job is None or job.done.is_set():
-                    job = Preparation(session, str(c.get("world", "")), prepare)
+                    job = Preparation(session, str(c.get("world", "")), prepare, c.get("request"))
+                else:                           # the menu disables Prepare meanwhile: never expected
+                    print(f"ignored: preparing {c.get('world')} while {job.world} is prepared", file=sys.stderr)
             else:
                 choice = c
         if proc.poll() is not None:
@@ -141,11 +160,12 @@ def show_menu(session: Session, prepare=prepare_world, popen=subprocess.Popen) -
     log.close()
     if proc.poll():                              # the menu failed: show why, never hide it
         print((session.dir / "menu.log").read_text(errors="replace")[-3000:], file=sys.stderr)
-        print(f"the menu exited with code {proc.poll()}", file=sys.stderr)
+        session.failures.append(f"the menu exited with code {proc.poll()}")
     if job is not None and not job.done.is_set():
         print(f"waiting for the preparation of {job.world} to finish ...", flush=True)
         job.done.wait()
-    return choice or session.take_choice()
+    choice = choice or session.take_choice()
+    return None if choice is None or choice.get("action") == "prepare" else choice
 
 
 def start_run(choice: Dict[str, Any], session: Session, overrides: List[str], out_root: Path,
@@ -181,8 +201,13 @@ def loop(first: Optional[Dict[str, Any]], session: Session, overrides: List[str]
         choice = session.take_choice()          # chosen in the run's menu (Esc) or "quit" (window closed)
         if choice is None:                      # the run ended on its own (goal, collision, time limit): the menu
             choice = {"action": "menu"}
+            if last is None or not last.get("passed"):
+                session.failures.append(f"run {last.get('scenario_id') if last else '?'} failed"
+                                        f" ({last.get('outcome') if last else 'no result'})")
         elif choice.get("action") == "quit":
             choice = None
+        # (a run the user ended, from the menu or by closing its window, is recorded as such:
+        # a drive ended_by_operator, a scenario aborted "stopped by its user"; not an app failure)
     return last
 
 
@@ -196,7 +221,9 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     first = None
     if a.drive:
+        from doraware.worlds.registry import require_world
         world, _, spawn = a.drive.partition("/")
+        require_world(world)                    # a clear error before any window if it is not prepared
         first = {"action": "drive", "world": world, "spawn": spawn}
     elif a.watch:
         road = {s["id"]: s for s in catalog()["scenarios"]}.get(a.watch, {})
@@ -204,8 +231,10 @@ def main(argv=None) -> int:
     with tempfile.TemporaryDirectory(prefix="doraware_app_") as tmp:
         session = Session(Path(tmp))
         session.write_catalog()
-        last = loop(first, session, a.set, Path(a.out) if a.out else REPO_ROOT / "results")
-    return 0 if last is None or last.get("passed") else 1
+        loop(first, session, a.set, Path(a.out) if a.out else REPO_ROOT / "results")
+    for f in session.failures:
+        print(f"FAILED: {f}", file=sys.stderr)
+    return 1 if session.failures else 0
 
 
 if __name__ == "__main__":

@@ -6,9 +6,10 @@
 ##   catalog: {"worlds": [{name, title, prepared, spawns, dataset, terms, url, attribution}],
 ##             "scenarios": [{id, source, title, config}]}
 ##   choice:  {"action": "drive", "world", "spawn"} | {"action": "watch", "scenario", "config"}
-##            | {"action": "prepare", "world"} (menu mode: the menu stays) | {"action": "menu"}
+##            | {"action": "prepare", "world", "request"} (menu mode: the menu stays) | {"action": "menu"}
 ##            (a run's window writes {"action": "quit"} when it is closed: gui.gd)
-##   status:  {"world", "state": "running" | "done" | "failed", "log": [...]} (menu mode, read)
+##   status:  {"world", "request", "state": "running" | "done" | "failed", "log": [...]} (menu mode, read)
+## Choices are written atomically (`<choice>.part`, renamed).
 extends CanvasLayer
 
 signal closed                 # the user chose something to run: close the window
@@ -31,6 +32,7 @@ var _status: Label
 var _tabs := TabContainer.new()
 var _poll := 0.0
 var _preparing := ""
+var _request := 0             # id of the last prepare request: only its status counts
 
 
 func _init(catalog_file: String, choice_file: String, status_file := "", is_over_run := false) -> void:
@@ -215,7 +217,8 @@ func _watch(list: ItemList, i: int) -> void:
 
 
 func _prepare(world: String) -> void:
-	if _preparing != "" or not _write_choice({"action": "prepare", "world": world}):
+	_request += 1
+	if _preparing != "" or not _write_choice({"action": "prepare", "world": world, "request": _request}):
 		return
 	_preparing = world
 	_status.text = "Preparing %s ..." % world
@@ -228,13 +231,22 @@ func _choose(choice: Dictionary) -> void:
 
 
 func _write_choice(choice: Dictionary) -> bool:
-	var f := FileAccess.open(choice_path, FileAccess.WRITE) if choice_path != "" else null
-	if f == null:
+	if not write_choice(choice_path, choice):
 		_status.text = "Cannot write the choice (%s): start the menu with `doraware`." % choice_path
+		return false
+	return true
+
+
+## Write a choice for the app atomically (a complete file renamed into place).
+static func write_choice(path: String, choice: Dictionary) -> bool:
+	if path == "":
+		return false
+	var f := FileAccess.open(path + ".part", FileAccess.WRITE)
+	if f == null:
 		return false
 	f.store_string(JSON.stringify(choice))
 	f.close()
-	return true
+	return DirAccess.rename_absolute(path + ".part", path) == OK
 
 
 ## Menu mode: follow the preparation the app runs (status file).
@@ -246,7 +258,7 @@ func _process(delta: float) -> void:
 		return
 	_poll = 0.0
 	var st = JSON.parse_string(FileAccess.get_file_as_string(status_path)) if FileAccess.file_exists(status_path) else null
-	if not (st is Dictionary) or str(st.get("world", "")) != _preparing:
+	if not (st is Dictionary) or str(st.get("world", "")) != _preparing or int(st.get("request", -1)) != _request:
 		return
 	var log: Array = st.get("log", [])
 	_status.text = "\n".join(PackedStringArray(log.slice(maxi(log.size() - 4, 0))))

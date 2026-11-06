@@ -81,13 +81,14 @@ def test_the_menu_prepares_worlds_and_returns_the_choice(session, monkeypatch):
         prepared.append(name)
     catalogs = []
     monkeypatch.setattr(app, "catalog", lambda: catalogs.append(1) or {"worlds": [], "scenarios": []})
-    window = _Window(session, [{"action": "prepare", "world": "nishishinjuku"}, None, None,
+    window = _Window(session, [{"action": "prepare", "world": "nishishinjuku", "request": 3}, None, None,
                                {"action": "drive", "world": "nishishinjuku", "spawn": "tocho_west"}])
     choice = app.show_menu(session, prepare=prepare, popen=lambda cmd, **kw: window)
     assert choice == {"action": "drive", "world": "nishishinjuku", "spawn": "tocho_west"}
     assert prepared == ["nishishinjuku"]
     status = json.loads(session.status.read_text())
-    assert status == {"world": "nishishinjuku", "state": "done", "log": ["preparing nishishinjuku"]}
+    assert status == {"world": "nishishinjuku", "request": 3, "state": "done", "log": ["preparing nishishinjuku"]}
+    assert session.failures == []
     assert len(catalogs) >= 2                       # rewritten after the preparation: the menu shows it prepared
 
 
@@ -98,6 +99,7 @@ def test_a_failed_preparation_is_reported(session):
     assert app.show_menu(session, prepare=prepare, popen=lambda cmd, **kw: window) is None
     status = json.loads(session.status.read_text())
     assert status["state"] == "failed" and status["log"][-1] == "FAILED: no network"
+    assert session.failures == ["preparing kamata failed: no network"]          # the app exits with 1
 
 
 def test_doraware_without_a_command_starts_the_app(monkeypatch):
@@ -106,3 +108,60 @@ def test_doraware_without_a_command_starts_the_app(monkeypatch):
     monkeypatch.setattr(app, "main", lambda argv: seen.append(argv) or 0)
     assert cli.main([]) == 0 and seen == [[]]
     assert cli.main(["--drive", "kamata"]) == 0 and seen[-1] == ["--drive", "kamata"]
+
+
+class _Failing(_Window):
+    def poll(self):
+        return None if super().poll() is None else 3
+
+
+def test_a_failed_menu_is_an_app_failure(session):
+    assert app.show_menu(session, popen=lambda cmd, **kw: _Failing(session, [None])) is None
+    assert session.failures == ["the menu exited with code 3"]
+
+
+def test_a_prepare_left_pending_when_the_menu_closes_is_not_run(session):
+    window = _Window(session, [])
+    original = session.take_choice
+    calls = []
+
+    def take():                                  # the menu asks and closes before the app saw the request
+        calls.append(1)
+        if len(calls) == 1:
+            session.choice.write_text(json.dumps({"action": "prepare", "world": "kamata"}))
+            return None
+        return original()
+    session.take_choice = take
+    assert app.show_menu(session, prepare=lambda n, log: None, popen=lambda cmd, **kw: window) is None
+    assert len(calls) == 2
+
+
+def test_only_runs_that_fail_on_their_own_are_app_failures(session, tmp_path):
+    results = iter([{"scenario_id": "B2", "passed": False, "outcome": "aborted"},          # the user ends it
+                    {"scenario_id": "B3", "passed": False, "outcome": "collision"}])       # ends on its own
+
+    def run(sid, *a, **k):
+        r = next(results)
+        if r["scenario_id"] == "B2":
+            session.choice.write_text(json.dumps({"action": "watch", "scenario": "B3", "config": ""}))
+        return r
+    menus = iter([None])
+    app.loop({"action": "watch", "scenario": "B2", "config": ""}, session, [], tmp_path,
+             menu=lambda s: next(menus), run=run)
+    assert session.failures == ["run B3 failed (collision)"]
+
+
+def test_the_exit_code_reports_app_failures(monkeypatch, tmp_path):
+    def loop(first, session, *a, **k):
+        session.failures.append("the menu exited with code 1")
+    monkeypatch.setattr(app, "loop", loop)
+    monkeypatch.setattr(app, "catalog", lambda: {"worlds": [], "scenarios": []})
+    assert app.main(["--out", str(tmp_path)]) == 1
+    monkeypatch.setattr(app, "loop", lambda *a, **k: None)
+    assert app.main(["--out", str(tmp_path)]) == 0
+
+
+def test_a_choice_is_taken_once_and_atomically(session):
+    session.choice.write_text(json.dumps({"action": "menu"}))
+    assert session.take_choice() == {"action": "menu"}
+    assert session.take_choice() is None and not session.choice.with_suffix(".taken").exists()

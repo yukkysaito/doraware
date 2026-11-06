@@ -340,7 +340,11 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   same files (`simulation.godot.menu` / `choice`): Esc opens the menu over the run (the keyboard
   operator reports `active: false` meanwhile, so the teleop node brakes to a stop), a choice
   there (including `{"action": "menu"}`) quits Godot normally, which ends the run as a closed
-  window does; closing the window writes `{"action": "quit"}`.
+  window does (a drive `ended_by_operator`, a scenario `aborted`, "stopped by its user": the run did
+  not finish, and its record says why); closing the window writes `{"action": "quit"}`. Choices are
+  written atomically (`.part`, renamed); `prepare` carries a `request` id that the status echoes.
+  The app exits with 1 if the menu or a preparation failed or a run failed on its own (not one the
+  user ended).
 * `reset.scene.actors` lists the scripted actors (`id`, `cls`, box size,
   `waypoints: [[t, x, z, rot_y], …]`); `state.actors` reports `[[id, x, z, rot_y], …]`
   (float32 node transforms) for tests.

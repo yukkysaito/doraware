@@ -263,7 +263,8 @@ func _test_menu() -> void:
 		{"id": "R3", "source": "road", "title": "R3: pedestrian", "config": "configs/road.yaml"}]}))
 	f.close()
 	# menu mode: Drive for the prepared world, Prepare (with its data and terms shown) for the other
-	var menu := Menu.new(catalog, choice, "", false)
+	var status := dir.path_join("status.json")
+	var menu := Menu.new(catalog, choice, status, false)
 	var closed := [0]
 	menu.closed.connect(func(): closed[0] += 1)
 	root.add_child(menu)
@@ -273,10 +274,23 @@ func _test_menu() -> void:
 	check(texts.any(func(t): return "credit A" in t), "menu: a prepared world shows its attribution")
 	check(texts.any(func(t): return "Terms: T" in t), "menu: an unprepared world shows the data's terms")
 	(_buttons(menu, "Prepare")[0] as Button).pressed.emit()
-	check(_read_json(choice) == {"action": "prepare", "world": "b"} and closed[0] == 0,
-		"menu: Prepare asks the app and the menu stays")
+	var asked = _read_json(choice)
+	check(asked is Dictionary and asked.get("action") == "prepare" and asked.get("world") == "b"
+		and int(asked.get("request", 0)) == 1 and closed[0] == 0, "menu: Prepare asks the app and the menu stays")
+	check(not FileAccess.file_exists(choice + ".part"), "menu: the choice is renamed into place")
 	await process_frame
 	check(_buttons(menu, "Preparing ...").size() == 1, "menu: the world shows it is being prepared")
+	# an old status (another request) is not taken for this one; this request's end is
+	for st in [{"world": "b", "request": 0, "state": "failed", "log": ["old"]},
+			{"world": "b", "request": 1, "state": "done", "log": ["done"]}]:
+		var sf := FileAccess.open(status, FileAccess.WRITE)
+		sf.store_string(JSON.stringify(st))
+		sf.close()
+		menu._process(1.0)
+		await process_frame
+		var still := _buttons(menu, "Preparing ...").size() == 1
+		check(still if int(st["request"]) == 0 else not still,
+			"menu: status of request %d %s" % [st["request"], "ignored" if int(st["request"]) == 0 else "ends it"])
 	(_buttons(menu, "Drive")[0] as Button).pressed.emit()
 	check(_read_json(choice) == {"action": "drive", "world": "a", "spawn": "s1"} and closed[0] == 1,
 		"menu: Drive writes the world and spawn point and closes")
@@ -304,12 +318,26 @@ func _test_menu() -> void:
 	root.add_child(gui)
 	await process_frame
 	gui.set_menu(catalog, choice)
+	var quits := [0]
+	gui.quit_requested.connect(func(): quits[0] += 1)
+	gui.operator.enabled = true
+	gui.operator.accelerator = 0.7
+	gui.toggle_menu()                          # Esc
+	check(gui._menu != null and gui.operator.paused and not gui.rig.input_enabled
+		and gui.operator.accelerator == 0.0, "Esc: the menu opens, operator paused (pedals released), camera off")
+	gui.toggle_menu()                          # Esc again (or Resume)
+	await process_frame
+	check(gui._menu == null and not gui.operator.paused and gui.rig.input_enabled, "Esc again: back to driving")
+	gui.toggle_menu()
+	(_buttons(gui._menu, "Main menu")[0] as Button).pressed.emit()
+	check(quits[0] == 1 and _read_json(choice) == {"action": "menu"}, "a choice in the Esc menu ends the run")
 	gui._notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
 	check(_read_json(choice) == {"action": "quit"}, "closing a run's window: quit")
 	gui.free()
 	await process_frame
 	DirAccess.remove_absolute(catalog)
 	DirAccess.remove_absolute(choice)
+	DirAccess.remove_absolute(status)
 	DirAccess.remove_absolute(dir)
 
 

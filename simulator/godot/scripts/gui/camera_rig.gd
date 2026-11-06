@@ -30,6 +30,7 @@ var _extent := 30.0
 var _map_size := Vector2(30.0, 30.0)   # map extent along X and Z
 var _snap := true          # jump to the next pose instead of easing (mode change, screenshots)
 var _drag := -1            # mouse button held for a drag, -1: none
+var input_enabled := true  # false while the app's menu is open (gui.gd): keys and mouse are the menu's
 # User view of each camera (reset_view() restores the defaults).
 var _top_zoom := 1.0
 var _top_pan := Vector3.ZERO
@@ -118,6 +119,9 @@ func _reset(m: int) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if not input_enabled:
+		_drag = -1
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var m: int = {KEY_1: Mode.TOP, KEY_2: Mode.CHASE, KEY_3: Mode.FREE, KEY_4: Mode.OVERVIEW}.get(event.keycode, -1)
 		if m == mode:
@@ -271,6 +275,8 @@ func _process(delta: float) -> void:
 			if Input.is_key_pressed(KEY_D): mv += basis.x
 			if Input.is_key_pressed(KEY_E): mv += Vector3.UP
 			if Input.is_key_pressed(KEY_Q): mv -= Vector3.UP
+			if not input_enabled:
+				mv = Vector3.ZERO
 			var speed := FREE_SPEED * (4.0 if Input.is_key_pressed(KEY_SHIFT) else 1.0)
 			goal = Transform3D(basis, cam.global_position + mv * speed * delta)
 			_snap = true

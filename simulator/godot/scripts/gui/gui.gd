@@ -71,18 +71,16 @@ func set_menu(catalog: String, choice: String) -> void:
 
 ## Closing the window with the app's menu set: tell the app to end (not to show the menu).
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _menu_files.is_empty() and _menu_files[1] != "":
-		var f := FileAccess.open(_menu_files[1], FileAccess.WRITE)
-		if f != null:
-			f.store_string(JSON.stringify({"action": "quit"}))
-			f.close()
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _menu_files.is_empty():
+		Menu.write_choice(_menu_files[1], {"action": "quit"})
 
 
 func toggle_menu() -> void:
 	if _menu != null:
 		_menu.queue_free()
 		_menu = null
-		operator.paused = false
+		operator.set_paused(false)
+		rig.input_enabled = true
 		return
 	if _menu_files.is_empty():
 		return
@@ -90,7 +88,8 @@ func toggle_menu() -> void:
 	_menu.resumed.connect(toggle_menu)
 	_menu.closed.connect(func(): quit_requested.emit())
 	add_child(_menu)
-	operator.paused = true     # no operator in control while the menu is open: teleop brakes to a stop
+	operator.set_paused(true)  # no operator in control while the menu is open: teleop brakes to a stop
+	rig.input_enabled = false  # keys and mouse are the menu's
 
 
 func _unhandled_input(event: InputEvent) -> void:

@@ -88,7 +88,8 @@ judged as on the command line below.
 
 ```bash
 doraware world prepare kamata        # once: downloads ~60 MB of the PLATEAU Ota City model (city ~29 MB + terrain ~32 MB), converts it (~1 min)
-doraware drive kamata                # drive around JR Kamata station with the keyboard (Esc: the menu)
+doraware drive kamata                # drive around JR Kamata station with the keyboard (Esc: the menu;
+                                     #   runs in results/drives/<time>/, --out <dir> for another root)
 doraware world prepare heiwajima && doraware drive heiwajima         # the roads around Tokyo Ryutsu Center (TRC)
 doraware world prepare nishishinjuku && doraware drive nishishinjuku   # the Nishi-Shinjuku high-rise district
 ```
