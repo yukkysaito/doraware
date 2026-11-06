@@ -34,6 +34,10 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
   planning/trajectory_planning (path_pipeline, lane_follow), control (mpc), simulation (godot),
   evaluation/scenarios (parking, road, city), maps (yaml, lanelet2, opendrive), worlds (plateau).
   Setups are config overlays (`configs/road.yaml`, `configs/drive.yaml`, `doraware run --config`).
+* The app (`doraware` without a command): `src/doraware/app/` (menu catalog, the menu <-> run loop
+  outside Dora, world preparation from the menu) and the menu `simulator/godot/scripts/gui/menu.gd`
+  (menu mode in `main.gd`; Esc over a run in `gui.gd`). Its files are a contract (architecture.md §7,
+  "App menu"); the CLI commands stay for scripts, tests and CI.
 * Dataflows: `dataflows/closed_loop.yml` (default), `trajectory_planner.yml`, `manual.yml` and
   `manual_scripted.yml` (teleop); `evaluation/suite/runner.py` composes (`extends` / `remove` /
   `rewire` / `connect`) and renders it per run and appends the recorder (subscribed to every output).

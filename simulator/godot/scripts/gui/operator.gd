@@ -22,6 +22,7 @@ const STEER_RETURN := 1.4      # [1/s] self-centring when released
 
 var enabled := false
 var letters_enabled := true    # false while the free-fly camera uses the letter keys
+var paused := false            # the app's menu is open (Esc): not in control, keys ignored
 var steering := 0.0
 var accelerator := 0.0
 var brake := 0.0
@@ -64,7 +65,7 @@ func advance(keys: Dictionary, delta: float) -> void:
 ## A key press (edge): gear selector, indicator lever, hazard switch.
 ## Returns true if the key was used.
 func press(keycode: int) -> bool:
-	if not letters_enabled:
+	if not letters_enabled or paused:
 		return false
 	match keycode:
 		KEY_P: gear = GEAR_PARK
@@ -81,11 +82,11 @@ func press(keycode: int) -> bool:
 func snapshot() -> Dictionary:
 	return {"steering": steering, "accelerator": accelerator, "brake": brake, "gear": gear,
 		"turn_indicator": turn_indicator, "hazard_lights": hazard_lights,
-		"active": enabled and get_window().has_focus(), "device": "keyboard"}
+		"active": enabled and not paused and get_window().has_focus(), "device": "keyboard"}
 
 
 func _process(delta: float) -> void:
-	if not enabled:
+	if not enabled or paused:
 		return
 	advance({"up": Input.is_key_pressed(KEY_UP), "down": Input.is_key_pressed(KEY_DOWN),
 		"left": Input.is_key_pressed(KEY_LEFT), "right": Input.is_key_pressed(KEY_RIGHT),

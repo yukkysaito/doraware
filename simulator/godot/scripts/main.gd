@@ -8,6 +8,10 @@
 ##   * GUI: waits at most a few ms, then deactivates the physics server for the
 ##     tick (PhysicsServer3D.set_active(false)) so the window keeps rendering.
 ## Sim time = step count * dt, independent of wall clock and render rate.
+##
+## Menu mode (`--menu=<catalog> --choice=<file>` without `--port`): the app's menu
+## only (gui/menu.gd), no simulation. With `--menu` and a port, the run's GUI shows
+## the same menu on Esc; a choice there ends the run (the window closes normally).
 extends Node3D
 
 const Protocol = preload("res://scripts/protocol.gd")
@@ -16,6 +20,7 @@ const Actor = preload("res://scripts/sim/actor.gd")
 const WorldWalls = preload("res://scripts/sim/world_walls.gd")
 const WorldGround = preload("res://scripts/sim/world_ground.gd")
 const Gui = preload("res://scripts/gui/gui.gd")
+const Menu = preload("res://scripts/gui/menu.gd")
 
 const GUI_WAIT_USEC := 4000
 const POLL_DELAY_USEC := 20
@@ -47,11 +52,21 @@ func _ready() -> void:
 	var args := _parse_args()
 	print("doraware_sim: physics engine = ", ProjectSettings.get_setting("physics/3d/physics_engine"),
 		", headless = ", headless)
+	var port := int(args.get("port", "0"))
+	if not headless and port <= 0 and args.has("menu"):
+		var menu := Menu.new(str(args["menu"]), str(args.get("choice", "")), str(args.get("status", "")))
+		menu.closed.connect(func(): get_tree().quit())
+		add_child(menu)
+		get_window().title = "doraware"
+		quitting = true                    # no simulation in menu mode
+		return
 	if not headless:
 		gui = Gui.new()
 		add_child(gui)
+		if args.has("menu"):
+			gui.set_menu(str(args["menu"]), str(args.get("choice", "")))
+			gui.quit_requested.connect(_quit)
 	var host: String = args.get("host", "127.0.0.1")
-	var port := int(args.get("port", "0"))
 	if port <= 0 or not proto.connect_to(host, port, float(args.get("connect_timeout", "30"))):
 		push_error("doraware_sim: cannot connect to %s:%d" % [host, port])
 		quitting = true

@@ -172,6 +172,8 @@ simulation:
     host: 127.0.0.1
     port: 0                      # 0 = pick a free port
     connect_timeout: 30.0
+    menu: ""                     # GUI: the app's menu behind Esc (catalog / choice files; set by `doraware`, src/doraware/app)
+    choice: ""
 
 teleop:                        # manual driving (dataflows/manual.yml, doraware drive)
   driver:                        # OperatorInput -> ControlCommand (teleop/driver.py)

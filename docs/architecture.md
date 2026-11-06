@@ -62,6 +62,14 @@ cache, it is displayed by the GUI, its building footprints and deck barriers are
 static walls in the physics, and the vehicle follows its ground (terrain, bridges,
 decks) with planar dynamics on the grade.
 
+The **app** (`doraware` without a command, `doraware.app`) is a loop outside Dora
+around these runs: the simulator's window in menu mode (no dataflow) lets the user
+pick a world to drive or a scenario to watch and prepare worlds; each choice is an
+ordinary run (`run_scenario`, recorded and judged as on the command line) whose
+window shows the same menu on Esc. A choice there ends the run (the window closes
+normally) and the app starts the next one; a run that ends on its own returns to
+the menu; closing a window ends the app (§7, "App menu").
+
 Localization, perception and sensing are not implemented yet. The simulator
 currently provides ground truth in the contracts those components will use:
 `VehicleState`, and `PerceivedObjects` on `sim_bridge/ground_truth_objects`
@@ -96,7 +104,8 @@ src/doraware/
     suite/                   runner (`doraware run`), reports, closed-loop regression
   maps/                  map loaders (file formats -> LaneMap) + registry.py, plugins: lanelet2_osm, opendrive, yaml_lanes
   recording/             MCAP recorder node, replay (a tool: it uses the simulation and evaluation packages)
-  cli.py                 `doraware run | regression | replay | world | drive`
+  app/                   the app (`doraware`): menu catalog, menu <-> run loop, world preparation from the menu
+  cli.py                 `doraware [app] | run | regression | replay | world | drive`
 ```
 
 Conventions:
@@ -320,6 +329,18 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   with state `STOPPED`, and the evaluator ends the run. Any other loss of the
   simulator (a crash, a kill) fails the bridge, and the evaluator ends the run as
   `aborted` when its `vehicle_state` input closes.
+* **App menu** (GUI only, `gui/menu.gd`; `doraware.app.main`): with `--menu=<catalog.json>
+  --choice=<choice.json>` (and `--status=<status.json>`) but no `--port`, Godot shows only the
+  menu (no simulation). The catalog lists the worlds (`name`, `title`, `prepared`, `spawns`,
+  the dataset, its terms and URL, `attribution`) and the scenarios (`id`, `source`, `title`,
+  `config`). The menu writes one choice and closes: `{"action": "drive", "world", "spawn"}`,
+  `{"action": "watch", "scenario", "config"}`; `{"action": "prepare", "world"}` keeps it open,
+  and it shows the app's `status.json` (`{"world", "state": running | done | failed, "log"}`)
+  until the world is prepared (the catalog is rewritten). A run started by the app gets the
+  same files (`simulation.godot.menu` / `choice`): Esc opens the menu over the run (the keyboard
+  operator reports `active: false` meanwhile, so the teleop node brakes to a stop), a choice
+  there (including `{"action": "menu"}`) quits Godot normally, which ends the run as a closed
+  window does; closing the window writes `{"action": "quit"}`.
 * `reset.scene.actors` lists the scripted actors (`id`, `cls`, box size,
   `waypoints: [[t, x, z, rot_y], …]`); `state.actors` reports `[[id, x, z, rot_y], …]`
   (float32 node transforms) for tests.
@@ -335,7 +356,7 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   1 chase, 2 free or 3 overview (`simulation.screenshot_times` /
   `screenshot_cameras`).
 * The Godot scripts are split into `scripts/sim/` (vehicle, actuators, tires:
-  deterministic physics) and `scripts/gui/` (world, car model, overlays, HUD,
+  deterministic physics) and `scripts/gui/` (world, car model, overlays, HUD, app menu,
   cameras). The GUI only reads the simulation, so GUI and headless runs are
   bit-identical (integration and e2e tests).
 * Godot runs with `--fixed-fps <physics_hz>` (no real-time sync). Headless, the

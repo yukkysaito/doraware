@@ -33,7 +33,7 @@ class GodotSimulator:
 
     ``sim_cfg``: the ``simulation.godot`` config section (``binary``,
     ``project_dir`` repo-relative, ``headless``, ``host``, ``port``,
-    ``connect_timeout``). ``log_path``: Godot stdout/stderr go there.
+    ``connect_timeout``; GUI: ``menu`` / ``choice``, the app's menu files). ``log_path``: Godot stdout/stderr go there.
     ``physics_hz`` only selects ``--fixed-fps`` (one physics tick per engine
     frame, no real-time sync); the effective physics rate is set by ``reset``.
     """
@@ -67,6 +67,8 @@ class GodotSimulator:
         if self.headless:
             cmd.insert(1, "--headless")
         cmd += ["--", f"--host={host}", f"--port={port}", f"--connect_timeout={timeout}"]
+        if not self.headless and self.cfg.get("menu"):        # the app's menu behind Esc (doraware.app)
+            cmd += [f"--menu={self.cfg['menu']}", f"--choice={self.cfg.get('choice', '')}"]
         self.command_line = cmd
         if log_path:
             Path(log_path).parent.mkdir(parents=True, exist_ok=True)

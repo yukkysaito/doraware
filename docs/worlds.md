@@ -361,7 +361,11 @@ where the deck is above it the deck slab (at least 0.3 m) closes it. The cut cov
 
 ## Driving a world
 
-`doraware drive <world> [--spawn <name>]` runs `configs/drive.yaml`:
+The app (`doraware`) lists the worlds: drive a prepared one, or prepare one from there (its data
+and terms are shown first). `doraware drive <world> [--spawn <name>]` starts the app with that
+drive. In a drive, Esc opens the menu (another world or spawn point, a scenario); the keyboard
+operator is not in control while it is open, so the car brakes to a stop. Each drive runs
+`configs/drive.yaml`:
 `dataflows/manual.yml` (the `teleop` node instead of planning and control), the
 `city` scenario source (a free drive from the spawn point, vehicle in PARK), the GUI
 keyboard as the operator and real-time pacing.

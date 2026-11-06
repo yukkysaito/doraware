@@ -11,6 +11,9 @@ const VehicleView = preload("res://scripts/gui/vehicle_view.gd")
 const CameraRig = preload("res://scripts/gui/camera_rig.gd")
 const Hud = preload("res://scripts/gui/hud.gd")
 const Operator = preload("res://scripts/gui/operator.gd")
+const Menu = preload("res://scripts/gui/menu.gd")
+
+signal quit_requested         # a choice in the menu (Esc) ends the run: close the window normally
 
 const PATH_FWD := Color(0.35, 0.65, 1.0, 0.85)
 const PATH_REV := Color(1.0, 0.62, 0.22, 0.85)
@@ -44,6 +47,8 @@ var _overlay_mat := D.vertex_color_mat()
 var _shots: Array = []        # pending screenshots: [path, camera]
 var _shot_frames := 0
 var _shot_restore := -1
+var _menu_files := []         # [catalog, choice] when the app gave the run a menu (Esc)
+var _menu: CanvasLayer = null
 
 
 func _ready() -> void:
@@ -59,7 +64,42 @@ func _ready() -> void:
 	add_child(operator)
 
 
+## The app's menu behind Esc (main.gd, `--menu`): pick another world or scenario.
+func set_menu(catalog: String, choice: String) -> void:
+	_menu_files = [catalog, choice]
+
+
+## Closing the window with the app's menu set: tell the app to end (not to show the menu).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _menu_files.is_empty() and _menu_files[1] != "":
+		var f := FileAccess.open(_menu_files[1], FileAccess.WRITE)
+		if f != null:
+			f.store_string(JSON.stringify({"action": "quit"}))
+			f.close()
+
+
+func toggle_menu() -> void:
+	if _menu != null:
+		_menu.queue_free()
+		_menu = null
+		operator.paused = false
+		return
+	if _menu_files.is_empty():
+		return
+	_menu = Menu.new(_menu_files[0], _menu_files[1], "", true)
+	_menu.resumed.connect(toggle_menu)
+	_menu.closed.connect(func(): quit_requested.emit())
+	add_child(_menu)
+	operator.paused = true     # no operator in control while the menu is open: teleop brakes to a stop
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		toggle_menu()
+		get_viewport().set_input_as_handled()
+		return
+	if _menu != null:
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_G:

@@ -71,11 +71,24 @@ doraware regression                                                # compare wit
 doraware replay states results/runs/<run>/<scenario>               # offline metrics + plot from a recording
 ```
 
+### The app
+
+```bash
+doraware                             # a menu in the simulator's window: drive a city, watch a scenario
+```
+
+Pick a city and a spawn point and drive it with the keyboard, or watch a parking or road scenario in
+real time. A city that is not prepared yet shows its data and terms and a **Prepare** button (it
+downloads the needed part of the PLATEAU data and converts it on your machine, about a minute or two).
+**Esc** opens the menu from inside a drive or scenario to switch to another one; closing the window
+quits. Every drive and scenario is an ordinary run in `results/` (`drives/`, `watch/`), recorded and
+judged as on the command line below.
+
 ### Drive a city (PLATEAU 3D city models)
 
 ```bash
 doraware world prepare kamata        # once: downloads ~60 MB of the PLATEAU Ota City model (city ~29 MB + terrain ~32 MB), converts it (~1 min)
-doraware drive kamata                # drive around JR Kamata station with the keyboard
+doraware drive kamata                # drive around JR Kamata station with the keyboard (Esc: the menu)
 doraware world prepare heiwajima && doraware drive heiwajima         # the roads around Tokyo Ryutsu Center (TRC)
 doraware world prepare nishishinjuku && doraware drive nishishinjuku   # the Nishi-Shinjuku high-rise district
 ```
@@ -171,12 +184,13 @@ src/doraware/
   worlds/          world sources (city models -> simulator worlds) + registry, plugins/plateau
   teleop/          manual driving: teleop node (OperatorInput -> commands), scripted operator
   recording/       MCAP recorder node, replay
+  app/             the app (`doraware`): menu catalog, menu <-> run loop
   cli.py           the `doraware` command
 dataflows/         Dora dataflows: closed_loop.yml (path planner), trajectory_planner.yml, manual(_scripted).yml
 configs/           parameters, one section per package; setups as overlays (road.yaml, drive.yaml)
 data/maps/         example map files (Lanelet2, OpenDRIVE)
 data/worlds/       world definitions (references to city model data; the data itself is never committed)
-simulator/godot/   Godot project: scripts/sim (vehicle physics, actuators) and scripts/gui (3D view, HUD)
+simulator/godot/   Godot project: scripts/sim (vehicle physics, actuators) and scripts/gui (3D view, HUD, menu)
 tests/             unit/<package>/, integration (Godot), e2e (closed loop), regression baseline
 third_party/       State Lattice planner (git submodule)
 ```

@@ -1,0 +1,38 @@
+"""What the menu offers: the defined worlds (prepared or not, spawn points, the data
+and its terms) and the scenarios that can be watched. Written as JSON for the
+simulator's menu (``simulator/godot/scripts/gui/menu.gd``)."""
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+from doraware.core.config import REPO_ROOT
+from doraware.worlds.registry import available_worlds, load_definition, prepared_world
+
+ROAD_CONFIG = "configs/road.yaml"
+
+
+def worlds() -> List[Dict[str, Any]]:
+    out = []
+    for name in available_worlds():
+        d = load_definition(name)
+        src = d.get(d.get("source", ""), {}) or {}
+        data = src.get("dataset", {}) or {}
+        m = prepared_world(name)
+        out.append({"name": name, "title": d["title"], "prepared": m is not None,
+                    "spawns": [s["name"] for s in d.get("spawn_points", [])],
+                    "dataset": data.get("title", ""), "terms": data.get("terms", ""), "url": data.get("url", ""),
+                    "attribution": list(m.attribution) if m is not None else []})
+    return out
+
+
+def scenarios() -> List[Dict[str, Any]]:
+    from doraware.evaluation.scenarios.parking import fixed_scenario_ids
+    from doraware.evaluation.scenarios.road import descriptions
+    out = [{"id": sid, "source": "parking", "title": f"Parking {sid}", "config": ""} for sid in fixed_scenario_ids()]
+    out += [{"id": sid, "source": "road", "title": f"{sid}: {text}", "config": ROAD_CONFIG}
+            for sid, text in descriptions().items()]
+    return out
+
+
+def catalog() -> Dict[str, Any]:
+    return {"version": 1, "worlds": worlds(), "scenarios": scenarios(), "repo": str(REPO_ROOT)}

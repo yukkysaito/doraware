@@ -6,6 +6,7 @@ extends SceneTree
 const Operator = preload("res://scripts/gui/operator.gd")
 const WorldView = preload("res://scripts/gui/world_view.gd")
 const CameraRig = preload("res://scripts/gui/camera_rig.gd")
+const Menu = preload("res://scripts/gui/menu.gd")
 
 var failures: Array[String] = []
 var checks := 0
@@ -32,6 +33,7 @@ func _process(_delta: float) -> bool:
 func _run() -> void:
 	_test_operator()
 	await _test_camera()
+	await _test_menu()
 	_test_gltf()
 	if failures.is_empty():
 		print("PASS %d" % checks)
@@ -72,6 +74,10 @@ func _test_operator() -> void:
 	op.press(KEY_C)
 	op.press(KEY_X)
 	check(op.turn_indicator == Operator.TURN_RIGHT and op.hazard_lights, "C: right indicator, X: hazard")
+	op.paused = true
+	check(not op.press(KEY_N) and op.gear == Operator.GEAR_REVERSE, "keys are ignored while the menu is open")
+	check(not op.snapshot()["active"], "no operator in control while the menu is open")
+	op.paused = false
 	op.letters_enabled = false
 	check(not op.press(KEY_P) and op.gear == Operator.GEAR_REVERSE, "letter keys belong to the free camera")
 	op.reset()
@@ -234,6 +240,77 @@ func _test_camera() -> void:
 	check(rig._yaw < yaw, "free: dragging right turns right")
 	rig.free()
 	car.free()
+
+
+func _buttons(node: Node, text: String) -> Array:
+	return node.find_children("*", "Button", true, false).filter(func(b): return (b as Button).text == text)
+
+
+func _read_json(path: String):
+	return JSON.parse_string(FileAccess.get_file_as_string(path))
+
+
+func _test_menu() -> void:
+	var dir := OS.get_temp_dir().path_join("doraware_menu_test_%d" % OS.get_process_id())
+	DirAccess.make_dir_recursive_absolute(dir)
+	var catalog := dir.path_join("catalog.json")
+	var choice := dir.path_join("choice.json")
+	var f := FileAccess.open(catalog, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"worlds": [
+		{"name": "a", "title": "A", "prepared": true, "spawns": ["s1", "s2"], "attribution": ["credit A"]},
+		{"name": "b", "title": "B", "prepared": false, "spawns": [], "dataset": "D", "terms": "T"}],
+		"scenarios": [{"id": "B2", "source": "parking", "title": "Parking B2", "config": ""},
+		{"id": "R3", "source": "road", "title": "R3: pedestrian", "config": "configs/road.yaml"}]}))
+	f.close()
+	# menu mode: Drive for the prepared world, Prepare (with its data and terms shown) for the other
+	var menu := Menu.new(catalog, choice, "", false)
+	var closed := [0]
+	menu.closed.connect(func(): closed[0] += 1)
+	root.add_child(menu)
+	await process_frame
+	check(_buttons(menu, "Drive").size() == 1 and _buttons(menu, "Prepare").size() == 1, "menu: Drive / Prepare per world")
+	var texts := menu.find_children("*", "Label", true, false).map(func(l): return (l as Label).text)
+	check(texts.any(func(t): return "credit A" in t), "menu: a prepared world shows its attribution")
+	check(texts.any(func(t): return "Terms: T" in t), "menu: an unprepared world shows the data's terms")
+	(_buttons(menu, "Prepare")[0] as Button).pressed.emit()
+	check(_read_json(choice) == {"action": "prepare", "world": "b"} and closed[0] == 0,
+		"menu: Prepare asks the app and the menu stays")
+	await process_frame
+	check(_buttons(menu, "Preparing ...").size() == 1, "menu: the world shows it is being prepared")
+	(_buttons(menu, "Drive")[0] as Button).pressed.emit()
+	check(_read_json(choice) == {"action": "drive", "world": "a", "spawn": "s1"} and closed[0] == 1,
+		"menu: Drive writes the world and spawn point and closes")
+	check(menu._parking.item_count == 1 and menu._road.item_count == 1, "menu: scenarios by source")
+	menu._watch(menu._road, 0)
+	check(_read_json(choice) == {"action": "watch", "scenario": "R3", "config": "configs/road.yaml"},
+		"menu: watching a road scenario names its config")
+	menu.free()
+	await process_frame
+	# over a run: no Prepare (worlds are prepared in the main menu), Main menu and Resume
+	var over := Menu.new(catalog, choice, "", true)
+	var resumed := [0]
+	over.resumed.connect(func(): resumed[0] += 1)
+	root.add_child(over)
+	await process_frame
+	check(_buttons(over, "Prepare").is_empty() and _buttons(over, "Drive").size() == 1, "Esc menu: no Prepare")
+	(_buttons(over, "Resume  (Esc)")[0] as Button).pressed.emit()
+	check(resumed[0] == 1, "Esc menu: Resume")
+	(_buttons(over, "Main menu")[0] as Button).pressed.emit()
+	check(_read_json(choice) == {"action": "menu"}, "Esc menu: Main menu")
+	over.free()
+	await process_frame
+	# closing a run's window tells the app to end (not to show the menu)
+	var gui = load("res://scripts/gui/gui.gd").new()
+	root.add_child(gui)
+	await process_frame
+	gui.set_menu(catalog, choice)
+	gui._notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	check(_read_json(choice) == {"action": "quit"}, "closing a run's window: quit")
+	gui.free()
+	await process_frame
+	DirAccess.remove_absolute(catalog)
+	DirAccess.remove_absolute(choice)
+	DirAccess.remove_absolute(dir)
 
 
 func _test_gltf() -> void:
