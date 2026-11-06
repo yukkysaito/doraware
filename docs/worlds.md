@@ -197,6 +197,11 @@ the roads crossing over it, the bridges with less than 5.5 m clearance, embankme
 rule that measured roads rising more than 1 m above the DEM keep their heights as decks.
 
 
+* No road markings, traffic lights, signs or street furniture are drawn: the road data of these
+  datasets (LOD1-3 `tran`) has no markings (LOD3 TrafficArea functions are carriageway,
+  intersection, sidewalk and island only), and city furniture (`frn`) is not read yet. Markings
+  would come from a lane map ("Towards autonomous driving in a world"), not be invented. The ground
+  outside the roads is painted a neutral paving grey (the data does not say what it is).
 * Scripted actors and the scenario's static obstacles do not follow a world's ground yet, so a scene
   with a world ground and either is refused at reset (instead of simulating them at height 0); the
   city scenarios use neither today. Needed before traffic is added to worlds.
