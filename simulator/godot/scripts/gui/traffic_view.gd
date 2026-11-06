@@ -25,10 +25,14 @@ var _peds: Array = []        # per pedestrian: {legs, arms, body, phase}
 var _meshes := {}
 var _mats := {}
 var _blink := 0.0
+var night := false                 # brighter headlights
 
 
-func build(t: Node) -> void:
+func build(t: Node, at_night := false) -> void:
 	traffic = t
+	if at_night != night:
+		night = at_night
+		_mats.erase("head")
 	_cars.clear()
 	_peds.clear()
 	if t == null:
@@ -81,7 +85,7 @@ func _light(kind: String) -> StandardMaterial3D:
 		return _mats[kind]
 	var spec := {"brake_on": [Color(1.0, 0.05, 0.03), 4.0], "brake_off": [Color(0.45, 0.03, 0.03), 0.5],
 		"ind_on": [Color(1.0, 0.55, 0.05), 5.0], "ind_off": [Color(0.45, 0.30, 0.10), 0.0],
-		"head": [Color(0.95, 0.95, 0.90), 0.6]}
+		"head": [Color(0.95, 0.95, 0.90), 6.0 if night else 0.6]}
 	var m := StandardMaterial3D.new()
 	m.albedo_color = spec[kind][0]
 	if float(spec[kind][1]) > 0.0:

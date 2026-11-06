@@ -136,8 +136,11 @@ func _unhandled_input(event: InputEvent) -> void:
 func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Array = [],
 		keyboard_operator: bool = false, traffic: Node = null) -> void:
 	world.build(scene, vp, vehicle.global_transform)
-	street.build(scene.get("world", {}).get("furniture", {}))
-	traffic_view.build(traffic)
+	var env: Dictionary = scene.get("environment", {})
+	var night: bool = str(env.get("time_of_day", "day")) == "night" and not scene.get("world", {}).is_empty()
+	street.build(scene.get("world", {}).get("furniture", {}), night or str(env.get("time_of_day", "")) == "evening")
+	traffic_view.build(traffic, night)
+	_set_rain(str(env.get("weather", "clear")) == "rain" and not scene.get("world", {}).is_empty())
 	if traffic != null:
 		street.update_signals(traffic.signals)
 	operator.enabled = keyboard_operator
@@ -176,6 +179,40 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 
 
 var sensor_camera: SubViewport = null
+var _rain: GPUParticles3D = null
+
+
+## Rain streaks around the viewing camera (display only).
+func _set_rain(on: bool) -> void:
+	if _rain != null:
+		_rain.queue_free()
+		_rain = null
+	if not on:
+		return
+	_rain = GPUParticles3D.new()
+	_rain.amount = 6000
+	_rain.lifetime = 1.2
+	_rain.visibility_aabb = AABB(Vector3(-30, -20, -30), Vector3(60, 40, 60))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(25, 1, 25)
+	pm.direction = Vector3(0.1, -1, 0)
+	pm.spread = 3.0
+	pm.initial_velocity_min = 14.0
+	pm.initial_velocity_max = 18.0
+	pm.gravity = Vector3(0, -9.8, 0)
+	_rain.process_material = pm
+	var streak := QuadMesh.new()
+	streak.size = Vector2(0.012, 0.45)
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.albedo_color = Color(0.75, 0.8, 0.9, 0.35)
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	streak.material = sm
+	_rain.draw_pass_1 = streak
+	_rain.layers = 1
+	add_child(_rain)
 
 
 ## The vehicle camera of a reset (`camera` config), or none.
@@ -270,6 +307,10 @@ func queue_screenshot(path: String, camera: int) -> void:
 
 
 func _process(_delta: float) -> void:
+	if _rain != null:
+		var c := get_viewport().get_camera_3d()
+		if c != null:
+			_rain.global_position = c.global_position + Vector3(0, 12, 0)
 	if _arm_vehicle != null:
 		if sensor_camera != null and is_instance_valid(_arm_vehicle):
 			sensor_camera.arm(_arm_vehicle)

@@ -92,6 +92,7 @@ judged as on the command line below.
 doraware world prepare town          # generate the town (~1 s, no download)
 doraware drive town                  # drive among 100 cars, trucks and buses and 500 pedestrians
 doraware drive town --spawn downtown --set simulation.traffic.vehicles=120
+doraware drive town --set simulation.environment.time_of_day=night simulation.environment.weather=rain
 ```
 
 doraware Town is an original city generated from a seed: a grid of four-lane and two-lane streets

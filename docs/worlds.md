@@ -109,6 +109,12 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
   contacts, 0 red light runs, with 1, 5 and 0 `deadlock_breaks`; the longest standstill of a vehicle
   was 46, 101 and 36 s (dense traffic queues through more than one signal cycle).
+* **Time of day and weather** (`simulation.environment`: `time_of_day` day / evening / night,
+  `weather` clear / cloudy / rain; GUI and camera only, the physics and the traffic are unchanged):
+  a low warm sun in the evening; at night moonlight, lit windows, glowing street lights that light
+  the street, bright headlights; overcast skies and soft shadows when cloudy; rain adds haze, wet
+  glossy roads and sidewalks (with reflections) and streaks around the viewing camera.
+  `doraware drive town --set simulation.environment.time_of_day=night simulation.environment.weather=rain`
 * **LiDAR** (`--set simulation.sensors.lidar.enabled=true`; `[L]` shows the points in the GUI) sees
   what the physics has: the ground (sidewalks and blocks are raised for display only, so their
   points are at road level), building walls, tree trunks and poles to 3 m (no crowns), the

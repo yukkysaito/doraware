@@ -40,6 +40,7 @@ func _run() -> void:
 	_test_gltf()
 	_test_street()
 	_test_traffic()
+	_test_environment()
 	if failures.is_empty():
 		print("PASS %d" % checks)
 		quit(0)
@@ -370,6 +371,40 @@ func _test_street() -> void:
 	sv.update_signals({"J1x": [1, 2]})
 	check(lit.call(veh[1]) and sv._flashing.is_empty(), "yellow; flashing stops at red")
 	sv.free()
+
+
+## Time of day and weather: night lights the windows and the street lights, rain wets the roads.
+func _test_environment() -> void:
+	var sv := StreetView.new()
+	root.add_child(sv)
+	sv.build({"lights": [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0]]}, true)
+	check(sv.find_children("*", "OmniLight3D", true, false).size() == 2, "a light per street light at night")
+	sv.build({"lights": [[0.0, 0.0, 0.0]]}, false)
+	check(sv.find_children("*", "OmniLight3D", true, false).is_empty(), "no street lights by day")
+	sv.free()
+	var glb := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--glb="):
+			glb = a.substr(6)
+	if glb == "":
+		return
+	var wv := WorldView.new()
+	root.add_child(wv)
+	wv.build({"bounds": [-50, 50, -50, 50], "world": {"layers": [{"kind": "buildings", "file": glb}]},
+		"environment": {"time_of_day": "night", "weather": "rain"}}, {}, Transform3D())
+	check(wv.sun.light_energy < 0.1, "night: moonlight only")
+	var lit := false
+	for mi in wv.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		for i in mesh.get_surface_count():
+			var m := mesh.surface_get_material(i)
+			if m is ShaderMaterial and m.resource_name.begins_with("wall_"):
+				lit = lit or float((m as ShaderMaterial).get_shader_parameter("lit")) == 1.0
+	check(lit, "night: the windows are lit")
+	wv.build({"bounds": [-50, 50, -50, 50], "world": {"layers": [{"kind": "buildings", "file": glb}]}}, {},
+		Transform3D())
+	check(wv.sun.light_energy > 2.0 and wv.sun.shadow_opacity == 1.0, "day again: the sun is back")
+	wv.free()
 
 
 ## Traffic: kinematic bodies at their poses (interpolated within a step) with models.

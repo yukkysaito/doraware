@@ -201,7 +201,7 @@ def world_request(directory, manifest) -> Dict:
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
                   initial_gear: Optional[int] = None, world: Optional[Dict] = None,
                   keyboard_operator: bool = False, traffic=None, lidar: Optional[Dict] = None,
-                  camera: Optional[Dict] = None) -> Dict:
+                  camera: Optional[Dict] = None, environment: Optional[Dict] = None) -> Dict:
     """Build the ``reset`` request (architecture §7) from a map-frame scene;
     ``world``: :func:`world_request` of the scene's world, if it has one. A goal
     equal to the start pose (free driving) is not sent: there is no goal to show."""
@@ -225,6 +225,7 @@ def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, see
             **({"goal": goal} if goal is not None else {}),
             **({"world": world} if world else {}),
             **({"traffic": traffic_spec(traffic)} if traffic is not None else {}),
+            **({"environment": dict(environment)} if environment else {}),
         },
         "initial": init,
         "keyboard_operator": bool(keyboard_operator),

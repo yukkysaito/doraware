@@ -25,6 +25,8 @@ def to_frame(state: Dict[str, Any]) -> SimFrame:
 
 
 CAMERAS = {"top": 0, "chase": 1, "free": 2, "overview": 3}    # gui/camera_rig.gd modes
+TIMES_OF_DAY = ("day", "evening", "night")
+WEATHERS = ("clear", "cloudy", "rain")
 
 
 class GodotBackend:
@@ -42,6 +44,10 @@ class GodotBackend:
         self.lidar = {k: v for k, v in lidar.items() if k != "enabled"} if lidar.get("enabled") else None
         camera = dict((cfg["simulation"].get("sensors") or {}).get("camera") or {})
         self.camera = {k: v for k, v in camera.items() if k != "enabled"} if camera.get("enabled") else None
+        env = dict(cfg["simulation"].get("environment") or {})
+        if env.get("time_of_day", "day") not in TIMES_OF_DAY or env.get("weather", "clear") not in WEATHERS:
+            raise ValueError(f"simulation.environment: time_of_day in {TIMES_OF_DAY}, weather in {WEATHERS}")
+        self.environment = env
         if self.camera is not None and bool(sim_cfg.get("headless", True)):
             raise ValueError("simulation.sensors.camera needs the GUI's renderer (doraware run --gui)")
         if self.keyboard_operator and bool(sim_cfg.get("headless", True)):
@@ -58,7 +64,7 @@ class GodotBackend:
         self._signals = dict(traffic.frame.signals) if traffic is not None else {}
         return to_frame(self.sim.reset(scene, self.actuator, self.physics_hz, seed, world=world,
                                        keyboard_operator=self.keyboard_operator, traffic=traffic,
-                                       lidar=self.lidar, camera=self.camera))
+                                       lidar=self.lidar, camera=self.camera, environment=self.environment))
 
     def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None,
              traffic: Optional[TrafficFrame] = None, sense: bool = False) -> SimFrame:

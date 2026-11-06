@@ -192,3 +192,19 @@ def test_a_camera_frame_is_decoded():
     assert bytes(im.data.astype(np.uint8)) == jpeg and (im.width, im.height, im.fov) == (4, 2, 1.3)
     assert (im.sensor_pose.position.x, im.sensor_pose.position.y, im.sensor_pose.position.z) == (1.0, 2.0, 1.45)
     assert gf.state_to_camera_image({"time": 0.0}) is None
+
+
+def test_environment_and_camera_settings_are_checked_before_the_simulator_starts():
+    import copy
+    import pytest
+    from doraware.core.config import load_config
+    from doraware.simulation.plugins.godot.backend import GodotBackend
+    cfg = load_config()
+    bad = copy.deepcopy(cfg)
+    bad["simulation"]["environment"]["weather"] = "snow"
+    with pytest.raises(ValueError, match="simulation.environment"):
+        GodotBackend(bad["simulation"]["godot"], bad, physics_hz=100.0)
+    cam = copy.deepcopy(cfg)
+    cam["simulation"]["sensors"]["camera"]["enabled"] = True
+    with pytest.raises(ValueError, match="needs the GUI"):
+        GodotBackend(cam["simulation"]["godot"], cam, physics_hz=100.0)

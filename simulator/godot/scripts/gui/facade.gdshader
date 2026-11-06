@@ -9,6 +9,7 @@ uniform vec3 wall_color : source_color = vec3(0.8);
 uniform float storey = 3.2;      // [m]
 uniform float bay = 3.0;         // [m]
 uniform float glazing = 0.0;     // 0: punched windows, 1: a glass curtain wall with mullions
+uniform float lit = 0.0;         // night: share of the windows lit from inside
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -42,6 +43,8 @@ void fragment() {
 	float band = smoothstep(0.0, 0.04, f.y) * (1.0 - smoothstep(0.96, 1.0, f.y));   // floor slab lines
 	vec3 wall = wall_color * mix(0.88, 1.0, band) * (0.96 + 0.06 * hash(cell * 0.37));
 	ALBEDO = mix(wall, glass, win);
+	float on = step(1.0 - lit * 0.45, hash(cell * 1.7 + floor(t.xz * 3.0) + 3.1));
+	EMISSION = win * on * vec3(1.0, 0.82, 0.55) * 0.45 * lit;
 	ROUGHNESS = mix(0.86, 0.08, win);
 	METALLIC = mix(0.0, 0.5, win);
 	SPECULAR = mix(0.35, 0.7, win);

@@ -51,13 +51,15 @@ var _blink := 0.0
 var _mats := {}
 
 
-func build(furniture: Dictionary) -> void:
+func build(furniture: Dictionary, night := false) -> void:
 	for c in get_children():
 		c.free()
 	_lamps.clear()
 	_flashing.clear()
 	_build_trees(furniture.get("trees", []))
 	_build_lights(furniture.get("lights", []))
+	if night:
+		_light_up(furniture.get("lights", []))
 	_build_poles(furniture.get("poles", []), furniture.get("wires", []))
 	for s in furniture.get("signals", []):
 		_build_signal(s)
@@ -320,6 +322,33 @@ func _build_poles(poles: Array, wires: Array) -> void:
 	mi.material_override = _mat(Color(0.05, 0.05, 0.05), 0.6)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+
+## Night: every street light's lamp glows and lights the street below it.
+func _light_up(lights: Array) -> void:
+	var glow := StandardMaterial3D.new()
+	glow.albedo_color = Color(1.0, 0.9, 0.75)
+	glow.emission_enabled = true
+	glow.emission = Color(1.0, 0.86, 0.66)
+	glow.emission_energy_multiplier = 6.0
+	var lens := BoxMesh.new()
+	lens.size = Vector3(0.6, 0.03, 0.26)
+	for l in lights:
+		var r := float(l[2])
+		var head := Vector3(float(l[0]), 0, float(l[1])) + Vector3(cos(r), 0, -sin(r)) * 1.75
+		var mi := MeshInstance3D.new()
+		mi.mesh = lens
+		mi.material_override = glow
+		mi.transform = Transform3D(Basis(Vector3.UP, r), head + Vector3(0, 8.02 + KERB, 0))
+		add_child(mi)
+		var o := OmniLight3D.new()
+		o.position = head + Vector3(0, 7.8 + KERB, 0)
+		o.light_color = Color(1.0, 0.86, 0.66)
+		o.light_energy = 3.0
+		o.omni_range = 22.0
+		o.omni_attenuation = 1.2
+		o.shadow_enabled = false
+		add_child(o)
 
 
 static func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:

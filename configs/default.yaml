@@ -165,6 +165,9 @@ simulation:
   screenshot_times: []           # [s, sim] GUI only: save PNGs into the run directory at these times
   screenshot_cameras: [top, chase]   # cameras per screenshot time (names of the backend; godot: top, chase, free, overview)
   keyboard_operator: false       # GUI only: report the keyboard's driving controls (OperatorInput; configs/drive.yaml)
+  environment:                   # how a city world looks (GUI and camera only; physics unchanged)
+    time_of_day: day             # day | evening | night (street lights and windows lit)
+    weather: clear               # clear | cloudy | rain (overcast, wet roads, rain streaks)
   sensors:
     lidar:                       # a rotating LiDAR by ray casts (sim/lidar.gd), published at timing.planner_hz
       enabled: false             # sim_bridge/lidar_points (PointCloud); large recordings: enable when needed

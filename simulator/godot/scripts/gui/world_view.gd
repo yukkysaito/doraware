@@ -31,6 +31,7 @@ var sky_mat: ProceduralSkyMaterial
 var _sky: Sky
 var _city_sky := ShaderMaterial.new()
 var _root: Node3D
+var environment := {"time_of_day": "day", "weather": "clear"}   # a world's look (simulation.environment)
 
 
 func _ready() -> void:
@@ -100,8 +101,10 @@ func build(scene: Dictionary, vp: Dictionary, start: Transform3D) -> void:
 	var cx := (x0 + x1) / 2.0
 	var cz := (z0 + z1) / 2.0
 	var world: Dictionary = scene.get("world", {})
+	environment = scene.get("environment", {"time_of_day": "day", "weather": "clear"})
 	if not world.is_empty():
 		_build_world(world, Vector4(x0, x1, z0, z1))
+		_apply_environment()
 	else:
 		_build_lot(x0, x1, z0, z1, cx, cz)
 		_lot_look()
@@ -131,10 +134,77 @@ func _build_world(world: Dictionary, b: Vector4) -> void:
 	_city_look()
 
 
+## Time of day and weather of a city world (display and the camera only): evening (a low,
+## warm sun), night (moonlight, lit windows; street lights by street_view.gd), cloudy
+## (overcast, soft shadows), rain (overcast, haze, wet roads; the streaks by gui.gd).
+func _apply_environment() -> void:
+	var e := env_res
+	var tod := str(environment.get("time_of_day", "day"))
+	var weather := str(environment.get("weather", "clear"))
+	_city_sky.set_shader_parameter("cloud_cover", 0.55)
+	_city_sky.set_shader_parameter("energy", 1.35)
+	_city_sky.set_shader_parameter("zenith_color", Color(0.20, 0.38, 0.70))
+	_city_sky.set_shader_parameter("horizon_color", Color(0.70, 0.77, 0.86))
+	sun.shadow_opacity = 1.0
+	if tod == "evening":
+		sun.rotation = Vector3(deg_to_rad(-9), deg_to_rad(-62), 0)
+		sun.light_color = Color(1.0, 0.62, 0.36)
+		sun.light_energy = 1.5
+		_city_sky.set_shader_parameter("zenith_color", Color(0.22, 0.27, 0.48))
+		_city_sky.set_shader_parameter("horizon_color", Color(0.98, 0.60, 0.40))
+		e.ambient_light_energy = 0.55
+		e.fog_light_color = Color(0.85, 0.62, 0.50)
+	elif tod == "night":
+		sun.rotation = Vector3(deg_to_rad(-40), deg_to_rad(30), 0)
+		sun.light_color = Color(0.55, 0.65, 1.0)
+		sun.light_energy = 0.08
+		_city_sky.set_shader_parameter("zenith_color", Color(0.004, 0.007, 0.02))
+		_city_sky.set_shader_parameter("horizon_color", Color(0.03, 0.035, 0.06))
+		_city_sky.set_shader_parameter("energy", 0.6)
+		e.ambient_light_energy = 0.12
+		e.ambient_light_color = Color(0.35, 0.40, 0.55)
+		e.tonemap_exposure = 1.25
+		e.glow_intensity = 0.9
+		e.glow_hdr_threshold = 0.9
+		e.fog_light_color = Color(0.06, 0.07, 0.10)
+	if weather == "cloudy" or weather == "rain":
+		_city_sky.set_shader_parameter("cloud_cover", 1.0)
+		sun.light_energy *= 0.4
+		sun.shadow_opacity = 0.45
+		e.fog_density = 0.0006
+		if tod == "day":
+			_city_sky.set_shader_parameter("zenith_color", Color(0.42, 0.46, 0.52))
+			_city_sky.set_shader_parameter("horizon_color", Color(0.66, 0.68, 0.70))
+	if weather == "rain":
+		e.fog_density = 0.0016
+	var night := 1.0 if tod == "night" else (0.35 if tod == "evening" else 0.0)
+	var wet := 1.0 if weather == "rain" else 0.0
+	for mi in _root.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		if mesh == null:
+			continue
+		for i in mesh.get_surface_count():
+			var m := mesh.surface_get_material(i)
+			if m == null:
+				continue
+			var n := m.resource_name
+			if m is ShaderMaterial and n.begins_with("wall_"):
+				(m as ShaderMaterial).set_shader_parameter("lit", night)
+			elif m is ShaderMaterial and (n == "road_sidewalk" or n == "ground_paving"):
+				(m as ShaderMaterial).set_shader_parameter("wet", wet)
+			elif m is BaseMaterial3D and wet > 0.0 and (n.begins_with("road_") or n.begins_with("marking_")
+					or n == "kerb" or n == "tactile"):
+				var b := m as BaseMaterial3D
+				b.roughness = 0.18
+				b.albedo_color = b.albedo_color.darkened(0.3)
+				b.metallic_specular = 0.7
+
+
 ## Parking lot / road scenes: linear tone mapping so the overlay colours match the legend.
 ## Restores every setting _city_look() changes (the GUI may show both kinds of scene).
 func _lot_look() -> void:
 	var e := env_res
+	sun.shadow_opacity = 1.0
 	e.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	e.tonemap_exposure = 1.0
 	e.glow_intensity = 0.6
