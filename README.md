@@ -89,7 +89,7 @@ judged as on the command line below.
 
 ```bash
 doraware world prepare town          # generate the town (~1 s, no download)
-doraware drive town                  # drive among 70 cars, trucks and buses and 400 pedestrians
+doraware drive town                  # drive among 100 cars, trucks and buses and 500 pedestrians
 doraware drive town --spawn downtown --set simulation.traffic.vehicles=120
 ```
 

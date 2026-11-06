@@ -25,6 +25,7 @@ The ego vehicle is an obstacle to both; nothing here knows about the controller.
 """
 from __future__ import annotations
 
+import bisect
 import math
 import random
 from dataclasses import dataclass, field
@@ -538,19 +539,18 @@ class TrafficModel:
     # ------------------------------------------------------------------ pedestrians
     def _ped_pose(self, p: Pedestrian) -> Tuple[float, float, float]:
         e = self.net.walkways.edges[p.edge]
-        s = p.s if p.forward else e["s"][-1] - p.s
-        pts, ss = e["points"], e["s"]
+        xs, ys, ss = e["xs"], e["ys"], e["ss"]           # plain lists: per-pedestrian lookups stay cheap
+        s = p.s if p.forward else ss[-1] - p.s
         s = min(max(s, 0.0), ss[-1])
-        k = min(max(int(np.searchsorted(ss, s, side="right")) - 1, 0), len(ss) - 2)
+        k = min(max(bisect.bisect_right(ss, s) - 1, 0), len(ss) - 2)
         f = (s - ss[k]) / max(ss[k + 1] - ss[k], 1e-9)
-        q = pts[k] + f * (pts[k + 1] - pts[k])
-        d = pts[k + 1] - pts[k]
+        dx, dy = xs[k + 1] - xs[k], ys[k + 1] - ys[k]
+        qx, qy = xs[k] + f * dx, ys[k] + f * dy
         if not p.forward:
-            d = -d
-        yaw = math.atan2(d[1], d[0])
-        nx, ny = -math.sin(yaw), math.cos(yaw)
+            dx, dy = -dx, -dy
+        yaw = math.atan2(dy, dx)
         off = p.offset if e["kind"] == "sidewalk" else p.offset * 0.5
-        return float(q[0] + nx * off), float(q[1] + ny * off), yaw
+        return qx - math.sin(yaw) * off, qy + math.cos(yaw) * off, yaw
 
     def _ped_speed(self, p: Pedestrian, same_edge: List[Pedestrian], ego: Optional[Ego], t: float) -> float:
         w = self.net.walkways
@@ -632,7 +632,7 @@ class TrafficModel:
 
     def _ped_z(self, p: Pedestrian) -> float:
         e = self.net.walkways.edges[p.edge]
-        s = p.s if p.forward else e["s"][-1] - p.s
+        s = p.s if p.forward else e["ss"][-1] - p.s
         return self.net.walkways.kerb if any(a - 1e-6 <= s <= b + 1e-6 for a, b in e["raised"]) else 0.0
 
     # ------------------------------------------------------------------ outputs

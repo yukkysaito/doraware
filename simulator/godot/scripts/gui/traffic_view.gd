@@ -251,11 +251,32 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	var wheels := []
 	var axle_f := L / 2.0 - (1.3 if kind == "bus" else (1.0 if kind == "truck" else maxf(0.65, L * 0.18)))
 	var axle_r := -L / 2.0 + (2.0 if kind == "bus" else (1.6 if kind == "truck" else maxf(0.6, L * 0.17)))
+	var rim := _rim_mesh(r)
 	for ax in [axle_f, axle_r]:
 		for z in [W / 2.0 - 0.16, -W / 2.0 + 0.16]:
 			var w := _mi(root, wheel, _mat("tyre", Color(0.04, 0.04, 0.045), 0.9), Transform3D())
 			w.position = Vector3(ax, r, z)
+			_mi(w, rim, _mat("rim", Color(0.62, 0.63, 0.65), 0.3, 0.8), Transform3D(Basis(), Vector3(0, 0, signf(z) * 0.02)))
 			wheels.append(w)
+	if kind not in ["truck", "bus"]:
+		var sill := BoxMesh.new()                       # rocker panels and bumpers
+		sill.size = Vector3(L - 0.5, 0.12, W + 0.004)
+		_mi(root, sill, trim, Transform3D(Basis(), Vector3(0, 0.27, 0)))
+		var bumper := BoxMesh.new()
+		bumper.size = Vector3(0.1, 0.2, W - 0.08)
+		for x in [L / 2.0 - 0.02, -L / 2.0 + 0.02]:
+			_mi(root, bumper, trim, Transform3D(Basis(), Vector3(x, 0.36, 0)))
+		var mirror := BoxMesh.new()
+		mirror.size = Vector3(0.14, 0.11, 0.2)
+		var xm := L / 2.0 - (0.9 if kind == "kei" else (1.35 if kind == "minivan" else 1.3))
+		for z in [W / 2.0 + 0.06, -W / 2.0 - 0.06]:
+			_mi(root, mirror, paint, Transform3D(Basis(), Vector3(xm, 0.98 if kind != "minivan" else 1.05, z)))
+	var plate := BoxMesh.new()                          # number plates (yellow for kei cars)
+	plate.size = Vector3(0.02, 0.17, 0.34)
+	var plate_mat := _mat("plate_kei" if kind == "kei" else "plate", Color(0.85, 0.75, 0.15) if kind == "kei"
+		else Color(0.9, 0.9, 0.88), 0.5)
+	for x in [L / 2.0 + 0.05, -L / 2.0 - 0.05]:
+		_mi(root, plate, plate_mat, Transform3D(Basis(), Vector3(x, 0.45 if kind not in ["truck", "bus"] else 0.6, 0)))
 	var lamp := BoxMesh.new()
 	lamp.size = Vector3(0.04, 0.12, 0.26)
 	var y_lamp := 0.72 if kind not in ["truck", "bus"] else 0.9
@@ -289,6 +310,23 @@ func _wheel_mesh(r: float) -> Mesh:
 	c.rings = 1
 	var st := SurfaceTool.new()
 	st.append_from(c, 0, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO))   # axis along Z
+	var m := st.commit()
+	_meshes[key] = m
+	return m
+
+
+func _rim_mesh(r: float) -> Mesh:
+	var key := "rim_%.2f" % r
+	if _meshes.has(key):
+		return _meshes[key]
+	var c := CylinderMesh.new()
+	c.top_radius = r * 0.62
+	c.bottom_radius = r * 0.62
+	c.height = 0.2
+	c.radial_segments = 12
+	c.rings = 1
+	var st := SurfaceTool.new()
+	st.append_from(c, 0, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO))
 	var m := st.commit()
 	_meshes[key] = m
 	return m

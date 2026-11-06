@@ -30,7 +30,7 @@ from shapely.ops import unary_union
 
 from doraware.worlds.gltf import Material
 from doraware.worlds.manifest import WorldManifest
-from doraware.worlds.plugins.town.buildings import ROOFS, STYLES, building_meshes, plan_buildings
+from doraware.worlds.plugins.town.buildings import DETAILS, ROOFS, STYLES, building_meshes, plan_buildings
 from doraware.worlds.plugins.town.furniture import furniture_footprints, plan_furniture
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_layout
 from doraware.worlds.plugins.town.markings import markings
@@ -55,6 +55,7 @@ MATERIALS = {
     "ground_garden": Material("ground_garden", (0.14, 0.20, 0.08, 1.0), 0.95),
     **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
     **{f"roof_{k}": Material(f"roof_{k}", (*v, 1.0), 0.9) for k, v in ROOFS.items()},
+    **{k: Material(k, (*v, 1.0), 0.6 if k.startswith("sign") else 0.85) for k, v in DETAILS.items()},
 }
 
 

@@ -202,7 +202,8 @@ def parse_network(d: dict) -> TrafficNetwork:
         p = np.asarray(e["points"], float)
         s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
         edges.append({"a": int(e["a"]), "b": int(e["b"]), "kind": e["kind"], "crosswalk": int(e.get("crosswalk", -1)),
-                      "points": p, "s": s, "raised": [tuple(r) for r in e.get("raised", [])],
+                      "points": p, "s": s, "xs": p[:, 0].tolist(), "ys": p[:, 1].tolist(), "ss": s.tolist(),
+                      "raised": [tuple(r) for r in e.get("raised", [])],
                       "weight": float(e.get("weight", 1.0))})
         at_node.setdefault(int(e["a"]), []).append(k)
         at_node.setdefault(int(e["b"]), []).append(k)

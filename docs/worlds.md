@@ -70,6 +70,8 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   bays (a `parking` surface, for parking scenarios later), a belt of buildings around the town.
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
+  Street-facing facades get balconies (apartment blocks), shop awnings and vertical signboards;
+  the local streets have utility poles with wires (電柱), a third of them street trees.
 * **Lane graph** (`traffic.json`, manifest `traffic`): road lanes and junction connectors (straight;
   near turns concentric with the kerb corner; far turns as wide as the junction allows), their
   successors, speed limits (40 km/h arterial, 30 km/h local), signal groups, the conflicts between
@@ -79,7 +81,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
 ### Traffic
 
 A drive in a world with a lane graph has traffic (`simulation.traffic`: `vehicles` / `pedestrians`
-default to the definition's `traffic`, 70 and 400 for the town; `0` turns it off; `seed` places and
+default to the definition's `traffic`, 100 and 500 for the town; `0` turns it off; `seed` places and
 routes it). It is a deterministic model in plain Python (`simulation/traffic/`), stepped by the sim
 bridge between physics chunks with the ego vehicle as an obstacle; the simulator moves its bodies,
 and contacts with them are collisions. The ground truth objects include it (ids `2_000_000 + k`).
@@ -100,9 +102,9 @@ and contacts with them are collisions. The ground truth objects include it (ids 
 * **Checked** by unit tests (`tests/unit/simulation/test_traffic.py`) on a generated town: no two
   vehicles overlap, no vehicle touches a pedestrian, no vehicle's front crosses a stop line on red,
   vehicles stop behind a stopped ego vehicle and pass it where there is a lane beside, and pedestrians
-  do not step onto a crosswalk a vehicle stands on. Ten-minute runs of the town with 70 to 110
-  vehicles and 300 to 400 pedestrians gave the same (0 overlaps, 0 pedestrian contacts, 0 red light
-  runs), with up to 4 `deadlock_breaks` in the densest run.
+  do not step onto a crosswalk a vehicle stands on. Ten-minute runs of the town (seeds 0, 3, 5 with
+  100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
+  contacts, 0 red light runs, with 1, 2 and 0 `deadlock_breaks`.
 * **Limits**: vehicles keep to lane centre lines (no swerving, no passing on two-lane roads: they
   wait behind a stopped ego vehicle there); signals are fixed-time (no actuation); pedestrians cross
   only at crosswalks; traffic needs a level world (it does not follow a ground yet), so the PLATEAU

@@ -5,7 +5,11 @@ Written to ``furniture.json`` for the GUI, which builds and instances the models
 poles are collision footprints like the buildings'.
 
     {"frame": "map", "trees": [[x, y, kind, scale, yaw]], "lights": [[x, y, yaw]],
-     "signals": [{"group", "kind": "vehicle" | "pedestrian", "x", "y", "z", "yaw", "pole": [x, y]}]}
+     "signals": [{"group", "kind": "vehicle" | "pedestrian", "x", "y", "z", "yaw", "pole": [x, y]}],
+     "poles": [[x, y, yaw]], "wires": [[i, j], ...]}
+
+``poles`` are utility poles (電柱) along the local streets, ``wires`` the spans between
+them (indices into ``poles``).
 
 ``yaw`` of a signal head: the direction its lamps face; of a light: its arm's.
 """
@@ -23,6 +27,8 @@ from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, OPPOSITE, Netw
 
 TRUNK = 0.4               # [m] collision footprint of a tree trunk
 POLE = 0.3                # [m] of a pole
+POLE_SPACING = 30.0       # [m] utility poles
+LINED_LOCAL = 0.35        # share of the local streets with street trees
 SIGNAL_HEIGHT = 5.2       # [m] vehicle signal heads (bottom of the head above the road)
 PED_SIGNAL_HEIGHT = 2.4   # [m]
 
@@ -32,6 +38,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     side = 1.0 if net.params.drive_side == "left" else -1.0
     trees: List[list] = []
     lights: List[list] = []
+    poles: List[list] = []
+    wires: List[list] = []
     keep_clear = shapely.union_all([layout.driveways.buffer(2.0)] + [
         shapely.Polygon(cw.polygon).buffer(3.0) for cw in net.crosswalks])
     kinds = {}
@@ -47,15 +55,17 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
         kind = kinds.setdefault((r.axis, r.arterial, round(ja.x if r.axis == "y" else ja.y)),
                                 "ginkgo" if r.arterial else rng.choice(["zelkova", "zelkova", "cherry"]))
         spacing = 9.0 if r.arterial else 12.0
+        lined = r.arterial or rng.random() < LINED_LOCAL       # most local streets have no trees
+        scale = (0.85, 1.15) if r.arterial else (0.6, 0.8)
         for sgn in (1.0, -1.0):
             n = int((s1 - s0) // spacing)
             first = s0 + (s1 - s0 - n * spacing) / 2.0
-            for k in range(n + 1):
+            for k in range(n + 1 if lined else 0):
                 s = first + k * spacing
                 p = ca + d * s + nl * sgn * (hw + min(1.0, sw / 2.0))
                 if keep_clear.contains(shapely.Point(p)) or (not r.arterial and rng.random() < 0.25):
                     continue
-                trees.append([float(p[0]), float(p[1]), kind, round(rng.uniform(0.85, 1.15), 3),
+                trees.append([float(p[0]), float(p[1]), kind, round(rng.uniform(*scale), 3),
                               round(rng.uniform(-math.pi, math.pi), 3)])
             lspacing = 27.0
             if r.arterial or sgn > 0:
@@ -68,6 +78,19 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                         continue
                     yaw = math.atan2(-sgn * nl[1], -sgn * nl[0])
                     lights.append([float(p[0]), float(p[1]), round(yaw, 4)])
+            if not r.arterial and sgn < 0:                # utility poles and their wires on local streets
+                n = int((s1 - s0) // POLE_SPACING)
+                first = s0 + (s1 - s0 - n * POLE_SPACING) / 2.0
+                prev = -1
+                for k in range(n + 1):
+                    p = ca + d * (first + k * POLE_SPACING) + nl * sgn * (hw + 0.35)
+                    if keep_clear.contains(shapely.Point(p)):
+                        prev = -1
+                        continue
+                    poles.append([float(p[0]), float(p[1]), round(math.atan2(d[1], d[0]), 4)])
+                    if prev >= 0:
+                        wires.append([prev, len(poles) - 1])
+                    prev = len(poles) - 1
     for b in layout.blocks:                                  # the park: scattered trees
         if b.kind != "park":
             continue
@@ -81,7 +104,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
             placed.append(p)
             trees.append([float(p[0]), float(p[1]), rng.choice(["zelkova", "cherry", "pine"]),
                           round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3)])
-    return {"frame": "map", "trees": trees, "lights": lights, "signals": _signals(net, side)}
+    return {"frame": "map", "trees": trees, "lights": lights, "signals": _signals(net, side), "poles": poles,
+            "wires": wires}
 
 
 def _signals(net: Network, side: float) -> List[dict]:
@@ -134,4 +158,6 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
     poles = {tuple(s["pole"]) for s in f["signals"]}
     for k, (x, y) in enumerate(sorted(poles)):
         square(x, y, POLE + 0.05, "signal", k)
+    for k, pl in enumerate(f.get("poles", [])):
+        square(pl[0], pl[1], 0.35, "utility_pole", k)
     return out

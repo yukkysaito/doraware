@@ -227,6 +227,8 @@ static func _load_gltf(path: String) -> Node3D:
 					done[m] = _surface(m)
 				elif mn.begins_with("ground_"):
 					done[m] = _grass(m)
+				elif mn.begins_with("sign_"):
+					done[m] = _sign(m)
 				elif m.resource_name.begins_with("terrain_"):
 					done[m] = _terrain(m)
 				else:
@@ -293,6 +295,18 @@ static func _paving(m: BaseMaterial3D) -> Material:
 	sm.set_shader_parameter("base_color", m.albedo_color)
 	sm.resource_name = m.resource_name
 	return sm
+
+
+## Signboards: lit panels (a little emission, so they read in the shade too).
+static func _sign(m: BaseMaterial3D) -> Material:
+	var s := StandardMaterial3D.new()
+	s.resource_name = m.resource_name
+	s.albedo_color = m.albedo_color
+	s.emission_enabled = true
+	s.emission = m.albedo_color
+	s.emission_energy_multiplier = 0.35
+	s.roughness = 0.4
+	return s
 
 
 ## Lawns and gardens: grass colour with a coarse mottle.

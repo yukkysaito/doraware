@@ -6,6 +6,9 @@ and a building on each, by the block's kind (map frame; deterministic per seed).
 * residential: 2 to 3 storey houses, most with gable roofs,
 * outer belt: a row of mid-rise buildings facing the perimeter road,
 * park and parking lot: none.
+
+Facades facing the street get the details of a Japanese street: balconies on
+apartment blocks, awnings over shops and vertical signboards (袖看板).
 """
 from __future__ import annotations
 
@@ -28,6 +31,11 @@ STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (
 URBAN = ("tile", "white", "concrete", "brick", "dark", "cream")
 HOUSES = ("house_white", "house_beige", "house_grey", "house_brown")
 ROOFS = {"flat": (0.42, 0.43, 0.44), "tile_roof": (0.24, 0.26, 0.30), "rooftop": (0.66, 0.67, 0.68)}
+DETAILS = {"balcony": (0.80, 0.80, 0.78), "awning_0": (0.45, 0.06, 0.05), "awning_1": (0.08, 0.25, 0.12),
+           "awning_2": (0.06, 0.10, 0.28), "awning_3": (0.70, 0.62, 0.45), "awning_4": (0.30, 0.30, 0.30),
+           "sign_0": (0.85, 0.10, 0.08), "sign_1": (0.08, 0.30, 0.75), "sign_2": (0.95, 0.75, 0.10),
+           "sign_3": (0.92, 0.92, 0.90), "sign_4": (0.10, 0.55, 0.30), "sign_5": (0.95, 0.45, 0.10)}
+STOREY = 3.2              # [m] (the GUI's facade storeys)
 
 
 @dataclass
@@ -37,6 +45,8 @@ class Building:
     style: str
     gable: bool = False
     podium: Optional[Tuple[shapely.Polygon, float]] = None
+    kind: str = ""                                        # the block's kind
+    street: Optional[Tuple[np.ndarray, np.ndarray]] = None   # the footprint edge facing the street (ccw order)
 
 
 def _rows(lot: shapely.Polygon, rng: random.Random, depth: Tuple[float, float], width: Tuple[float, float],
@@ -71,9 +81,24 @@ def _rows(lot: shapely.Polygon, rng: random.Random, depth: Tuple[float, float], 
     return out
 
 
+def _street_edge(fp: shapely.Polygon, edge_of_lot) -> Tuple[np.ndarray, np.ndarray]:
+    """The footprint's edge nearest the lot's street side (counter-clockwise order, so its
+    outward normal is to the right)."""
+    ring = np.asarray(shapely.geometry.polygon.orient(fp, 1.0).exterior.coords)
+    best, edge = float("inf"), (ring[0], ring[1])
+    for a, b in zip(ring[:-1], ring[1:]):
+        if np.linalg.norm(b - a) < 3.0:
+            continue
+        d = edge_of_lot.distance(shapely.Point((a + b) / 2))
+        if d < best:
+            best, edge = d, (a, b)
+    return edge
+
+
 def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
     out: List[Building] = []
     for b in blocks:
+        first = len(out)
         rng = random.Random(seed * 7919 + b.id * 104729)
         if b.kind == "downtown":
             x0, y0, x1, y1 = b.lot.bounds
@@ -108,6 +133,10 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
                 if fp.intersects(hole):
                     continue
                 out.append(Building(fp, rng.choice([3.3, 3.5]) * rng.randint(3, 12), rng.choice(URBAN)))
+        edge_of_lot = b.lot.interiors[0] if b.kind == "outer" else b.lot.exterior
+        for bd in out[first:]:
+            bd.kind = b.kind
+            bd.street = _street_edge(bd.podium[0] if bd.podium else bd.footprint, edge_of_lot)
     return out
 
 
@@ -126,6 +155,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> None
         if bd.gable and _gable(mesh, bd.footprint, base, top, wall):
             continue
         mesh.prism(wall, "roof_flat", bd.footprint, base, top)
+        _street_details(mesh, bd, z, rng)
         rim = bd.footprint.difference(bd.footprint.buffer(-0.35, join_style="mitre"))
         if not rim.is_empty:                                     # parapet
             for g in getattr(rim, "geoms", [rim]):
@@ -140,6 +170,41 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> None
                 if c.contains(shapely.Point(px, py)):
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
+
+
+def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
+    """Balconies (apartment blocks), an awning over the shop and signboards on the street side."""
+    if bd.street is None:
+        return
+    a, b = bd.street
+    e = b - a
+    length = float(np.linalg.norm(e))
+    if length < 6.0:
+        return
+    u = e / length
+    out = np.array([u[1], -u[0]])                       # outward (right of a ccw edge)
+    yaw = math.atan2(u[1], u[0])
+    mid = (a + b) / 2
+    if bd.kind in ("mixed", "outer") and bd.style in ("tile", "white", "cream", "concrete") and bd.height <= 45.0 \
+            and rng.random() < 0.6:
+        w = length - 1.2
+        for k in range(1, int(bd.height / STOREY)):
+            floor = z + k * STOREY
+            c = mid + out * 0.55
+            mesh.box("balcony", float(c[0]), float(c[1]), yaw, w, 1.1, floor - 0.18, floor)          # slab
+            p = mid + out * 1.07
+            mesh.box("balcony", float(p[0]), float(p[1]), yaw, w, 0.08, floor, floor + 1.05)          # parapet
+    if bd.kind in ("mixed", "downtown", "outer") and bd.podium is None and rng.random() < 0.55:
+        w = length * rng.uniform(0.4, 0.85)
+        c = a + u * rng.uniform(0.3, length - w - 0.3 if length - w > 0.6 else 0.3) + u * w / 2 + out * 0.5
+        mesh.box(f"awning_{rng.randrange(5)}", float(c[0]), float(c[1]), yaw, w, 1.0, z + 2.55, z + 2.75)
+    if bd.kind in ("mixed", "downtown") and rng.random() < 0.65:
+        for _ in range(rng.randint(1, 2)):
+            s = rng.uniform(0.8, length - 0.8)
+            c = a + u * s + out * 0.45
+            h = rng.uniform(2.5, min(7.0, max(bd.height - 5.0, 2.6)))
+            mesh.box(f"sign_{rng.randrange(6)}", float(c[0]), float(c[1]), yaw + math.pi / 2, 0.85, 0.25,
+                     z + 3.6, z + 3.6 + h)
 
 
 def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: str) -> bool:

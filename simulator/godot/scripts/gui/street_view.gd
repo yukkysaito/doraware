@@ -1,5 +1,6 @@
 ## Street furniture of a world (its `furniture`, worlds/plugins/town/furniture.py),
 ## display only: street trees (instanced, swaying crowns), tree pits, street lights,
+## utility poles with their wires,
 ## and the signal heads of the junctions, whose lamps show the simulated signal
 ## states (`update_signals`: group -> [vehicle state, pedestrian state];
 ## src/doraware/simulation/traffic/network.py codes). Japanese style: horizontal
@@ -57,6 +58,7 @@ func build(furniture: Dictionary) -> void:
 	_flashing.clear()
 	_build_trees(furniture.get("trees", []))
 	_build_lights(furniture.get("lights", []))
+	_build_poles(furniture.get("poles", []), furniture.get("wires", []))
 	for s in furniture.get("signals", []):
 		_build_signal(s)
 
@@ -255,6 +257,69 @@ func _build_lights(lights: Array) -> void:
 	for l in lights:
 		items.append([l[0], l[1], 1.0, l[2]])
 	_multi(mesh, _mat(Color(0.48, 0.50, 0.52), 0.5, 0.6), items, Vector3.ZERO, false)
+
+
+## Utility poles (concrete, a crossarm, a transformer on every third) and sagging wires.
+func _build_poles(poles: Array, wires: Array) -> void:
+	if poles.is_empty():
+		return
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_append(st, _cyl(0.12, 0.17, 11.5), Transform3D(Basis(), Vector3(0, 5.75 + KERB, 0)))
+	var arm := BoxMesh.new()
+	arm.size = Vector3(0.1, 0.1, 1.6)
+	_append(st, arm, Transform3D(Basis(), Vector3(0, 10.6 + KERB, 0)))
+	_append(st, arm, Transform3D(Basis(), Vector3(0, 9.9 + KERB, 0)))
+	var items := []
+	var with_tf := []
+	for k in poles.size():
+		var p: Array = poles[k]
+		items.append([p[0], p[1], 1.0, p[2]])
+		if k % 3 == 1:
+			with_tf.append([p[0], p[1], 1.0, p[2]])
+	_multi(st.commit(), _mat(Color(0.55, 0.55, 0.53), 0.85), items, Vector3.ZERO, false)
+	var tf := CylinderMesh.new()
+	tf.top_radius = 0.3
+	tf.bottom_radius = 0.3
+	tf.height = 1.0
+	tf.radial_segments = 12
+	_multi(tf, _mat(Color(0.40, 0.42, 0.42), 0.6, 0.3), with_tf, Vector3(0, 8.4 + KERB, 0), false)
+	# wires: each span between two poles, three cables with a sag, as thin segments
+	var seg := CylinderMesh.new()
+	seg.top_radius = 0.016
+	seg.bottom_radius = 0.016
+	seg.height = 1.0
+	seg.radial_segments = 4
+	seg.rings = 1
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = seg
+	var xfs: Array[Transform3D] = []
+	for w in wires:
+		var a: Array = poles[int(w[0])]
+		var b: Array = poles[int(w[1])]
+		var side := Vector3(-sin(float(a[2])), 0, -cos(float(a[2])))     # across the road (local Z of the pole)
+		for cable: Array in [[10.65, 0.7], [10.65, -0.7], [9.95, 0.6]]:
+			var h: float = cable[0]
+			var off: float = cable[1]
+			var p0: Vector3 = Vector3(float(a[0]), h + KERB, float(a[1])) + side * off
+			var p1: Vector3 = Vector3(float(b[0]), h + KERB, float(b[1])) + side * off
+			var prev: Vector3 = p0
+			for i in range(1, 9):
+				var f := i / 8.0
+				var q: Vector3 = p0.lerp(p1, f) - Vector3(0, 0.45 * 4.0 * f * (1.0 - f), 0)
+				var d: Vector3 = q - prev
+				var basis := Basis(Quaternion(Vector3.UP, d.normalized())).scaled(Vector3(1, d.length(), 1))
+				xfs.append(Transform3D(basis, (prev + q) / 2.0))
+				prev = q
+	mm.instance_count = xfs.size()
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = _mat(Color(0.05, 0.05, 0.05), 0.6)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
 
 
 static func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
