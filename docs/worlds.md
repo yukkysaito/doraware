@@ -136,6 +136,31 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   worlds have none; the traffic sees the ego vehicle, the ego's planners see the traffic only as
   ground truth objects (no signal states are published yet).
 
+### Compared with CARLA
+
+The town aims at the street content of CARLA's towns (Town10HD and the like); it does not have
+their rendering assets. A feature by feature comparison against CARLA's documented features
+(0.9.x), as of this version:
+
+| | CARLA towns | doraware Town |
+|---|---|---|
+| Road network | OpenDRIVE maps, curved roads, highways, roundabouts | a generated grid: two- and four-lane streets, signalised and unsignalised junctions, a parking lot (no curves, highways or roundabouts yet) |
+| Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
+| Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
+| Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, ... | street trees in pits, street lights, signal heads, utility poles with wires, guard fences, awnings, signboards, vending machines (no benches, bins or bus stops yet) |
+| Buildings | hand-modelled, photo-textured meshes | procedural boxes with storeys and windows (a shader), podiums, gables, parapets, rooftop equipment |
+| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses (no two-wheelers) |
+| Pedestrians | rigged, animated human meshes | procedural people with clothes and a walking swing (no rig) |
+| NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
+| Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
+| Sensors | RGB, depth, segmentation cameras, LiDAR, semantic LiDAR, radar, GNSS, IMU, DVS, optical flow | RGB camera (GUI), LiDAR with range noise and dropout, ground truth objects and signal states |
+| Determinism | synchronous mode; the Traffic Manager is deterministic with a seed | lockstep simulation, a seeded traffic model and sensors: a run repeats exactly |
+| Footprint | Unreal Engine: a GPU with several GB of memory, tens of GB on disk | Godot 4 (a 140 MB binary) and Python; the town is generated in seconds |
+
+What is left to reach CARLA's level, in order: benches, bins, bus stops and other props; textured
+building facades; rigged pedestrians; two-wheelers; radar and more camera types (depth,
+segmentation); curved roads and other junction types.
+
 ## Data and licences (read before using a world)
 
 * **The data is not part of doraware.** The repository holds only *references*:
