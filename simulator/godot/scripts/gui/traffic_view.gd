@@ -3,7 +3,7 @@
 ## bus; meshes built once per kind and shared) with paint from a Japanese street's
 ## palette, spinning wheels, brake lights and blinking indicators from the simulated
 ## state; pedestrians with clothes by their look and a walking animation driven by
-## their speed. Body origin: the box centre on the ground, local +X forward.
+## their speed (hips, knees, shoulders and elbows). Body origin: the box centre on the ground, local +X forward.
 extends Node
 
 const CarBody = preload("res://scripts/gui/car_body.gd")
@@ -23,7 +23,7 @@ const HAIRS := [Color(0.03, 0.03, 0.03), Color(0.10, 0.07, 0.05), Color(0.25, 0.
 
 var traffic: Node = null
 var _cars: Array = []        # per vehicle: {wheels, brake, ind_l, ind_r, r}
-var _peds: Array = []        # per pedestrian: {legs, arms, body, phase}
+var _peds: Array = []        # per pedestrian: {legs, knees, arms, elbows, body, phase}
 var _meshes := {}
 var _mats := {}
 var _blink := 0.0
@@ -75,11 +75,16 @@ func _process(delta: float) -> void:
 		p.amp = lerpf(p.amp, amp, clampf(delta * 6.0, 0.0, 1.0))
 		p.phase += delta * speed / p.stride * PI
 		var sw: float = sin(p.phase) * 0.5 * p.amp
+		var c := cos(p.phase)
 		p.legs[0].rotation.z = sw
 		p.legs[1].rotation.z = -sw
+		p.knees[0].rotation.z = -0.9 * maxf(c, 0.0) * p.amp         # the swinging leg's knee bends
+		p.knees[1].rotation.z = -0.9 * maxf(-c, 0.0) * p.amp
 		p.arms[0].rotation.z = -sw * 0.7
 		p.arms[1].rotation.z = sw * 0.7
-		p.body.position.y = abs(cos(p.phase)) * 0.025 * p.amp
+		p.elbows[0].rotation.z = 0.15 + 0.35 * maxf(-sw, 0.0)       # more bent swinging forward
+		p.elbows[1].rotation.z = 0.15 + 0.35 * maxf(sw, 0.0)
+		p.body.position.y = abs(c) * 0.025 * p.amp
 
 
 func _light(kind: String) -> StandardMaterial3D:
@@ -390,32 +395,52 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 	var bottom := _mat("bot_%d" % ((look / 7) % BOTTOMS.size()), BOTTOMS[(look / 7) % BOTTOMS.size()], 0.9)
 	var skin := _mat("skin_%d" % ((look / 31) % SKINS.size()), SKINS[(look / 31) % SKINS.size()], 0.7)
 	var hair := _mat("hair_%d" % ((look / 113) % HAIRS.size()), HAIRS[(look / 113) % HAIRS.size()], 0.8)
+	var shoe := _mat("shoe", Color(0.08, 0.08, 0.08), 0.8)
+	var short_sleeves := (look / 3) % 3 == 0
 	var root := Node3D.new()
 	root.scale = Vector3(s, s, s)
 	body.add_child(root)
 	var torso_root := Node3D.new()
 	root.add_child(torso_root)
+	# legs: hip -> thigh -> knee -> shin -> shoe (the knee bends in the swing)
 	var legs := []
-	for z in [0.09, -0.09]:
+	var knees := []
+	for z in [0.095, -0.095]:
 		var hip := Node3D.new()
-		hip.position = Vector3(0, 0.88, z)
+		hip.position = Vector3(0, 0.9, z)
 		torso_root.add_child(hip)
-		_mi(hip, _capsule(0.075, 0.9), bottom, Transform3D(Basis(), Vector3(0, -0.44, 0)))
-		_mi(hip, _shoe(), _mat("shoe", Color(0.08, 0.08, 0.08), 0.8), Transform3D(Basis(), Vector3(0.05, -0.86, 0)))
+		_mi(hip, _capsule(0.08, 0.46), bottom, Transform3D(Basis(), Vector3(0, -0.21, 0)))
+		var knee := Node3D.new()
+		knee.position = Vector3(0, -0.44, 0)
+		hip.add_child(knee)
+		_mi(knee, _capsule(0.062, 0.44), bottom, Transform3D(Basis(), Vector3(0, -0.2, 0)))
+		_mi(knee, _shoe(), shoe, Transform3D(Basis(), Vector3(0.05, -0.425, 0)))
 		legs.append(hip)
-	_mi(torso_root, _capsule(0.17, 0.66), top, Transform3D(Basis().scaled(Vector3(0.75, 1.0, 1.0)), Vector3(0, 1.18, 0)))
-	_mi(torso_root, _sphere(0.105), skin, Transform3D(Basis(), Vector3(0, 1.6, 0)))
-	_mi(torso_root, _sphere(0.11), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.8, 1.0)), Vector3(-0.015, 1.65, 0)))
+		knees.append(knee)
+	# pelvis, a tapered torso (chest wider than the waist), neck, head with hair
+	_mi(torso_root, _capsule(0.15, 0.32), bottom, Transform3D(Basis().scaled(Vector3(0.7, 1.0, 1.0)), Vector3(0, 0.98, 0)))
+	_mi(torso_root, _capsule(0.155, 0.44), top, Transform3D(Basis().scaled(Vector3(0.68, 1.0, 1.0)), Vector3(0, 1.17, 0)))
+	_mi(torso_root, _capsule(0.185, 0.36), top, Transform3D(Basis().scaled(Vector3(0.62, 1.0, 1.0)), Vector3(0, 1.32, 0)))
+	_mi(torso_root, _capsule(0.045, 0.14), skin, Transform3D(Basis(), Vector3(0, 1.5, 0)))
+	_mi(torso_root, _sphere(0.1), skin, Transform3D(Basis().scaled(Vector3(0.95, 1.12, 0.85)), Vector3(0.01, 1.62, 0)))
+	_mi(torso_root, _sphere(0.106), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.85, 0.9)), Vector3(-0.012, 1.67, 0)))
+	# arms: shoulder -> upper arm -> elbow -> forearm -> hand (elbows a little bent)
 	var arms := []
-	for z in [0.21, -0.21]:
+	var elbows := []
+	for z in [0.205, -0.205]:
 		var sh := Node3D.new()
-		sh.position = Vector3(0, 1.43, z)
+		sh.position = Vector3(0, 1.44, z)
 		torso_root.add_child(sh)
-		_mi(sh, _capsule(0.05, 0.62), top, Transform3D(Basis(), Vector3(0, -0.29, 0)))
-		_mi(sh, _sphere(0.045), skin, Transform3D(Basis(), Vector3(0, -0.62, 0)))
+		_mi(sh, _capsule(0.052, 0.32), top, Transform3D(Basis(), Vector3(0, -0.14, 0)))
+		var el := Node3D.new()
+		el.position = Vector3(0, -0.29, 0)
+		sh.add_child(el)
+		_mi(el, _capsule(0.042, 0.28), skin if short_sleeves else top, Transform3D(Basis(), Vector3(0, -0.12, 0)))
+		_mi(el, _sphere(0.045), skin, Transform3D(Basis().scaled(Vector3(0.8, 1.2, 0.6)), Vector3(0, -0.29, 0)))
 		arms.append(sh)
-	return {"legs": legs, "arms": arms, "body": torso_root, "phase": float(look % 100) * 0.1, "amp": 0.0,
-		"stride": 0.75 * s}
+		elbows.append(el)
+	return {"legs": legs, "knees": knees, "arms": arms, "elbows": elbows, "body": torso_root,
+		"phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s}
 
 
 func _capsule(r: float, h: float) -> Mesh:

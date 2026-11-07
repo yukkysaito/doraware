@@ -334,7 +334,7 @@ static func _terrain(m: BaseMaterial3D) -> Material:
 	return g
 
 
-## Walls without a photo texture: procedural storeys and windows (facade.gdshader);
+## Walls without a photo texture: procedural storeys, framed windows and shop fronts (facade.gdshader);
 ## generated worlds name glass curtain walls (wall_glass) and houses (wall_house_*).
 static func _facade(m: BaseMaterial3D) -> Material:
 	var sm := ShaderMaterial.new()
@@ -347,6 +347,7 @@ static func _facade(m: BaseMaterial3D) -> Material:
 	elif m.resource_name.begins_with("wall_house"):
 		sm.set_shader_parameter("storey", 2.9)
 		sm.set_shader_parameter("bay", 3.4)
+		sm.set_shader_parameter("shopfront", 0.0)
 	sm.resource_name = m.resource_name
 	return sm
 

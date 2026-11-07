@@ -38,7 +38,7 @@ DETAILS = {"balcony": (0.80, 0.80, 0.78), "awning_0": (0.45, 0.06, 0.05), "awnin
            "sign_0": (0.85, 0.10, 0.08), "sign_1": (0.08, 0.30, 0.75), "sign_2": (0.95, 0.75, 0.10),
            "sign_3": (0.92, 0.92, 0.90), "sign_4": (0.10, 0.55, 0.30), "sign_5": (0.95, 0.45, 0.10),
            "vending_0": (0.85, 0.85, 0.83), "vending_1": (0.60, 0.05, 0.04), "vending_2": (0.06, 0.18, 0.50),
-           "sign_vending": (0.80, 0.84, 0.86)}
+           "sign_vending": (0.80, 0.84, 0.86), "recycle_bin": (0.20, 0.32, 0.62)}
 VENDING = (0.95, 0.72, 1.83)   # [m] width, depth, height of a vending machine
 VENDING_SHARE = 0.2            # share of the buildings with some (in front of their street side)
 STOREY = 3.2              # [m] (the GUI's facade storeys)
@@ -216,7 +216,8 @@ def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -
 
 
 def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
-    """One to three vending machines side by side against the street side of a building
+    """One to three vending machines side by side against the street side of a building and
+    a recycling bin beside them
     (the setback is at least 1 m: they stay off the sidewalk), a lit display in the
     upper half of each front."""
     if rng.random() >= VENDING_SHARE or bd.street is None or bd.kind not in ("mixed", "residential", "outer"):
@@ -226,18 +227,20 @@ def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
     length = float(np.linalg.norm(e))
     n = rng.randint(1, 3)
     w, d, h = VENDING
-    if length < n * w + 2.0:
+    if length < n * w + 2.6:
         return
     u = e / length
     out = np.array([u[1], -u[0]])
     yaw = math.atan2(u[1], u[0])
-    s0 = rng.uniform(1.0, length - 1.0 - n * w)
+    s0 = rng.uniform(1.0, length - 1.6 - n * w)
     colour = f"vending_{rng.randrange(3)}"
     for k in range(n):
         c = a + u * (s0 + (k + 0.5) * w) + out * (d / 2 + 0.02)
         mesh.box(colour, float(c[0]), float(c[1]), yaw, w - 0.04, d, z, z + h)
         f = c + out * (d / 2 + 0.01)
         mesh.box("sign_vending", float(f[0]), float(f[1]), yaw, w - 0.2, 0.02, z + 0.95, z + 1.6)
+    c = a + u * (s0 + n * w + 0.3) + out * 0.27                 # the recycling bin beside them
+    mesh.box("recycle_bin", float(c[0]), float(c[1]), yaw, 0.45, 0.45, z, z + 0.9)
 
 
 def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: str) -> bool:

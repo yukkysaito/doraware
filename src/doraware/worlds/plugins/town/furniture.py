@@ -1,13 +1,20 @@
 """Street furniture of a ``town`` world (map frame): street trees, street lights,
 vehicle and pedestrian signal heads with their poles, the park's trees, and the
-pedestrian guard fences (横断防止柵) along the arterials' kerbs.
+pedestrian guard fences (横断防止柵) along the arterials' kerbs, bus stops on the
+arterials (a pole with its sign and a shelter with a bench), and benches with
+litter bins along the park's edge.
 Written to ``furniture.json`` for the GUI, which builds and instances the models
 (and lights the signal lamps from the simulated signal states); their trunks and
 poles are collision footprints like the buildings'.
 
     {"frame": "map", "trees": [[x, y, kind, scale, yaw]], "lights": [[x, y, yaw]],
      "signals": [{"group", "kind": "vehicle" | "pedestrian", "x", "y", "z", "yaw", "pole": [x, y]}],
-     "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...]}
+     "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...],
+     "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]]}
+
+A bus stop's (x, y) is the shelter's centre on the sidewalk's kerb side (clear of the
+pedestrians' walking lines), its yaw along the road, ``side`` +1 when the road is to the
+right of that direction (-1: left); a bench's yaw is the way one sitting on it looks.
 
 ``fences`` are straight runs on the sidewalk along the kerb, open at the crosswalks,
 driveways and street lights; the source builds their mesh (the roads layer) and
@@ -39,6 +46,10 @@ PED_SIGNAL_HEIGHT = 2.4   # [m]
 FENCE_OFFSET = 0.45       # [m] guard fence from the carriageway edge (behind the kerb stone)
 FENCE_MIN = 4.0           # [m] shorter runs are left out
 FENCE_HEIGHT = 0.8        # [m] above the sidewalk
+STOP_KERB = 1.2           # [m] a bus stop shelter's centre from the carriageway edge (1.3 m deep)
+STOP_CLEAR = 5.0          # [m] trees, lights and fences keep this far from a bus stop
+SHELTER = (3.2, 1.3, 2.4) # [m] length along the road, depth, roof height
+BENCH = (1.6, 0.45)       # [m] length, depth
 
 
 def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
@@ -50,6 +61,10 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     wires: List[list] = []
     keep_clear = shapely.union_all([layout.driveways.buffer(2.0)] + [
         shapely.Polygon(cw.polygon).buffer(3.0) for cw in net.crosswalks])
+    bus_stops = _bus_stops(net)
+    if bus_stops:      # no trees, lights or fences at a stop (only the arterials': no random draws change)
+        keep_clear = shapely.union_all([keep_clear] + [shapely.Point(b[0], b[1]).buffer(STOP_CLEAR)
+                                                       for b in bus_stops])
     kinds = {}
     for r in net.roads:
         ja, jb = net.junctions[r.a], net.junctions[r.b]
@@ -100,6 +115,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                         wires.append([prev, len(poles) - 1])
                     prev = len(poles) - 1
     fences = _fences(net, keep_clear, lights)
+    benches, bins = _park_benches(layout)
     for b in layout.blocks:                                  # the park: scattered trees
         if b.kind != "park":
             continue
@@ -114,7 +130,55 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
             trees.append([float(p[0]), float(p[1]), rng.choice(["zelkova", "cherry", "pine"]),
                           round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3)])
     return {"frame": "map", "trees": trees, "lights": lights, "signals": _signals(net, side), "poles": poles,
-            "wires": wires, "fences": fences}
+            "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins}
+
+
+def _bus_stops(net: Network) -> List[list]:
+    """A stop on both sides of every other arterial street (staggered by 16 m about its
+    middle), the shelter on the kerb side of the sidewalk."""
+    out: List[list] = []
+    arterials = [r for r in net.roads if r.arterial]
+    for r in arterials[::2]:
+        ja, jb = net.junctions[r.a], net.junctions[r.b]
+        arm_a, arm_b = ("e", "w") if r.axis == "x" else ("n", "s")
+        d = np.array(ARMS[arm_a])
+        nl = np.array([-d[1], d[0]])
+        ca = np.array([ja.x, ja.y])
+        s0 = ja.mouth[arm_a][1] + CROSSWALK + STOP_CLEAR + 4.0
+        s1 = math.dist((ja.x, ja.y), (jb.x, jb.y)) - jb.mouth[arm_b][1] - CROSSWALK - STOP_CLEAR - 4.0
+        if s1 - s0 < 20.0 or r.cls.sidewalk < STOP_KERB + SHELTER[1] / 2 + 2.4:
+            continue
+        mid = (s0 + s1) / 2.0
+        for sgn, shift in ((1.0, 8.0), (-1.0, -8.0)):
+            p = ca + d * (mid + shift) + nl * sgn * (r.half_width + STOP_KERB)
+            out.append([round(float(p[0]), 3), round(float(p[1]), 3), round(math.atan2(d[1], d[0]), 4), sgn])
+    return out
+
+
+def _park_benches(layout: Layout) -> tuple:
+    """Benches every 18 m along the inside of the park's edge, facing into it, and a litter
+    bin beside every other one."""
+    benches: List[list] = []
+    bins: List[list] = []
+    for b in layout.blocks:
+        if b.kind != "park":
+            continue
+        ring = shapely.geometry.polygon.orient(b.lot, 1.0).exterior
+        inner = shapely.geometry.polygon.orient(b.lot.buffer(-1.2, join_style="mitre"), 1.0).exterior
+        n = int(inner.length // 18.0)
+        for k in range(n):
+            q = inner.interpolate((k + 0.5) * 18.0)
+            a = inner.interpolate((k + 0.5) * 18.0 - 0.5)
+            c = inner.interpolate((k + 0.5) * 18.0 + 0.5)
+            tx, ty = c.x - a.x, c.y - a.y
+            if abs(tx) > 1e-6 and abs(ty) > 1e-6 or ring.distance(q) > 1.5:
+                continue                                  # not on a straight edge (a corner)
+            yaw = math.atan2(tx, -ty)                       # facing into the park (left of a ccw ring)
+            benches.append([round(q.x, 3), round(q.y, 3), round(yaw, 4)])
+            if k % 2 == 0:
+                L = math.hypot(tx, ty)
+                bins.append([round(q.x + tx / L * (BENCH[0] / 2 + 0.6), 3), round(q.y + ty / L * (BENCH[0] / 2 + 0.6), 3)])
+    return benches, bins
 
 
 def _fences(net: Network, keep_clear: shapely.Geometry, lights: List[list]) -> List[list]:
@@ -200,7 +264,71 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
         n = np.array([-(b - a)[1], (b - a)[0]]) / np.linalg.norm(b - a) * 0.03
         out.append({"id": f"fence_{k}", "kind": "fence", "points": [list(a - n), list(b - n), list(b + n), list(a + n)],
                     "base": 0.0, "top": KERB_HEIGHT + FENCE_HEIGHT})
+    for k, (x, y, yaw, side) in enumerate(f.get("bus_stops", [])):
+        for j, (c, yw, ln, wd, top) in enumerate(_stop_parts(x, y, yaw, side, solid=True)):
+            out.append({"id": f"bus_stop_{k}_{j}", "kind": "bus_stop", "points": _rect(c, yw, ln, wd),
+                        "base": 0.0, "top": KERB_HEIGHT + top})
+    for k, (x, y, yaw) in enumerate(f.get("benches", [])):
+        out.append({"id": f"bench_{k}", "kind": "bench", "points": _rect((x, y), yaw + math.pi / 2, BENCH[0], BENCH[1]),
+                    "base": 0.0, "top": KERB_HEIGHT + 0.85})
+    for k, (x, y) in enumerate(f.get("bins", [])):
+        square(x, y, 0.45, "bin", k)
+        out[-1]["top"] = KERB_HEIGHT + 0.9
     return out
+
+
+def _rect(c, yaw: float, length: float, width: float) -> List[list]:
+    u = np.array([math.cos(yaw), math.sin(yaw)]) * length / 2
+    v = np.array([-math.sin(yaw), math.cos(yaw)]) * width / 2
+    c = np.asarray(c, float)
+    return [list(c - u - v), list(c + u - v), list(c + u + v), list(c - u + v)]
+
+
+def _stop_parts(x: float, y: float, yaw: float, side: float, solid: bool = False) -> List[tuple]:
+    """A bus stop's parts: (centre, yaw, length, width, top above the sidewalk[, bottom,
+    material]); ``solid``: only those that reach the ground (the collision footprints)."""
+    L, D, H = SHELTER
+    u = np.array([math.cos(yaw), math.sin(yaw)])
+    road = side * np.array([math.sin(yaw), -math.cos(yaw)])       # towards the carriageway
+    c = np.array([x, y])
+    back = c - road * (D / 2 - 0.03)
+    parts = [(back, yaw, L, 0.06, H - 0.15, 0.1, "shelter_panel")]                  # back panel
+    for e in (-1.0, 1.0):
+        parts.append((c + u * e * (L / 2 - 0.05) + road * (D / 2 - 0.08), yaw, 0.08, 0.08, H, 0.0, "shelter_frame"))
+        parts.append((back + u * e * (L / 2 - 0.05), yaw, 0.08, 0.08, H, 0.0, "shelter_frame"))
+    pole = c + u * (L / 2 + 0.9) + road * (D / 2 + 0.1)
+    parts.append((pole, yaw, 0.07, 0.07, 2.65, 0.0, "shelter_frame"))
+    if solid:
+        return [p[:5] for p in parts]
+    parts.append((c, yaw, L + 0.3, D + 0.25, H + 0.1, H, "shelter_frame"))                     # roof
+    parts.append((back + road * 0.3, yaw, L - 0.8, 0.4, 0.47, 0.4, "bench_wood"))              # bench seat
+    for e in (-1.0, 1.0):
+        parts.append((back + road * 0.3 + u * e * (L / 2 - 0.6), yaw, 0.06, 0.35, 0.4, 0.0, "shelter_frame"))
+    parts.append((pole + road * 0.0, yaw + math.pi / 2, 0.55, 0.04, 2.65, 2.1, "sign_busstop"))  # the stop's sign
+    parts.append((pole - u * 0.06, yaw, 0.04, 0.4, 1.7, 1.1, "sign_timetable"))                 # timetable
+    return parts
+
+
+def furniture_meshes(f: Dict[str, list], mesh) -> None:
+    """The guard fences, bus stops, benches and bins (into a ``meshkit.Builder``)."""
+    fence_meshes(f.get("fences", []), mesh)
+    z = KERB_HEIGHT
+    for x, y, yaw, side in f.get("bus_stops", []):
+        for c, yw, ln, wd, top, bottom, mat in _stop_parts(x, y, yaw, side):
+            mesh.box(mat, float(c[0]), float(c[1]), yw, ln, wd, z + bottom, z + top)
+    for x, y, yaw in f.get("benches", []):
+        look = np.array([math.cos(yaw), math.sin(yaw)])
+        along = yaw + math.pi / 2
+        c = np.array([x, y])
+        mesh.box("bench_wood", x, y, along, BENCH[0], BENCH[1], z + 0.40, z + 0.46)
+        b = c - look * (BENCH[1] / 2 - 0.03)
+        mesh.box("bench_wood", float(b[0]), float(b[1]), along, BENCH[0], 0.05, z + 0.50, z + 0.85)
+        for e in (-1.0, 1.0):
+            leg = c + np.array([math.cos(along), math.sin(along)]) * e * (BENCH[0] / 2 - 0.12)
+            mesh.box("bench_frame", float(leg[0]), float(leg[1]), along, 0.06, BENCH[1], z, z + 0.40)
+    for x, y in f.get("bins", []):
+        mesh.box("bin", x, y, 0.0, 0.42, 0.42, z, z + 0.85)
+        mesh.box("bench_frame", x, y, 0.0, 0.46, 0.46, z + 0.85, z + 0.9)
 
 
 def fence_meshes(fences: List[list], mesh) -> None:

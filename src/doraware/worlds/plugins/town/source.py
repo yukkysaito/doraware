@@ -31,7 +31,7 @@ from shapely.ops import unary_union
 from doraware.worlds.gltf import Material
 from doraware.worlds.manifest import WorldManifest
 from doraware.worlds.plugins.town.buildings import DETAILS, ROOFS, STYLES, building_meshes, plan_buildings
-from doraware.worlds.plugins.town.furniture import fence_meshes, furniture_footprints, plan_furniture
+from doraware.worlds.plugins.town.furniture import furniture_footprints, furniture_meshes, plan_furniture
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_layout
 from doraware.worlds.plugins.town.markings import markings
 from doraware.worlds.plugins.town.meshkit import Builder, polygons, ring_points
@@ -51,6 +51,13 @@ MATERIALS = {
     "marking_white": Material("marking_white", (0.80, 0.80, 0.78, 1.0), 0.6),
     "marking_yellow": Material("marking_yellow", (0.80, 0.50, 0.04, 1.0), 0.6),
     "fence": Material("fence", (0.78, 0.79, 0.77, 1.0), 0.5),
+    "shelter_frame": Material("shelter_frame", (0.22, 0.23, 0.25, 1.0), 0.45),
+    "shelter_panel": Material("shelter_panel", (0.30, 0.38, 0.42, 1.0), 0.15),
+    "sign_busstop": Material("sign_busstop", (0.85, 0.85, 0.80, 1.0), 0.5),
+    "sign_timetable": Material("sign_timetable", (0.80, 0.82, 0.78, 1.0), 0.5),
+    "bench_wood": Material("bench_wood", (0.36, 0.22, 0.12, 1.0), 0.8),
+    "bench_frame": Material("bench_frame", (0.12, 0.12, 0.13, 1.0), 0.5),
+    "bin": Material("bin", (0.10, 0.28, 0.18, 1.0), 0.6),
     "ground_paving": Material("ground_paving", (0.30, 0.29, 0.27, 1.0), 0.9),
     "ground_grass": Material("ground_grass", (0.10, 0.20, 0.05, 1.0), 0.95),
     "ground_garden": Material("ground_garden", (0.14, 0.20, 0.08, 1.0), 0.95),
@@ -100,9 +107,10 @@ class TownSource:
         bmesh = Builder()
         building_meshes(buildings, bmesh, p.seed)
         furniture = plan_furniture(net, layout, p.seed)
-        fence_meshes(furniture["fences"], roads)
+        furniture_meshes(furniture, roads)
         log(f"  {len(buildings)} buildings, {len(furniture['trees'])} trees, {len(furniture['lights'])} street "
-            f"lights, {len(furniture['signals'])} signal heads, {len(furniture['fences'])} guard fence runs")
+            f"lights, {len(furniture['signals'])} signal heads, {len(furniture['fences'])} guard fence runs, "
+            f"{len(furniture['bus_stops'])} bus stops, {len(furniture['benches'])} benches")
         layers = [roads.write(out_dir / "roads.glb", "roads", "roads", MATERIALS),
                   ground.write(out_dir / "ground.glb", "blocks", "other", MATERIALS),
                   bmesh.write(out_dir / "buildings.glb", "buildings", "buildings", MATERIALS)]

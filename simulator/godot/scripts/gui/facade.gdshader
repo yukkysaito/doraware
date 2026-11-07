@@ -1,7 +1,11 @@
 // Procedural facade for buildings without a photo texture (GUI only).
 // Floors and window bays are generated in world space on vertical faces:
-// storey height ~3.2 m, bays ~3 m, a recessed glass band per storey with a
-// little variation per window. Horizontal faces keep the plain wall colour.
+// storey height ~3.2 m, bays ~3 m. Per window: a recessed opening (shadow under the
+// lintel, a lit sill below), a light frame, a mullion in wide windows and a transom,
+// glass with reflections and, behind some, blinds or curtains. Per wall plane: a
+// window type and wall joints (tiles or panels). The ground floor of urban buildings
+// is a shop front: tall glass in frames under a fascia (sign band) in a colour of the
+// wall plane. Horizontal faces keep the plain wall colour.
 shader_type spatial;
 render_mode cull_disabled;   // PLATEAU wall orientation is not reliable (the glTF material is double sided)
 
@@ -10,12 +14,18 @@ uniform float storey = 3.2;      // [m]
 uniform float bay = 3.0;         // [m]
 uniform float glazing = 0.0;     // 0: punched windows, 1: a glass curtain wall with mullions
 uniform float lit = 0.0;         // night: share of the windows lit from inside
+uniform float shopfront = 1.0;   // 1: the ground floor is a shop front (houses: 0)
 
 varying vec3 wpos;
 varying vec3 wnrm;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// 1 inside [a, b] with soft edges of width w
+float band(float x, float a, float b, float w) {
+	return smoothstep(a, a + w, x) * (1.0 - smoothstep(b - w, b, x));
 }
 
 void vertex() {
@@ -29,23 +39,72 @@ void fragment() {
 	vec3 t = normalize(cross(vec3(0.0, 1.0, 0.0), n + vec3(1e-4, 0.0, 1e-4)));
 	float u = dot(wpos, t);
 	float h = wpos.y;
+	float plane = hash(vec2(floor(dot(wpos, n) * 0.5 + 0.25), floor(dot(t, vec3(3.1, 0.0, 7.3)) * 4.0)));
 	vec2 cell = vec2(floor(u / bay), floor(h / storey));
 	vec2 f = vec2(fract(u / bay), fract(h / storey));
-	// window opening with a soft frame; the ground floor gets taller shop windows
-	float top = cell.y < 0.5 ? 0.85 : mix(0.78, 0.95, glazing);
-	float bottom = cell.y < 0.5 ? 0.12 : mix(0.32, 0.12, glazing);
-	float side = mix(0.16, 0.03, glazing);
-	float win = smoothstep(side, side + 0.03, f.x) * (1.0 - smoothstep(1.0 - side - 0.03, 1.0 - side, f.x))
-		* smoothstep(bottom, bottom + 0.03, f.y) * (1.0 - smoothstep(top, top + 0.03, f.y));
-	win *= vertical * step(0.6, h);
-	float r = hash(cell + floor(t.xz * 7.0));
-	vec3 glass = mix(vec3(0.045, 0.06, 0.08), vec3(0.20, 0.25, 0.30), r * r);
-	float band = smoothstep(0.0, 0.04, f.y) * (1.0 - smoothstep(0.96, 1.0, f.y));   // floor slab lines
-	vec3 wall = wall_color * mix(0.88, 1.0, band) * (0.96 + 0.06 * hash(cell * 0.37));
-	ALBEDO = mix(wall, glass, win);
+	bool ground = cell.y < 0.5;
+	bool shop = ground && shopfront > 0.5 && glazing < 0.5;
+
+	// the opening: window types per wall plane (narrow, wide, ribbon); shop fronts and curtain walls
+	float wtype = floor(plane * 3.0);
+	float side = mix(mix(0.22, 0.12, step(1.0, wtype)), 0.03, step(2.0, wtype));
+	side = mix(side, 0.03, glazing);
+	float bottom = mix(0.30, 0.12, glazing);
+	float top = mix(0.80, 0.95, glazing);
+	if (shop) { side = 0.04; bottom = 0.04; top = 0.78; }
+	else if (ground) { bottom = 0.18; top = 0.82; }
+	float open = band(f.x, side, 1.0 - side, 0.015) * band(f.y, bottom, top, 0.015);
+	open *= vertical * step(0.6, h);
+
+	// frame (a light border inside the opening), mullion, transom
+	float fw = 0.035;
+	float inner = band(f.x, side + fw, 1.0 - side - fw, 0.008) * band(f.y, bottom + fw, top - fw * 1.5, 0.008);
+	float frame = open * (1.0 - inner);
+	float wide = step(0.5, 1.0 - 2.0 * side);       // wide windows get a central mullion
+	float mullion = wide * (1.0 - band(abs(f.x - 0.5), 0.012, 1.0, 0.004));
+	float transom = (shop ? 1.0 : step(0.5, glazing)) * (1.0 - band(abs(f.y - (top - 0.16)), 0.01, 1.0, 0.004));
+	float bars = open * max(mullion, transom) * inner;
+	float glass_mask = inner * (1.0 - max(mullion, transom));
+
+	// glass: sky-ish reflection darker at the top of the recess, blinds behind some windows
+	float r = hash(cell + floor(t.xz * 7.0) + plane * 13.0);
+	vec3 glass = mix(vec3(0.04, 0.055, 0.075), vec3(0.20, 0.25, 0.30), r * r);
+	float blinds = step(0.62, hash(cell * 2.3 + plane)) * (1.0 - step(0.5, glazing));
+	float drop = mix(0.35, 0.9, hash(cell * 5.7 + 1.0));
+	float cover = blinds * step(1.0 - drop, (f.y - bottom) / max(top - bottom, 0.01));
+	vec3 blind_col = mix(vec3(0.75, 0.72, 0.64), vec3(0.55, 0.60, 0.62), hash(cell * 3.1));
+	glass = mix(glass, blind_col * (0.8 + 0.2 * sin(f.y * 160.0)), cover * 0.85);
+	if (shop) {
+		glass = mix(vec3(0.10, 0.11, 0.12), vec3(0.35, 0.33, 0.28), hash(cell * 1.9 + plane));   // the shop inside
+	}
+	float recess = 1.0 - 0.45 * band(f.y, top - 0.06, top, 0.01);       // the lintel's shadow on the glass
+
+	// wall: storey slab lines, joints (tiles or panels by plane), a lit sill under each window
+	float slab = 1.0 - band(f.y, 0.0, 0.035, 0.01) * 0.12;
+	float tiles = step(0.5, plane);
+	vec2 jg = tiles > 0.5 ? vec2(0.30, 0.10) : vec2(1.5, storey * 0.5);
+	vec2 jf = fract(vec2(u, h) / jg);
+	float joint = (1.0 - band(jf.x, 0.0, 1.0 - 0.012 / jg.x, 0.004) * band(jf.y, 0.0, 1.0 - 0.012 / jg.y, 0.004));
+	float sill = band(f.y, bottom - 0.035, bottom, 0.006) * band(f.x, side - 0.02, 1.0 - side + 0.02, 0.006)
+		* (1.0 - step(0.5, glazing)) * vertical * step(0.6, h) * (shop ? 0.0 : 1.0);
+	vec3 wall = wall_color * slab * (0.96 + 0.06 * hash(cell * 0.37)) * (1.0 - 0.10 * joint * vertical);
+	wall = mix(wall, wall_color * 1.18 + 0.05, sill);
+	// the shop fascia (sign band) over the shop front, coloured per wall plane
+	float fascia = shop ? band(f.y, 0.82, 0.97, 0.01) * vertical : 0.0;
+	vec3 sign_col = vec3(hash(vec2(plane, 1.0)), hash(vec2(plane, 2.0)), hash(vec2(plane, 3.0)));
+	sign_col = mix(vec3(0.85), sign_col, 0.75);
+	wall = mix(wall, sign_col, fascia);
+
+	vec3 frame_col = mix(vec3(0.82, 0.82, 0.80), vec3(0.16, 0.17, 0.18), step(0.55, hash(vec2(plane, 9.0))));
+	vec3 col = wall;
+	col = mix(col, frame_col, frame + bars);
+	col = mix(col, glass * recess, glass_mask * open);
+	ALBEDO = col;
 	float on = step(1.0 - lit * 0.45, hash(cell * 1.7 + floor(t.xz * 3.0) + 3.1));
-	EMISSION = win * on * vec3(1.0, 0.82, 0.55) * 0.45 * lit;
-	ROUGHNESS = mix(0.86, 0.08, win);
-	METALLIC = mix(0.0, 0.5, win);
-	SPECULAR = mix(0.35, 0.7, win);
+	if (shop) { on = step(0.2, lit); }
+	EMISSION = glass_mask * open * on * vec3(1.0, 0.82, 0.55) * 0.45 * lit + fascia * sign_col * 0.25 * lit;
+	float g = glass_mask * open * (1.0 - cover);
+	ROUGHNESS = mix(mix(0.86, 0.5, frame + bars), 0.06, g);
+	METALLIC = mix(mix(0.0, 0.3, frame + bars), 0.5, g);
+	SPECULAR = mix(0.35, 0.75, g);
 }
