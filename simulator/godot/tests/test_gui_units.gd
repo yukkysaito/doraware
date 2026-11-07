@@ -165,19 +165,20 @@ func _test_camera() -> void:
 	_move(rig, Vector2.ZERO, 0)   # released outside the window
 	_move(rig, Vector2(0, 100), MOUSE_BUTTON_MASK_RIGHT)
 	check(rig._drag == -1, "a drag ends when its button is no longer held")
-	# chase: a world wall between the vehicle and the camera moves the camera in front of it,
-	# a scripted actor does not
+	# chase: a world wall or a tall actor (bus, truck) between the vehicle and the camera moves
+	# the camera in front of it, a low actor (a car, a person) does not
 	_key(rig, KEY_2)
 	rig._process(0.0)
 	var clear: float = rig.cam.global_position.distance_to(look)
 	var eye_dir: Vector3 = (rig.cam.global_position - look).normalized()
-	for group in ["actor", "world"]:
+	for what in ["low actor", "tall actor", "world"]:
 		var wall := StaticBody3D.new()
 		wall.collision_layer = 1
-		wall.add_to_group(group)
+		wall.add_to_group("world" if what == "world" else "actor")
 		var cs := CollisionShape3D.new()
 		var box := BoxShape3D.new()
-		box.size = Vector3(20, 20, 0.2)   # the face towards the camera 0.1 m before the centre
+		var tall := {"low actor": 1.5, "tall actor": 3.0}.get(what, 20.0) as float
+		box.size = Vector3(20, tall, 0.2)   # the face towards the camera 0.1 m before the centre
 		cs.shape = box
 		wall.add_child(cs)
 		root.add_child(wall)
@@ -186,10 +187,11 @@ func _test_camera() -> void:
 		await physics_frame
 		rig._process(settle)
 		var d: float = rig.cam.global_position.distance_to(look)
-		if group == "actor":
-			check(absf(d - clear) < 1e-3, "chase: an actor does not move the camera (%f, %f)" % [d, clear])
+		if what == "low actor":
+			check(absf(d - clear) < 1e-3, "chase: a low actor does not move the camera (%f, %f)" % [d, clear])
 		else:
-			check(absf(d - (clear * 0.5 - 0.1 - CameraRig.WALL_GAP)) < 1e-3, "chase: the camera stays in front of a wall (%f, %f)" % [d, clear])
+			check(absf(d - (clear * 0.5 - 0.1 - CameraRig.WALL_GAP)) < 1e-3,
+				"chase: the camera stays in front of a %s (%f, %f)" % [what, d, clear])
 		wall.free()
 	await physics_frame
 	rig._process(settle)
