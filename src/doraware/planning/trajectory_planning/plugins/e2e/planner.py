@@ -2,8 +2,8 @@
 end-to-end planners plug in here.
 
 On every planner tick it builds the observation (``observation.py``: the ego state,
-the route ahead and the goal, plus what the policy needs: LiDAR, camera, ground
-truth objects, light states) and turns the policy's future positions into the
+the route ahead and the goal, plus what the policy needs: LiDAR, radar, camera,
+ground truth objects, light states) and turns the policy's future positions into the
 Trajectory: base_link moves through them at their times (a monotone cubic in
 time, so speeds and accelerations are smooth), the yaw follows the motion (over
 pieces of at least ``MIN_PIECE``), and the last position is held; a prediction
@@ -22,12 +22,12 @@ from scipy.interpolate import PchipInterpolator
 from doraware.core.geometry import wrap_angles
 from doraware.core.trajectory import stop_trajectory
 from doraware.interfaces import (CameraImage, Gear, PerceivedObjects, PlanningRequest, PlanningResult, PlanningStatus,
-                                 PointCloud, TrafficLights, Trajectory, VehicleState, to_ns, to_sec)
+                                 PointCloud, RadarScan, TrafficLights, Trajectory, VehicleState, to_ns, to_sec)
 from doraware.planning.trajectory_planning.plugins.e2e.observation import observe, stop_lines_of, vehicle_size
 from doraware.planning.trajectory_planning.plugins.e2e.policy import Policy, make_policy
 from doraware.planning.trajectory_planning.plugins.lane_follow.route import DensePath, RouteError, route_centerline
 
-INPUTS = {"lidar": ("lidar_points", PointCloud), "camera": ("camera_image", CameraImage),
+INPUTS = {"lidar": ("lidar_points", PointCloud), "camera": ("camera_image", CameraImage), "radar": ("radar_scan", RadarScan),
           "objects": ("objects", PerceivedObjects), "traffic_lights": ("traffic_lights", TrafficLights)}
 STANDING = 0.05          # [m] a prediction that takes base_link less than this forward is standing (the
                          # sideways offset to a route beside the vehicle is not motion)
@@ -44,12 +44,13 @@ class E2EPlanner:
         unknown = needs - set(INPUTS)
         if unknown:
             raise ValueError(f"e2e: the policy needs unknown inputs {sorted(unknown)} (known: {sorted(INPUTS)})")
-        for sensor in ("lidar", "camera"):
+        for sensor in ("lidar", "camera", "radar"):
             if sensor in needs and not sensors[sensor]["enabled"]:
                 raise ValueError(f"e2e: the policy needs the {sensor}: set simulation.sensors.{sensor}.enabled"
                                  + (" (and run with --gui)" if sensor == "camera" else ""))
         self.inputs = {INPUTS[n][0]: INPUTS[n][1] for n in sorted(needs)}
         self.lidar_mount = [float(v) for v in sensors["lidar"]["mount"]]
+        self.radar_mount = [float(v) for v in sensors["radar"]["mount"]]
         self.msgs: Dict[str, Any] = {}
         self.path: Optional[DensePath] = None
         self.request: Optional[PlanningRequest] = None
@@ -79,7 +80,8 @@ class E2EPlanner:
         return observe(to_sec(t_ns), state, self.path, self.stop_lines, lights,
                        lidar=self.msgs.get("lidar_points"), lidar_mount=self.lidar_mount,
                        camera=self.msgs.get("camera_image"), objects=self.msgs.get("objects"),
-                       vehicle=vehicle_size(self.request.vehicle))
+                       vehicle=vehicle_size(self.request.vehicle), radar=self.msgs.get("radar_scan"),
+                       radar_mount=self.radar_mount)
 
     def trajectory_at(self, state: VehicleState, t_ns: int) -> Trajectory:
         if self.path is None:

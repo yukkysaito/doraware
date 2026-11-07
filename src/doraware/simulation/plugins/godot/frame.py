@@ -25,6 +25,7 @@ import numpy as np
 
 from doraware.core.geometry import wrap_angle
 from doraware.interfaces import (CameraImage, Gear, Header, LaneMap, OperatorInput, PerceivedObjects, PointCloud, Pose,
+                                 RadarScan,
                                  Quaternion,
                                  SimulationScene,
                                  TurnIndicator, Twist,
@@ -201,7 +202,8 @@ def world_request(directory, manifest) -> Dict:
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
                   initial_gear: Optional[int] = None, world: Optional[Dict] = None,
                   keyboard_operator: bool = False, traffic=None, lidar: Optional[Dict] = None,
-                  camera: Optional[Dict] = None, environment: Optional[Dict] = None) -> Dict:
+                  camera: Optional[Dict] = None, environment: Optional[Dict] = None,
+                  radar: Optional[Dict] = None) -> Dict:
     """Build the ``reset`` request (architecture §7) from a map-frame scene;
     ``world``: :func:`world_request` of the scene's world, if it has one. A goal
     equal to the start pose (free driving) is not sent: there is no goal to show."""
@@ -231,6 +233,7 @@ def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, see
         "keyboard_operator": bool(keyboard_operator),
         **({"lidar": dict(lidar)} if lidar else {}),
         **({"camera": dict(camera)} if camera else {}),
+        **({"radar": dict(radar)} if radar else {}),
     }
 
 
@@ -271,6 +274,25 @@ def state_to_point_cloud(state: Dict) -> Optional[PointCloud]:
                       x=xyz[:, 0].copy(), y=xyz[:, 1].copy(), z=xyz[:, 2].copy(),
                       ring=np.frombuffer(base64.b64decode(sc["ring"]), dtype=np.uint8).copy(),
                       label=np.frombuffer(base64.b64decode(sc["label"]), dtype=np.uint8).copy())
+
+
+def state_to_radar_scan(state: Dict) -> Optional[RadarScan]:
+    """The ``radar`` scan of a ``state`` reply -> :class:`RadarScan` stamped ``state.time``
+    (detections in the sensor frame; the sensor pose goes to the map frame); None if none."""
+    import base64
+    sc = state.get("radar")
+    if sc is None:
+        return None
+
+    def f32(key):
+        return np.frombuffer(base64.b64decode(sc[key]), dtype="<f4").copy()
+    gx, gy, gz, rot = (float(v) for v in sc["pose"])
+    x, y, yaw = godot_to_map_pose(gx, gz, rot)
+    return RadarScan(header=Header(stamp=to_ns(float(state["time"])), frame_id="radar"),
+                     sensor_pose=Pose(Vector3(x, y, gy), Quaternion.from_yaw(yaw)),
+                     range=f32("range"), azimuth=f32("azimuth"), elevation=f32("elevation"),
+                     range_rate=f32("range_rate"),
+                     label=np.frombuffer(base64.b64decode(sc["label"]), dtype=np.uint8).copy())
 
 
 def state_to_camera_image(state: Dict) -> Optional[CameraImage]:

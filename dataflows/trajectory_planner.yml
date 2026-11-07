@@ -24,4 +24,5 @@ nodes:
       # sensors (simulation.sensors.<name>.enabled), at planner_hz; used only by plugins that declare them
       lidar_points: {source: sim_bridge/lidar_points, queue_size: 100000}
       camera_image: {source: sim_bridge/camera_image, queue_size: 100000}
+      radar_scan: {source: sim_bridge/radar_scan, queue_size: 100000}
     outputs: [trajectory, planning_result, trajectory_status, diagnostics]

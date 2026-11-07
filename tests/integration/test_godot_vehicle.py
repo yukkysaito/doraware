@@ -729,6 +729,72 @@ def test_a_lidar_scan_is_taken_at_the_pose_of_the_step_end_while_driving(sim):
             assert pc.sensor_pose.position.x == pytest.approx(pose(st)[0] + 1.4, abs=1e-4)
 
 
+RADAR = {"fov_azimuth": 90.0, "fov_elevation": 10.0, "azimuth_step": 1.0, "elevation_rows": 3, "range": 150.0,
+         "mount": [3.6, 0.0, 0.5], "range_noise": 0.0, "azimuth_noise": 0.0, "elevation_noise": 0.0,
+         "range_rate_noise": 0.0, "dropout": 0.0}
+
+
+def test_radar_measures_range_and_range_rate_of_what_it_hits(sim):
+    """A box 20 m ahead of the sensor: detections at 20 m straight ahead, standing still
+    (range rate 0), no ground returns; a traffic vehicle driving towards the ego: the range
+    rate is its closing speed; driving towards the box: minus the ego's speed."""
+    from doraware.interfaces import PointLabel
+    from doraware.simulation.backend import TrafficFrame
+    sim.reset(scene(0.0, 0.0, 0.0, obstacles=[[3.6 + 20.5, 0.0, 0.0, 1.0, 6.0]]), actuator(), HZ, 0, radar=RADAR)
+    first = sim.step(0, 0.0, 0.0, 0, sense=True)
+    assert first["time"] == 0.0 and gf.state_to_radar_scan(first) is not None
+    assert "radar" not in sim.step(2, 0.0, 0.0, 0)
+    r = gf.state_to_radar_scan(sim.step(2, 0.0, 0.0, 0, sense=True))
+    assert r.header.frame_id == "radar" and r.sensor_pose.position.x == pytest.approx(3.6, abs=1e-4)
+    assert r.sensor_pose.position.z == pytest.approx(0.5, abs=1e-4)
+    assert int(PointLabel.GROUND) not in set(r.label.tolist())
+    box = r.label == int(PointLabel.OBSTACLE)
+    ahead = box & (np.abs(r.azimuth) < 1e-6) & (np.abs(r.elevation) < 1e-6)
+    assert ahead.sum() == 1 and r.range[ahead][0] == pytest.approx(20.0, abs=0.02)
+    assert np.allclose(r.range_rate[box], 0.0, atol=1e-3)
+    assert np.all(np.abs(r.azimuth) <= math.radians(45.0) + 1e-6)
+    # a traffic vehicle 30 m ahead closing at 5 m/s (0.1 m per 2 steps of 10 ms)
+    v0 = [[3.6 + 30.0 + 2.25, 0.0, math.pi, 5.0, 0]]
+    sim.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, radar=RADAR, traffic=_traffic(v0))
+    sim.step(0, 0.0, 0.0, 0, sense=True)
+    v1 = np.array([[3.6 + 30.0 + 2.25 - 0.1, 0.0, math.pi, 5.0, 0]])
+    r = gf.state_to_radar_scan(sim.step(2, 0.0, 0.0, 0, sense=True,
+                                        traffic=gf.traffic_poses(TrafficFrame(v1, np.zeros((0, 5)), {}))))
+    car = r.label == int(PointLabel.VEHICLE)
+    assert car.sum() >= 3                  # 1.8 m wide at 30 m: ~3.4 deg, three 1 deg rays on the horizon row
+    ahead = car & (np.abs(r.azimuth) < 1e-6) & (np.abs(r.elevation) < 1e-6)
+    assert r.range[ahead][0] == pytest.approx(29.9, abs=0.02)
+    assert np.allclose(r.range_rate[ahead], -5.0, atol=1e-3)
+    assert np.allclose(r.range_rate[car], -5.0 * np.cos(r.azimuth[car]) * np.cos(r.elevation[car]), atol=0.05)
+    # the ego driving towards the box: the box closes at the ego's speed
+    sim.reset(scene(0.0, 0.0, 0.0, obstacles=[[3.6 + 40.5, 0.0, 0.0, 1.0, 6.0]]), actuator(), HZ, 0, Gear.DRIVE,
+              radar=RADAR)
+    for _ in range(100):
+        st = sim.step(2, 1.0, 0.0, 0)
+    st = sim.step(2, 1.0, 0.0, 0, sense=True)
+    r = gf.state_to_radar_scan(st)
+    v = gf.state_to_vehicle_state(st).speed
+    ahead = (r.label == int(PointLabel.OBSTACLE)) & (np.abs(r.azimuth) < 1e-6) & (np.abs(r.elevation) < 1e-6)
+    assert v > 1.0 and r.range_rate[ahead][0] == pytest.approx(-v, abs=0.02)
+
+
+def test_radar_noise_and_dropout_are_seeded():
+    s = make_sim("test_godot_radar_noise")
+    try:
+        noisy = dict(RADAR, range_noise=0.15, azimuth_noise=0.3, range_rate_noise=0.1, dropout=0.2)
+
+        def scan(cfg, seed):
+            s.reset(scene(0.0, 0.0, 0.0, obstacles=[[3.6 + 20.5, 0.0, 0.0, 1.0, 12.0]]), actuator(), HZ, seed,
+                    radar=cfg)
+            return gf.state_to_radar_scan(s.step(2, 0.0, 0.0, 0, sense=True))
+        clean, a, b, c = scan(RADAR, 1), scan(noisy, 1), scan(noisy, 1), scan(noisy, 2)
+        assert np.array_equal(a.range, b.range) and not np.array_equal(a.range, c.range)     # seeded
+        assert 0.7 < len(a.range) / len(clean.range) < 0.9                                 # ~20 % dropped
+        assert 0.05 < float(np.std(a.range_rate)) < 0.2                                    # ~0.1 m/s
+    finally:
+        s.close()
+
+
 def test_lidar_noise_and_dropout_are_seeded():
     s = make_sim("test_godot_lidar_noise")
     try:

@@ -183,6 +183,19 @@ simulation:
       mount: [1.4, 0.0, 1.9]     # [m] base_link x, y, z of the sensor (yaw 0)
       range_noise: 0.0           # [m] 1 sigma Gaussian range noise (seeded by the run's seed)
       dropout: 0.0               # probability a return is lost (seeded)
+    radar:                       # a front radar by ray casts (sim/radar.gd), published at timing.planner_hz
+      enabled: false             # sim_bridge/radar_scan (RadarScan: range, azimuth, elevation, range rate)
+      fov_azimuth: 90.0          # [deg] total, centred ahead
+      fov_elevation: 10.0        # [deg] total
+      azimuth_step: 1.0          # [deg]
+      elevation_rows: 3
+      range: 150.0               # [m]
+      mount: [3.6, 0.0, 0.5]     # [m] base_link x, y, z (the front bumper; looking forward, level)
+      range_noise: 0.15          # [m] 1 sigma (an automotive radar's typical accuracy; 0: none)
+      azimuth_noise: 0.3         # [deg] 1 sigma
+      elevation_noise: 0.5       # [deg] 1 sigma
+      range_rate_noise: 0.1      # [m/s] 1 sigma
+      dropout: 0.05              # probability a detection is lost (all noise seeded by the run's seed)
     camera:                      # a front camera rendered by the GUI (needs --gui), published at timing.planner_hz
       enabled: false             # sim_bridge/camera_image (CameraImage, JPEG)
       width: 640
@@ -190,6 +203,7 @@ simulation:
       fov_deg: 75.0              # horizontal
       mount: [1.8, 0.0, 1.45]    # [m] base_link x, y, z (looking forward, level)
       quality: 0.85              # JPEG quality
+      noise_std: 0.0             # [8-bit levels] 1 sigma Gaussian pixel noise (simulation/sensor_noise.py; seeded)
   traffic:                       # NPC vehicles and pedestrians of worlds with a lane graph (simulation/traffic)
     vehicles: null               # null = the world's default (its definition's `traffic`), 0 = none
     pedestrians: null

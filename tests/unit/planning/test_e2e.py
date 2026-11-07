@@ -53,6 +53,13 @@ def test_a_route_point_beside_a_standing_vehicle_does_not_turn_it():
     assert abs(tr.x[-1] - 0.6) < 1e-9 and abs(tr.y[-1] - 0.1) < 1e-9
 
 
+def test_radar_detections_go_to_the_ego_frame_with_their_range_rate():
+    from doraware.planning.trajectory_planning.plugins.e2e.observation import radar_to_ego
+    d = radar_to_ego([10.0, 5.0], [0.0, math.pi / 2], [0.0, 0.0], [-3.0, 0.5], [3.6, 0.0, 0.5])
+    assert d.shape == (2, 4) and d.dtype == np.float32
+    assert np.allclose(d[0], [13.6, 0.0, 0.5, -3.0]) and np.allclose(d[1], [3.6, 5.0, 0.5, 0.5], atol=1e-6)
+
+
 def _obs(speed=2.0, lidar=None, lights=(), goal=100.0, t=0.0):
     n = int(min(goal, 60.0)) + 1                      # the route ends at the goal
     route = np.stack([np.linspace(0.0, min(goal, 60.0), n), np.zeros(n)], 1)

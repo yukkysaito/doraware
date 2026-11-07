@@ -19,6 +19,7 @@ var _to: Array[Vector3] = []
 var _y: PackedFloat64Array = []     # height of each body's ground (pedestrians on sidewalks)
 var _n := 1
 var _k := 0
+var step_dt := 0.01                 # [s] the physics step (main.gd sets it): velocities of the chunk
 
 
 func setup(spec: Dictionary) -> void:
@@ -77,6 +78,21 @@ func set_target(msg: Dictionary, n: int) -> void:
 		_y[vehicles.size() + j] = float(r[4]) if r.size() > 4 else 0.0
 	_n = maxi(n, 1)
 	_k = 0
+
+
+## The velocity (Godot world frame) of one of the bodies during the current chunk: it
+## moves linearly from its pose at the chunk's start to its target; zero for others.
+func velocity_of(body: Object) -> Vector3:
+	var i := vehicles.find(body)
+	if i < 0:
+		i = pedestrians.find(body)
+		if i < 0:
+			return Vector3.ZERO
+		i += vehicles.size()
+	if i >= _to.size():
+		return Vector3.ZERO
+	var span := float(_n) * step_dt
+	return Vector3(_to[i].x - _from[i].x, 0.0, _to[i].y - _from[i].y) / span
 
 
 func _pose_of(i: int) -> Vector3:

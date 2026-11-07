@@ -34,6 +34,8 @@ class Observation:
     """(m, 2) the stop lines ahead on the route whose light state is known: distance along
     the route from base_link's projection [m] and ``TrafficLightState``."""
     lidar: Optional[np.ndarray] = None         # (N, 3) float32 returns in the ego frame (no labels)
+    radar: Optional[np.ndarray] = None
+    """(N, 4) float32 radar detections: x, y, z in the ego frame and the range rate [m/s] (no labels)."""
     camera: Optional[bytes] = None             # the front camera's JPEG
     objects: Optional[List[Dict[str, Any]]] = None   # ground truth (privileged), ego frame, ``objects_in_ego``
     vehicle: Dict[str, float] = field(default_factory=dict)
@@ -47,9 +49,10 @@ class Observation:
 
     @classmethod
     def from_sample(cls, sample: Dict[str, Any], root: Path, lidar_mount: Sequence[float] = (0.0, 0.0, 0.0),
-                    load_camera: bool = False, vehicle: Optional[Dict[str, float]] = None) -> "Observation":
+                    load_camera: bool = False, vehicle: Optional[Dict[str, float]] = None,
+                    radar_mount: Sequence[float] = (0.0, 0.0, 0.0)) -> "Observation":
         """An exported sample (``samples.jsonl`` line of the dataset directory ``root``; the
-        run's ``meta.json`` has the LiDAR mount and the vehicle size)."""
+        run's ``meta.json`` has the sensor mounts and the vehicle size)."""
         ego = sample["ego"]
         goal = sample.get("goal")
         obs = cls(t=float(sample["t"]), speed=float(ego["speed"]), steering=float(ego["steering"]),
@@ -60,6 +63,9 @@ class Observation:
                   objects=sample.get("objects"), vehicle=dict(vehicle or {}))
         if sample.get("lidar"):
             obs.lidar = lidar_to_ego(np.load(Path(root) / sample["lidar"])["xyz"], lidar_mount)
+        if sample.get("radar"):
+            z = np.load(Path(root) / sample["radar"])
+            obs.radar = radar_to_ego(z["range"], z["azimuth"], z["elevation"], z["range_rate"], radar_mount)
         if load_camera and sample.get("camera"):
             obs.camera = (Path(root) / sample["camera"]).read_bytes()
         return obs
@@ -69,6 +75,15 @@ def lidar_to_ego(xyz: np.ndarray, mount: Sequence[float]) -> np.ndarray:
     """Sensor-frame points (x forward, y left, z up; the sensor mounted level, facing
     forward) -> the ego frame."""
     return (np.asarray(xyz, np.float32).reshape(-1, 3) + np.asarray(mount[:3], np.float32)).astype(np.float32)
+
+
+def radar_to_ego(rng, azimuth, elevation, range_rate, mount: Sequence[float]) -> np.ndarray:
+    """Sensor-frame polar detections (the sensor mounted level, facing forward) -> (N, 4)
+    float32: x, y, z in the ego frame and the range rate."""
+    r, a, e = (np.asarray(v, np.float64) for v in (rng, azimuth, elevation))
+    m = np.asarray(mount[:3], np.float64)
+    xyz = np.stack([r * np.cos(e) * np.cos(a), r * np.cos(e) * np.sin(a), r * np.sin(e)], 1) + m
+    return np.column_stack([xyz, np.asarray(range_rate, np.float64)]).astype(np.float32).reshape(-1, 4)
 
 
 def to_ego(x: float, y: float, yaw: float, px, py):
@@ -138,9 +153,11 @@ def vehicle_size(vp) -> Dict[str, float]:
 
 def observe(t: float, state, path, stop_lines, lights: Optional[Dict[int, int]] = None,
             lidar=None, lidar_mount: Sequence[float] = (0.0, 0.0, 0.0), camera=None, objects=None,
-            vehicle: Optional[Dict[str, float]] = None) -> Observation:
+            vehicle: Optional[Dict[str, float]] = None, radar=None,
+            radar_mount: Sequence[float] = (0.0, 0.0, 0.0)) -> Observation:
     """The observation at sim time ``t`` from the vehicle state, the dense route path and
-    the latest messages (``PointCloud``, ``CameraImage``, ``PerceivedObjects``; None when absent)."""
+    the latest messages (``PointCloud``, ``CameraImage``, ``PerceivedObjects``, ``RadarScan``;
+    None when absent)."""
     x, y, yaw = state.pose.xyyaw()
     route, goal = route_ahead(path, x, y, yaw)
     obs = Observation(t=t, speed=float(state.speed), steering=float(state.steering_angle),
@@ -148,6 +165,8 @@ def observe(t: float, state, path, stop_lines, lights: Optional[Dict[int, int]] 
                       lights=lights_ahead(path, stop_lines, lights, x, y), vehicle=dict(vehicle or {}))
     if lidar is not None:
         obs.lidar = lidar_to_ego(np.stack([lidar.x, lidar.y, lidar.z], 1), lidar_mount)
+    if radar is not None:
+        obs.radar = radar_to_ego(radar.range, radar.azimuth, radar.elevation, radar.range_rate, radar_mount)
     if camera is not None:
         obs.camera = camera.data.astype(np.uint8).tobytes()
     if objects is not None:

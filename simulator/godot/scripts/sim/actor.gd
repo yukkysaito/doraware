@@ -52,6 +52,13 @@ func pose_at(t: float) -> Vector3:
 		wrapf(float(a[3]) + s * da, -PI, PI))
 
 
+## The velocity (Godot world frame) at sim time t (central difference of the script).
+func velocity_at(t: float, h := 0.01) -> Vector3:
+	var a := pose_at(t - h)
+	var b := pose_at(t + h)
+	return Vector3(b.x - a.x, 0.0, b.y - a.y) / (2.0 * h)
+
+
 func move_to(t: float) -> void:
 	var p := pose_at(t)
 	transform = Transform3D(Basis(Vector3.UP, p.z), Vector3(p.x, 0.0, p.y))

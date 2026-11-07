@@ -21,6 +21,7 @@ const WorldWalls = preload("res://scripts/sim/world_walls.gd")
 const WorldGround = preload("res://scripts/sim/world_ground.gd")
 const Traffic = preload("res://scripts/sim/traffic.gd")
 const Lidar = preload("res://scripts/sim/lidar.gd")
+const Radar = preload("res://scripts/sim/radar.gd")
 const Gui = preload("res://scripts/gui/gui.gd")
 const Menu = preload("res://scripts/gui/menu.gd")
 
@@ -48,6 +49,8 @@ var world_ground: Node = null          # drivable ground of the scene's world (t
 var traffic: Node = null               # the world's NPC vehicles and pedestrians (sim/traffic.gd)
 var lidar: RefCounted = null           # sim/lidar.gd when the reset configured one
 var scan_pending := false              # the current step asked for a scan at its end
+var radar: RefCounted = null           # sim/radar.gd when the reset configured one
+var radar_pending := false             # the current step asked for a radar scan at its end
 var sense_pending := false             # ... or for any sensor (the camera too)
 var camera_on := false                 # GUI: the reset configured a vehicle camera
 var frames_drawn := 0                  # GUI: frames rendered (RenderingServer.frame_post_draw)
@@ -127,6 +130,7 @@ func _physics_process(_delta: float) -> void:
 				command = msg.get("command", {})
 				steps_left = int(msg.get("n", 1))
 				scan_pending = bool(msg.get("sense", false)) and lidar != null
+				radar_pending = bool(msg.get("sense", false)) and radar != null
 				sense_pending = bool(msg.get("sense", false))
 				if traffic != null and msg.has("traffic"):
 					traffic.set_target(msg["traffic"], steps_left)
@@ -210,6 +214,11 @@ func _send_state() -> void:
 	camera_after = -1
 	camera_wait = 0
 	sense_pending = false
+	if radar_pending and vehicle != null:
+		s["radar"] = radar.scan(vehicle, get_world_3d().direct_space_state, _velocity_of)
+		radar_pending = false
+		if gui != null:
+			gui.update_radar(s["radar"])
 	if scan_pending and vehicle != null:
 		s["lidar"] = lidar.scan(vehicle, get_world_3d().direct_space_state)
 		scan_pending = false
@@ -268,6 +277,11 @@ func _reset(msg: Dictionary) -> void:
 	keyboard_operator = bool(msg.get("keyboard_operator", false)) and gui != null
 	lidar = null
 	scan_pending = false
+	radar = null
+	radar_pending = false
+	if msg.has("radar"):
+		radar = Radar.new()
+		radar.setup(msg["radar"], int(msg.get("seed", 0)))
 	if msg.has("lidar"):
 		lidar = Lidar.new()
 		lidar.setup(msg["lidar"], int(msg.get("seed", 0)))
@@ -290,6 +304,7 @@ func _reset(msg: Dictionary) -> void:
 		traffic = Traffic.new()
 		traffic.name = "traffic"
 		add_child(traffic)
+		traffic.step_dt = dt
 		traffic.setup(scene["traffic"])     # first poses before the vehicle enters: no spurious contact
 	var init: Dictionary = msg.get("initial", {})
 	vehicle = Vehicle.new()
@@ -336,3 +351,13 @@ func _on_body_entered(body: Node) -> void:
 		contacts += 1
 		if not contact_names.has(String(body.name)):
 			contact_names.append(String(body.name))
+
+
+## A body's velocity (Godot world frame) for the radar's range rate: scripted actors from
+## their script, the traffic from its chunk's motion, everything else stands.
+func _velocity_of(c: Object) -> Vector3:
+	if c != null and c.has_method("velocity_at"):
+		return c.velocity_at(step_count * dt)
+	if traffic != null:
+		return traffic.velocity_of(c)
+	return Vector3.ZERO

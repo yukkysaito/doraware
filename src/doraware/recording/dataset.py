@@ -5,8 +5,8 @@ perception, prediction), one sample per sensor tick.
 
 Each run becomes ``<out>/<run name>/`` with
 
-* ``samples.jsonl``: one JSON line per tick with a camera frame or a LiDAR scan:
-  ``t`` [s, sim]; ``camera`` / ``lidar``: file names (or null); ``ego``: map pose
+* ``samples.jsonl``: one JSON line per tick with a camera frame, a LiDAR or a radar scan:
+  ``t`` [s, sim]; ``camera`` / ``lidar`` / ``radar``: file names (or null); ``ego``: map pose
   (x, y, yaw of base_link), speed, steering angle, acceleration; ``command``: the
   control command in force; ``objects``: ground truth in the **ego frame** (base_link:
   x forward, y left) with class, box, yaw and velocity; ``lights``: the light of every
@@ -17,7 +17,9 @@ Each run becomes ``<out>/<run name>/`` with
   e2e/observation.py``, built by the same functions as online): ``route`` (the route
   centreline ahead in the ego frame), ``goal`` (distance along it), ``lights_ahead``;
 * ``camera/<t>.jpg`` (as recorded), ``lidar/<t>.npz`` (``xyz`` float32 in the sensor
-  frame, ``label``, ``ring`` uint8, ``sensor_pose``);
+  frame, ``label``, ``ring`` uint8, ``sensor_pose``), ``radar/<t>.npz`` (``range``,
+  ``azimuth``, ``elevation``, ``range_rate`` float32 in the sensor frame, ``label``,
+  ``sensor_pose``);
 * ``meta.json``: the scenario, world, sensor configuration and counts.
 
 Runs record sensors when they are enabled (``simulation.sensors``), e.g.
@@ -42,7 +44,7 @@ import numpy as np
 import yaml
 
 from doraware.interfaces import (CameraImage, ControlCommand, PerceivedObjects, PlanningRequest, PointCloud,
-                                 TrafficLights, VehicleState, to_sec)
+                                 RadarScan, TrafficLights, VehicleState, to_sec)
 from doraware.planning.trajectory_planning.plugins.e2e.observation import (Observation, lights_ahead, objects_in_ego,
                                                                            route_ahead, stop_lines_of, to_ego,
                                                                            vehicle_size)
@@ -55,7 +57,7 @@ FUTURE_HORIZON = 5.0      # [s] (timing.trajectory_horizon)
 
 def export_run(run_dir: Path, out: Path) -> Dict:
     run_dir, out = Path(run_dir), Path(out)
-    d = read_topics(run_dir, {"camera_image": CameraImage, "lidar_points": PointCloud,
+    d = read_topics(run_dir, {"camera_image": CameraImage, "lidar_points": PointCloud, "radar_scan": RadarScan,
                               "vehicle_state": VehicleState, "ground_truth_objects": PerceivedObjects,
                               "traffic_lights": TrafficLights, "control_command": ControlCommand,
                               "planning_request": PlanningRequest})
@@ -65,7 +67,7 @@ def export_run(run_dir: Path, out: Path) -> Dict:
     st_t = np.array([to_sec(s.header.stamp) for s in states])
     st_xy = np.array([s.pose.xyyaw() for s in states])
     by_t = lambda msgs: {round(to_sec(m.header.stamp), 3): m for m in msgs}   # noqa: E731
-    cams, scans = by_t(d["camera_image"]), by_t(d["lidar_points"])
+    cams, scans, radars = by_t(d["camera_image"]), by_t(d["lidar_points"]), by_t(d["radar_scan"])
     objs, lights = by_t(d["ground_truth_objects"]), by_t(d["traffic_lights"])
     cmds = d["control_command"]
     cmd_t = np.array([to_sec(c.header.stamp) for c in cmds]) if cmds else np.zeros(0)
@@ -81,14 +83,16 @@ def export_run(run_dir: Path, out: Path) -> Dict:
     out.mkdir(parents=True, exist_ok=True)
     (out / "camera").mkdir(exist_ok=True)
     (out / "lidar").mkdir(exist_ok=True)
+    if radars:
+        (out / "radar").mkdir(exist_ok=True)
     n = 0
     with open(out / "samples.jsonl", "w", encoding="utf-8") as f:
-        for t in sorted(set(cams) | set(scans)):
+        for t in sorted(set(cams) | set(scans) | set(radars)):
             k = int(np.argmin(np.abs(st_t - t)))
             s = states[k]
             x, y, yaw = st_xy[k]
             name = f"{t:010.3f}"
-            sample = {"t": t, "camera": None, "lidar": None}
+            sample = {"t": t, "camera": None, "lidar": None, "radar": None}
             if t in cams:
                 (out / "camera" / f"{name}.jpg").write_bytes(cams[t].data.astype(np.uint8).tobytes())
                 sample["camera"] = f"camera/{name}.jpg"
@@ -99,6 +103,13 @@ def export_run(run_dir: Path, out: Path) -> Dict:
                                     label=pc.label, ring=pc.ring,
                                     sensor_pose=np.array([p.position.x, p.position.y, p.position.z, p.yaw]))
                 sample["lidar"] = f"lidar/{name}.npz"
+            if t in radars:
+                rs = radars[t]
+                p = rs.sensor_pose
+                np.savez_compressed(out / "radar" / f"{name}.npz", range=rs.range, azimuth=rs.azimuth,
+                                    elevation=rs.elevation, range_rate=rs.range_rate, label=rs.label,
+                                    sensor_pose=np.array([p.position.x, p.position.y, p.position.z, p.yaw]))
+                sample["radar"] = f"radar/{name}.npz"
             sample["ego"] = {"x": x, "y": y, "yaw": yaw, "speed": s.speed, "steering": s.steering_angle,
                              "acceleration": s.acceleration.x}
             if len(cmd_t):
@@ -136,23 +147,25 @@ def export_run(run_dir: Path, out: Path) -> Dict:
     meta = {"run": str(run_dir), "scenario": scen.get("scenario_id", run_dir.name),
             "outcome": result.get("outcome"),
             "world": scen.get("world", ""), "attribution": scen.get("attribution", []), "samples": n,
-            "cameras": len(cams), "scans": len(scans),
+            "cameras": len(cams), "scans": len(scans), "radar_scans": len(radars),
             "sensors": (cfg.get("simulation") or {}).get("sensors", {}),
             "future": {"step": FUTURE_STEP, "horizon": FUTURE_HORIZON},
             "vehicle": vehicle_size(d["planning_request"][0].vehicle) if d["planning_request"] else {},
-            "frames": {"objects": "ego (base_link: x forward, y left)", "lidar": "sensor (x forward, y left, z up)"}}
+            "frames": {"objects": "ego (base_link: x forward, y left)", "lidar": "sensor (x forward, y left, z up)",
+                       "radar": "sensor (polar: azimuth + left, elevation + up)"}}
     (out / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return meta
 
 
 def training_samples(dataset_dir: Path, step: float):
-    """(Observation, future positions (n, 2)) of every sample with a LiDAR scan or a camera
-    frame of an exported run, the future at ``step`` apart (as exported: ``FUTURE_STEP``)."""
+    """(Observation, future positions (n, 2)) of every sample with a sensor measurement
+    of an exported run, the future at ``step`` apart (as exported: ``FUTURE_STEP``)."""
     dataset_dir = Path(dataset_dir)
     meta = json.loads((dataset_dir / "meta.json").read_text())
     if abs(float(meta["future"]["step"]) - step) > 1e-9:
         raise ValueError(f"{dataset_dir}: future step {meta['future']['step']} s, the policy needs {step} s")
     mount = ((meta.get("sensors") or {}).get("lidar") or {}).get("mount", [0.0, 0.0, 0.0])
+    radar_mount = ((meta.get("sensors") or {}).get("radar") or {}).get("mount", [0.0, 0.0, 0.0])
     vehicle = meta.get("vehicle") or {}
     with open(dataset_dir / "samples.jsonl", encoding="utf-8") as f:
         for line in f:
@@ -160,7 +173,7 @@ def training_samples(dataset_dir: Path, step: float):
             if "route" not in sample:
                 continue                      # no route observation (no lane map)
             future = np.array([[p[1], p[2]] for p in sample["future"]]).reshape(-1, 2)
-            yield Observation.from_sample(sample, dataset_dir, mount, vehicle=vehicle), future
+            yield Observation.from_sample(sample, dataset_dir, mount, vehicle=vehicle, radar_mount=radar_mount), future
 
 
 def train(policy: str, datasets: List[Path], out: Path, params: Optional[dict] = None,

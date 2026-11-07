@@ -35,6 +35,7 @@ policy sees in closed loop exactly what it was trained on. Ego frame = base_link
 | `goal` | distance along the route to the goal [m] |
 | `lights` | the stop lines ahead on the route whose light is known: distance [m], `TrafficLightState` (ground truth, `traffic_lights`) |
 | `lidar` | the LiDAR returns in the ego frame (no labels), when the policy needs it |
+| `radar` | the radar detections: x, y, z in the ego frame and the range rate (no labels), when the policy needs it |
 | `camera` | the front camera's JPEG (needs `--gui`), when the policy needs it |
 | `objects` | ground truth objects in the ego frame (privileged), when the policy needs it |
 | `vehicle` | the ego's size: base_link to the front / rear bumpers, width, wheel base |
@@ -44,7 +45,7 @@ policy sees in closed loop exactly what it was trained on. Ego frame = base_link
 ```python
 class Policy(Protocol):
     step: float        # [s] spacing of the predicted positions
-    needs: Set[str]    # subset of {"lidar", "camera", "objects", "traffic_lights"}
+    needs: Set[str]    # subset of {"lidar", "radar", "camera", "objects", "traffic_lights"}
     def predict(self, obs: Observation) -> np.ndarray: ...   # (n, 2) ego-frame positions at step, 2 step, ...
 ```
 
@@ -63,7 +64,8 @@ state, the control command, ground truth objects in the ego frame, the route's l
 states, the observation fields (`route`, `goal`, `lights_ahead`) and the label
 `future`: the ego's actual positions and yaws in its ego frame every 0.5 s for 5 s (the
 trajectory horizon; shorter at the end of a run). Sensor data goes to files
-(`camera/*.jpg`, `lidar/*.npz` in the sensor frame with labels and rings), the run's
+(`camera/*.jpg`, `lidar/*.npz` in the sensor frame with labels and rings, `radar/*.npz` in polar
+form with labels), the run's
 scenario, outcome, sensor configuration and vehicle size to `meta.json`.
 `doraware dataset train` uses only runs whose outcome is `goal_reached` (an expert
 demonstration; `--include-failed` overrides).

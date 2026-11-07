@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Protocol, Sequence, Tuple
 import numpy as np
 
 from doraware.interfaces import (CameraImage, ControlCommand, LaneMap, OperatorInput, PerceivedObjects, PointCloud,
+                                 RadarScan,
                                  SimulationScene,
                                  VehicleSignalCommand, VehicleSignalStatus, VehicleState)
 
@@ -46,6 +47,7 @@ class SimFrame:
     operator: Optional[OperatorInput] = None # controls of a GUI input device (keyboard_operator), else None
     point_cloud: Optional[PointCloud] = None # a LiDAR scan at the end of a step that asked for one
     camera_image: Optional[CameraImage] = None   # a camera frame at the end of a step that asked for one
+    radar_scan: Optional[RadarScan] = None   # a radar scan at the end of a step that asked for one
 
 
 @dataclass
@@ -100,7 +102,7 @@ class SimulatorBackend(Protocol):
         """Apply ``command`` for ``n`` physics steps; ``signals`` is latched (None = keep).
         ``traffic``: the traffic's poses at the end of these steps (moved there linearly).
         ``sense``: take the sensors' measurements at the end (``SimFrame.point_cloud``,
-        ``camera_image``); ``n = 0`` with ``sense`` measures at the current instant."""
+        ``camera_image``, ``radar_scan``); ``n = 0`` with ``sense`` measures at the current instant."""
 
     def send_viz(self, viz: VizFrame) -> None:
         """Update the GUI overlay (no-op when headless)."""

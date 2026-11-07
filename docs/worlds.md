@@ -129,6 +129,11 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   what the physics has: the ground (sidewalks and blocks are raised for display only, so their
   points are at road level), building walls, tree trunks and poles to 3 m (no crowns), the
   traffic's boxes and the vehicles' boxes.
+* **Radar** (`--set simulation.sensors.radar.enabled=true`; `[V]` shows the detections, red closing,
+  blue opening) on the front bumper: a 90 x 10 degree fan of rays against the same bodies but the
+  ground, each hit a detection with range, azimuth, elevation and the range rate from the hit body's
+  velocity (the traffic's, a scripted actor's; walls stand) minus the sensor's; seeded noise (0.15 m,
+  0.3 / 0.5 degrees, 0.1 m/s by default) and 5 % dropout. No radar cross section, multipath or ghosts.
 * **Limits**: vehicles keep to lane centre lines (no swerving, no passing on two-lane roads: they
   wait behind a stopped ego vehicle there); a vehicle already turning through a junction when the
   ego vehicle comes does not stop for it (as on a real road, the ego has to wait); signals are fixed-time (no actuation); pedestrians cross
@@ -153,13 +158,13 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Pedestrians | rigged, animated human meshes | procedural people with clothes and a walking swing (no rig) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
-| Sensors | RGB, depth, segmentation cameras, LiDAR, semantic LiDAR, radar, GNSS, IMU, DVS, optical flow | RGB camera (GUI), LiDAR with range noise and dropout, ground truth objects and signal states |
+| Sensors | RGB, depth, segmentation cameras, LiDAR, semantic LiDAR, radar, GNSS, IMU, DVS, optical flow | RGB camera (GUI; pixel noise), LiDAR with range noise and dropout, radar (range, angles, range rate; noise, dropout), ground truth objects and signal states |
 | Determinism | synchronous mode; the Traffic Manager is deterministic with a seed | lockstep simulation, a seeded traffic model and sensors: a run repeats exactly |
 | Footprint | Unreal Engine: a GPU with several GB of memory, tens of GB on disk | Godot 4 (a 140 MB binary) and Python; the town is generated in seconds |
 
 What is left to reach CARLA's level, in order: benches, bins, bus stops and other props; textured
-building facades; rigged pedestrians; two-wheelers; radar and more camera types (depth,
-segmentation); curved roads and other junction types.
+building facades; rigged pedestrians; two-wheelers; more camera types (depth, segmentation) and
+lens effects (distortion, motion blur, exposure); curved roads and other junction types.
 
 ## Data and licences (read before using a world)
 

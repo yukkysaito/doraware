@@ -513,7 +513,7 @@ func _build_help() -> void:
 	keys.text = ("\n[1] top   [2] chase   [3] free   [4] overview   (again: reset view)\n"
 		+ "mouse   drag  rotate   middle / Shift+drag  pan   wheel  zoom\n"
 		+ "free    W A S D  Q / E  move   Shift  faster\n"
-		+ "[G] grid   [L] LiDAR points   [M] lane map   [H] help   [Esc] menu (when started with `doraware`)")
+		+ "[G] grid   [L] LiDAR points   [V] radar   [M] lane map   [H] help   [Esc] menu (when started with `doraware`)")
 	v.add_child(keys)
 	_drive_keys = _style_label(Label.new(), 12, TEXT)
 	_drive_keys.text = ("drive   ↑ / ↓  accelerator / brake\n"

@@ -50,6 +50,8 @@ var _lanes_mi: MeshInstance3D = null   # the lane map overlay (off over a world:
 var _object_labels := Node3D.new()
 var _points_mesh := ArrayMesh.new()       # the last LiDAR scan (sim/lidar.gd), [L] toggles it
 var _points_mi := MeshInstance3D.new()
+var _radar_mesh := ArrayMesh.new()        # the last radar scan (sim/radar.gd), [V] toggles it
+var _radar_mi := MeshInstance3D.new()
 const POINT_COLORS := [Color(0.8, 0.8, 0.8), Color(0.35, 0.4, 0.45), Color(0.3, 0.85, 1.0), Color(1.0, 0.75, 0.2),
 	Color(1.0, 0.3, 0.5), Color(0.7, 0.5, 1.0)]
 var _trail: Array[Vector3] = []           # world points of the rear axle
@@ -85,6 +87,14 @@ func _ready() -> void:
 	pm.point_size = 2.5
 	_points_mi.material_override = pm
 	world.add_child(_points_mi)
+	_radar_mi.layers = WorldView.OVERLAY
+	_radar_mi.mesh = _radar_mesh
+	_radar_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var rm := pm.duplicate() as StandardMaterial3D
+	rm.point_size = 9.0
+	rm.no_depth_test = true            # detections behind a car's surface still show
+	_radar_mi.material_override = rm
+	world.add_child(_radar_mi)
 	add_child(rig)
 	add_child(hud)
 	add_child(operator)
@@ -136,6 +146,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_points_mi.visible = not _points_mi.visible
 			KEY_M:
 				_lanes_mi.visible = not _lanes_mi.visible
+			KEY_V:
+				_radar_mi.visible = not _radar_mi.visible
 
 
 ## Reset: rebuild the world, the car model and the actor models for the new scene.
@@ -270,6 +282,32 @@ func update_points(scan: Dictionary) -> void:
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_COLOR] = cols
 	_points_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arr)
+
+
+## The last radar scan (sim/radar.gd) as large points: red closing, blue opening (beyond
+## 0.5 m/s of range rate), white standing.
+func update_radar(scan: Dictionary) -> void:
+	_radar_mesh.clear_surfaces()
+	var rr := Marshalls.base64_to_raw(str(scan.get("range", ""))).to_float32_array()
+	if rr.is_empty():
+		return
+	var az := Marshalls.base64_to_raw(str(scan.get("azimuth", ""))).to_float32_array()
+	var el := Marshalls.base64_to_raw(str(scan.get("elevation", ""))).to_float32_array()
+	var rate := Marshalls.base64_to_raw(str(scan.get("range_rate", ""))).to_float32_array()
+	var pose: Array = scan.get("pose", [0, 0, 0, 0])
+	var xf := Transform3D(Basis(Vector3.UP, float(pose[3])), Vector3(float(pose[0]), float(pose[1]), float(pose[2])))
+	var verts := PackedVector3Array()
+	var cols := PackedColorArray()
+	for i in rr.size():
+		var c := cos(el[i])
+		verts.append(xf * Vector3(rr[i] * c * cos(az[i]), rr[i] * sin(el[i]), -rr[i] * c * sin(az[i])))
+		cols.append(Color(1.0, 0.25, 0.2) if rate[i] < -0.5 else (Color(0.3, 0.55, 1.0) if rate[i] > 0.5
+			else Color(0.95, 0.95, 0.95)))
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_COLOR] = cols
+	_radar_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_POINTS, arr)
 
 
 ## Signal states of the world's traffic (group -> [vehicle, pedestrian]; those that changed).

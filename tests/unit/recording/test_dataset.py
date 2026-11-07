@@ -6,6 +6,7 @@ import numpy as np
 from mcap.writer import Writer
 
 from doraware.interfaces import (CameraImage, ControlCommand, Header, PerceivedObjects, PlanningRequest, PointCloud,
+                                 RadarScan,
                                  Pose, Route, TrafficLights, Twist, Vector3, VehicleState, codec, to_ns)
 from doraware.recording.dataset import export_run
 
@@ -41,6 +42,9 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     msgs.append(("lidar_points", PointCloud(header=Header(stamp=to_ns(t)), x=np.ones(3, np.float32),
                                             y=np.zeros(3, np.float32), z=np.zeros(3, np.float32),
                                             ring=np.zeros(3, np.uint8), label=np.ones(3, np.uint8))))
+    msgs.append(("radar_scan", RadarScan(header=Header(stamp=to_ns(t)), range=np.array([20.0], np.float32),
+                                         azimuth=np.array([0.1], np.float32), elevation=np.zeros(1, np.float32),
+                                         range_rate=np.array([-2.0], np.float32), label=np.array([3], np.uint8))))
     msgs.append(("ground_truth_objects", PerceivedObjects(
         header=Header(stamp=to_ns(t)), object_id=np.array([5]), classification=np.array([1], np.int8),
         class_probability=np.ones(1), existence_probability=np.ones(1), x=np.array([10.0]), y=np.array([12.0]),
@@ -52,7 +56,7 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     run.mkdir()
     _write(run / "recording.mcap", sorted(msgs, key=lambda m: m[1].header.stamp))
     meta = export_run(run, tmp_path / "ds")
-    assert meta["samples"] == 1 and meta["cameras"] == 1 and meta["scans"] == 1
+    assert meta["samples"] == 1 and meta["cameras"] == 1 and meta["scans"] == 1 and meta["radar_scans"] == 1
     assert set(meta["vehicle"]) == {"front", "rear", "width", "wheel_base"}     # for the e2e observation
     s = json.loads((tmp_path / "ds" / "samples.jsonl").read_text().splitlines()[0])
     assert s["ego"]["y"] == 2.0 and s["command"]["acceleration"] == 0.1
@@ -66,3 +70,5 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     assert (tmp_path / "ds" / s["camera"]).read_bytes() == bytes([0xFF, 0xD8, 0xFF, 0xD9])
     z = np.load(tmp_path / "ds" / s["lidar"])
     assert z["xyz"].shape == (3, 3) and z["label"].tolist() == [1, 1, 1]
+    r = np.load(tmp_path / "ds" / s["radar"])
+    assert r["range"].tolist() == [20.0] and r["range_rate"].tolist() == [-2.0] and r["label"].tolist() == [3]

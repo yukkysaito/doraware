@@ -43,8 +43,8 @@ verified in closed loop on a simulated vehicle, reproducibly.
 |---|---|---|
 | Planning | State Lattice planner plugin (parking), path → time-based trajectory generation, trajectory planner node for trajectory-output planners with an online lane-following reference plugin (lanes, route; follows lead vehicles, stops for objects and at red lights, passes stopped obstacles through a free neighbour lane but queues at lights), turn indicator / hazard light decision; autonomous routes through the generated town among its traffic (`configs/town.yaml`) | Diffusion Planner and other learned planners, discretionary lane changes |
 | Control | LTV-MPC plugin (OSQP): acceleration and front-wheel steering, gear manager, delay compensation, safe fallback | |
-| Localization / Perception | perception message contract (`PerceivedObjects`); the simulator publishes ground truth in it, and the GUI draws any perception output; a simulated LiDAR (`simulation.sensors.lidar`: ray-cast point clouds with semantic labels, `PointCloud`) and front camera (`simulation.sensors.camera`, GUI runs: `CameraImage`) | localization, perception, sensor noise and more sensors |
-| Simulation | Godot 4.7 backend: planar vehicle with tire model, actuator delays and limits, gears, turn indicators and hazard lights, collisions, scripted traffic participants, ground truth objects, deterministic lockstep, 3D GUI; city worlds from PLATEAU 3D city models (terrain, bridges, measured and estimated elevated roads; Kamata, Tokyo Ryutsu Center, Nishi-Shinjuku), the vehicle follows the ground and grades; a generated city (doraware Town: lane graph, markings, signals, sidewalks, street trees) with reactive traffic (NPC vehicles that follow, stop at signals, yield at junctions and change lanes; pedestrians that cross on the walk signal) | sensors (camera, LiDAR), traffic in the PLATEAU worlds, signal states for the planners |
+| Localization / Perception | perception message contract (`PerceivedObjects`); the simulator publishes ground truth in it, and the GUI draws any perception output; a simulated LiDAR (`simulation.sensors.lidar`: ray-cast point clouds with semantic labels, range noise and dropout, `PointCloud`), front radar (`simulation.sensors.radar`: range, azimuth, elevation, range rate with noise, `RadarScan`) and front camera (`simulation.sensors.camera`, GUI runs: `CameraImage`, optional pixel noise) | localization, perception, more camera types and lens effects |
+| Simulation | Godot 4.7 backend: planar vehicle with tire model, actuator delays and limits, gears, turn indicators and hazard lights, collisions, scripted traffic participants, ground truth objects, deterministic lockstep, 3D GUI; city worlds from PLATEAU 3D city models (terrain, bridges, measured and estimated elevated roads; Kamata, Tokyo Ryutsu Center, Nishi-Shinjuku), the vehicle follows the ground and grades; a generated city (doraware Town: lane graph, markings, signals, sidewalks, street trees) with reactive traffic (NPC vehicles that follow, stop at signals, yield at junctions and change lanes; pedestrians that cross on the walk signal) | traffic in the PLATEAU worlds |
 | Manual driving | keyboard driving in the GUI through a device-independent `OperatorInput` and a teleop node (same commands as the controller), scripted operators for reproducible drives | joystick / steering wheel devices |
 | Evaluation | closed-loop scenario suites, regression baseline, MCAP recording, replay | |
 
@@ -71,7 +71,7 @@ doraware run --config configs/town.yaml --scenario T2 --gui        # autonomous 
 doraware run --config configs/town_parking.yaml --scenario P3 --gui   # parking in the town's lot among parked cars
 doraware run --config configs/town.yaml --suite random --random 50 --gui \
   --set simulation.sensors.camera.enabled=true simulation.sensors.lidar.enabled=true   # collect data on random routes
-doraware dataset export results/runs/<run>/* --out data/town_ds   # camera, LiDAR, ego, ground truth, future path
+doraware dataset export results/runs/<run>/* --out data/town_ds   # camera, LiDAR, radar, ego, ground truth, future path
 doraware dataset train --policy knn data/town_ds/* --out results/models/knn.npz   # a baseline driving policy
 doraware run --config configs/town_e2e.yaml --scenario T1 T2 T3 T4   # ... evaluated in closed loop (docs/e2e.md)
 doraware regression                                                # compare with tests/regression/baseline.json
@@ -207,7 +207,7 @@ src/doraware/
   planning/        path_planning/ (node + registry, plugins/state_lattice), trajectory_generation/,
                    trajectory_planning/ (node + registry, plugins/path_pipeline, lane_follow, e2e), signals/
   control/         controller node + registry, gear manager, delay compensation, plugins/mpc
-  simulation/      sim bridge node, lockstep coordinator, backend contract + registry, traffic/ (NPCs), plugins/godot
+  simulation/      sim bridge node, lockstep coordinator, sensor noise, backend contract + registry, traffic/ (NPCs), plugins/godot
   evaluation/      evaluator node, metrics, judge, scenarios/ (sources + registry), suite/ (runner, regression)
   maps/            map loaders (Lanelet2 OSM, OpenDRIVE, yaml -> LaneMap) + registry
   worlds/          world sources (city models -> simulator worlds) + registry, plugins/plateau, plugins/town

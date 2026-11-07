@@ -77,7 +77,9 @@ Localization and perception are not implemented yet; of sensing, the simulator h
 (`simulation.sensors.lidar`: ray casts into the physics world, published as `PointCloud` on
 `sim_bridge/lidar_points` at `planner_hz`, headless too) and a front camera
 (`simulation.sensors.camera`: rendered by the GUI, so it needs `--gui`; `CameraImage` on
-`sim_bridge/camera_image` at `planner_hz`). The simulator
+`sim_bridge/camera_image` at `planner_hz`) and a front radar (`simulation.sensors.radar`: ray
+casts with the range rate from the hit body's velocity, noise and dropout; `RadarScan` on
+`sim_bridge/radar_scan` at `planner_hz`, headless too). The simulator
 currently provides ground truth in the contracts those components will use:
 `VehicleState`, and `PerceivedObjects` on `sim_bridge/ground_truth_objects`
 (at `planner_hz`). The planner receives the map directly. A perception node's
@@ -101,7 +103,7 @@ src/doraware/
     signals/                 turn indicator / hazard light decision node
   control/               controller node + registry.py, gear manager, delay compensation
     plugins/mpc/             LTV-MPC trajectory follower: model, reference, QP, modes
-  simulation/            sim bridge node, lockstep coordinator, ground truth, backend contract + registry.py
+  simulation/            sim bridge node, lockstep coordinator, ground truth, sensor noise, backend contract + registry.py
     traffic/                 NPC vehicles and pedestrians on a world's lane graph (stepped by the sim bridge)
     plugins/godot/           Godot backend: process, protocol, frame conversion
   teleop/                manual driving: teleop node (OperatorInput -> commands), scripted/ operator node
@@ -172,6 +174,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `TrafficLights` | the state (`TrafficLightState`: unknown, green, yellow, red) of the light governing each stop line, keyed by the `LaneMap` lane id ending at it; the simulator publishes ground truth on `sim_bridge/traffic_lights` at `planner_hz` (empty without a world with signals), so traffic light recognition can replace it |
 | `CameraImage` (`sensing`) | a camera frame: JPEG bytes, size, horizontal field of view, the camera's map pose at the stamp (frame `camera`) |
 | `PointCloud` (`sensing`) | a LiDAR scan: points in the sensor frame (`lidar`: x forward, y left, z up; float32), `ring` (beam), `label` (`PointLabel`: what a simulated ray hit; UNKNOWN from a real sensor), the sensor's map pose at the stamp |
+| `RadarScan` (`sensing`) | a radar scan: detections in polar form in the sensor frame (`radar`): `range`, `azimuth` (+ left), `elevation`, `range_rate` (radial, negative = closing; float32), `label` (`PointLabel`), the sensor's map pose at the stamp; no ground returns, RCS, multipath or ghosts |
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |
 | `VehicleParameters` | Autoware VehicleInfo geometry + mass, CoG, yaw inertia, friction, actuator limits |
 | `OccupancyGrid` | row-major `data[iy*width+ix]`, resolution, origin |
@@ -315,14 +318,20 @@ A `step` may carry `"sense": true` (the sim bridge asks for a scan at its planne
 pose}`, base64 little-endian float32 `x, y, z` triples in the sensor frame and uint8 labels and
 rings, and the sensor pose `[x, y, z, rot_y]` (Godot frame). The scan is instantaneous at the end
 of the step (`scripts/sim/lidar.gd`: one ray per beam and azimuth against the walls, obstacles,
-actors, traffic and the world's ground, else the level plane; no noise, no motion distortion).
+actors, traffic and the world's ground, else the level plane; seeded range noise and dropout, no
+motion distortion). With a `radar` in the reset (`fov_azimuth`, `fov_elevation`, `azimuth_step`,
+`elevation_rows`, `range`, `mount`, the noise keys), the state has `radar`: `{n, range, azimuth,
+elevation, range_rate, label, pose}` (base64 float32 / uint8; `scripts/sim/radar.gd`: a fan of rays
+against the same bodies but the ground; the range rate from the hit body's velocity, scripted actors
+from their script and the traffic from its chunk's linear motion, minus the sensor's own velocity).
 With a `camera` in the reset (`width`, `height`, `fov_deg`, `mount`, `quality`; GUI only, a
 headless reset with one fails), the state has `camera`: `{jpeg, width, height, fov, pose}`. The
 step arms the camera (`gui/sensor_camera.gd`), which is placed at the body's pose after the physics
 step and drawn with that frame; the reply waits for that frame's draw
 (`RenderingServer.frame_post_draw`; after 200 ticks without one, e.g. a hidden window, it goes without
-the frame) and reads it: the frame shows the scene at the end of the step.
-Overlays (paths, markers, LiDAR points) are on visual layer 2, which the camera does not see.
+the frame) and reads it: the frame shows the scene at the end of the step; the sim bridge adds the
+camera's pixel noise (`noise_std`, `simulation/sensor_noise.py`, seeded) before publishing it.
+Overlays (paths, markers, LiDAR points, radar detections) are on visual layer 2, which the camera does not see.
 
 `state`: `{"type":"state","step","time","x","z","rot_y","y","pitch","ground_misses","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`
 (`v_local`, `accel_local`: rear-axle point in vehicle local axes; `y`: height of the

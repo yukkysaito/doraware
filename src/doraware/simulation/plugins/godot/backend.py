@@ -21,7 +21,7 @@ def to_frame(state: Dict[str, Any]) -> SimFrame:
                     step_wall_time=float(state.get("step_wall_time", 0.0)),
                     ground_misses=int(state.get("ground_misses", 0)),
                     operator=gf.state_to_operator(state), point_cloud=gf.state_to_point_cloud(state),
-                    camera_image=gf.state_to_camera_image(state))
+                    camera_image=gf.state_to_camera_image(state), radar_scan=gf.state_to_radar_scan(state))
 
 
 CAMERAS = {"top": 0, "chase": 1, "free": 2, "overview": 3}    # gui/camera_rig.gd modes
@@ -42,6 +42,8 @@ class GodotBackend:
         self.keyboard_operator = bool(cfg["simulation"].get("keyboard_operator", False))
         lidar = dict((cfg["simulation"].get("sensors") or {}).get("lidar") or {})
         self.lidar = {k: v for k, v in lidar.items() if k != "enabled"} if lidar.get("enabled") else None
+        radar = dict((cfg["simulation"].get("sensors") or {}).get("radar") or {})
+        self.radar = {k: v for k, v in radar.items() if k != "enabled"} if radar.get("enabled") else None
         camera = dict((cfg["simulation"].get("sensors") or {}).get("camera") or {})
         self.camera = {k: v for k, v in camera.items() if k != "enabled"} if camera.get("enabled") else None
         env = dict(cfg["simulation"].get("environment") or {})
@@ -64,7 +66,8 @@ class GodotBackend:
         self._signals = dict(traffic.frame.signals) if traffic is not None else {}
         return to_frame(self.sim.reset(scene, self.actuator, self.physics_hz, seed, world=world,
                                        keyboard_operator=self.keyboard_operator, traffic=traffic,
-                                       lidar=self.lidar, camera=self.camera, environment=self.environment))
+                                       lidar=self.lidar, camera=self.camera, environment=self.environment,
+                                       radar=self.radar))
 
     def step(self, n: int, command: ControlCommand, signals: Optional[VehicleSignalCommand] = None,
              traffic: Optional[TrafficFrame] = None, sense: bool = False) -> SimFrame:
@@ -75,7 +78,7 @@ class GodotBackend:
             poses = gf.traffic_poses(traffic, signals=changed)
         return to_frame(self.sim.step(n, command.target_acceleration, command.target_steering_angle,
                                       int(command.gear_request), bool(command.emergency_stop), signals, poses,
-                                      sense and (self.lidar is not None or self.camera is not None)))
+                                      sense and any(s is not None for s in (self.lidar, self.camera, self.radar))))
 
     def send_viz(self, viz: VizFrame) -> None:
         if not self.headless:

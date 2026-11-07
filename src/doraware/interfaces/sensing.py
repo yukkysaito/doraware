@@ -25,7 +25,8 @@ class CameraImage:
     z up at the optical centre; the image's up is z): ``encoding`` "jpeg" bytes in ``data``,
     ``width`` x ``height`` pixels, horizontal field of view ``fov`` [rad]; ``sensor_pose``:
     the camera in the map frame at the stamp. A simulated frame is rendered at that instant
-    (the GUI's renderer: no lens distortion, no noise, no motion blur)."""
+    (the GUI's renderer: no lens distortion, no motion blur), with Gaussian pixel noise when
+    configured (``simulation.sensors.camera.noise_std``)."""
     header: Header = field(default_factory=Header)
     sensor_pose: Pose = field(default_factory=Pose)
     width: int = 0
@@ -42,11 +43,32 @@ class PointCloud:
     channel (``ring``, 0 = lowest beam) and, from the simulator, a semantic ``label``
     (:class:`PointLabel`; a real sensor would leave it UNKNOWN). ``sensor_pose``: the
     sensor in the map frame at the stamp (its height above the map's z = 0 included).
-    A simulated scan is taken at an instant (no motion distortion) and has no noise."""
+    A simulated scan is taken at an instant (no motion distortion); its noise is
+    configured (``simulation.sensors.lidar``: range noise, dropout)."""
     header: Header = field(default_factory=Header)
     sensor_pose: Pose = field(default_factory=Pose)
     x: F32Array = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
     y: F32Array = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
     z: F32Array = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
     ring: U8Array = field(default_factory=lambda: np.zeros(0, dtype=np.uint8))
+    label: U8Array = field(default_factory=lambda: np.zeros(0, dtype=np.uint8))
+
+
+@dataclass
+class RadarScan:
+    """A radar scan at ``header.stamp``: detections in the sensor frame (``header.frame_id``
+    "radar": x forward, y left, z up, origin at the sensor) in polar form, one entry per
+    detection in parallel arrays: ``range`` [m], ``azimuth`` [rad] (+ left of x),
+    ``elevation`` [rad] (+ up), ``range_rate`` [m/s] (the radial speed relative to the
+    sensor; negative = closing) and, from the simulator, a semantic ``label``
+    (:class:`PointLabel`; a real sensor would leave it UNKNOWN). ``sensor_pose``: the
+    sensor in the map frame at the stamp. A simulated scan is taken at an instant; the
+    ground is not reported; noise and dropout are configured (``simulation.sensors.radar``).
+    No radar cross section, no multipath or ghost targets."""
+    header: Header = field(default_factory=Header)
+    sensor_pose: Pose = field(default_factory=Pose)
+    range: F32Array = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
+    azimuth: F32Array = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
+    elevation: F32Array = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
+    range_rate: F32Array = field(default_factory=lambda: np.zeros(0, dtype=np.float32))
     label: U8Array = field(default_factory=lambda: np.zeros(0, dtype=np.uint8))
