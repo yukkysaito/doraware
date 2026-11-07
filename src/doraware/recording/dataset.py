@@ -30,6 +30,16 @@ Runs record sensors when they are enabled (``simulation.sensors``), e.g.
 
 trains a built-in e2e policy (``planning.trajectory_planner.e2e``) on exported runs:
 each sample with its ``future`` positions as the label.
+
+    doraware dataset export results/runs/<policy runs>/* --relabel lane_follow --out data/dagger
+
+relabels the runs of a policy for DAgger: an expert trajectory planner (a registered
+one, with the run's configuration) replays the recorded vehicle states, ground truth
+objects and light states tick by tick and plans from each state; its plan over the
+future horizon replaces the driven ``future`` (kept as ``future_driven``). Such
+samples teach what to do in the states the policy itself got into, also in runs that
+failed (``meta.json`` ``labels``: ``expert:<name>``, so ``train`` uses them whatever the
+outcome).
 """
 from __future__ import annotations
 
@@ -43,7 +53,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import yaml
 
-from doraware.interfaces import (CameraImage, ControlCommand, PerceivedObjects, PlanningRequest, PointCloud,
+from doraware.interfaces import (CameraImage, ControlCommand, PerceivedObjects, PlanningRequest, PointCloud, to_ns,
                                  RadarScan, TrafficLights, VehicleState, to_sec)
 from doraware.planning.trajectory_planning.plugins.e2e.observation import (Observation, lights_ahead, objects_in_ego,
                                                                            route_ahead, stop_lines_of, to_ego,
@@ -55,7 +65,34 @@ FUTURE_STEP = 0.5         # [s]
 FUTURE_HORIZON = 5.0      # [s] (timing.trajectory_horizon)
 
 
-def export_run(run_dir: Path, out: Path) -> Dict:
+def _expert(name: str, run_dir: Path):
+    """The trajectory planner ``name`` with the run's configuration (its ``config.yaml``,
+    else the defaults)."""
+    from doraware.core.config import load_config
+    from doraware.planning.trajectory_planning.registry import TRAJECTORY_PLANNERS
+    cfg = yaml.safe_load((run_dir / "config.yaml").read_text()) if (run_dir / "config.yaml").is_file() \
+        else load_config()
+    section = cfg["planning"]["trajectory_planner"]
+    return TRAJECTORY_PLANNERS.create_from_section({"type": name, name: section[name]}, cfg)
+
+
+def _future_of(traj, x: float, y: float, yaw: float) -> List[list]:
+    """A Trajectory's positions every FUTURE_STEP for FUTURE_HORIZON in the ego frame of
+    (x, y, yaw): [[t, x, y, yaw], ...] like the driven future."""
+    out = []
+    for h in np.arange(FUTURE_STEP, FUTURE_HORIZON + 1e-9, FUTURE_STEP):
+        k = int(round(h / traj.time_step))
+        if k >= len(traj.x):
+            break
+        fx, fy = to_ego(x, y, yaw, traj.x[k], traj.y[k])
+        out.append([round(float(h), 3), float(fx), float(fy),
+                    float((traj.yaw[k] - yaw + math.pi) % (2 * math.pi) - math.pi)])
+    return out
+
+
+def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
+    """Export one run (see the module doc); ``relabel``: the name of an expert trajectory
+    planner whose plans become the samples' ``future`` (DAgger)."""
     run_dir, out = Path(run_dir), Path(out)
     d = read_topics(run_dir, {"camera_image": CameraImage, "lidar_points": PointCloud, "radar_scan": RadarScan,
                               "vehicle_state": VehicleState, "ground_truth_objects": PerceivedObjects,
@@ -80,6 +117,12 @@ def export_run(run_dir: Path, out: Path) -> Dict:
             stop_lines = stop_lines_of(req.lanes, req.route)
         except (RouteError, KeyError, ValueError, IndexError):
             path = None                       # no lane map (e.g. a parking run): no route observation
+    expert = None
+    if relabel:
+        if path is None:
+            raise ValueError(f"{run_dir}: no lane map and route: nothing for the expert {relabel!r} to plan on")
+        expert = _expert(relabel, run_dir)
+        expert.plan(d["planning_request"][0], states[0], states[0].header.stamp)
     out.mkdir(parents=True, exist_ok=True)
     (out / "camera").mkdir(exist_ok=True)
     (out / "lidar").mkdir(exist_ok=True)
@@ -136,6 +179,13 @@ def export_run(run_dir: Path, out: Path) -> Dict:
                 fut.append([round(float(h), 3), float(fx), float(fy),
                             float((st_xy[m, 2] - yaw + math.pi) % (2 * math.pi) - math.pi)])
             sample["future"] = fut
+            if expert is not None:              # the expert's plan from this state replaces the driven future
+                if t in objs:
+                    expert.on_input("objects", objs[t])
+                if li is not None:
+                    expert.on_input("traffic_lights", li)
+                sample["future_driven"] = fut
+                sample["future"] = _future_of(expert.trajectory_at(s, to_ns(t)), x, y, yaw)
             sample["route_lanes"] = route
             f.write(json.dumps(sample) + "\n")
             n += 1
@@ -145,7 +195,7 @@ def export_run(run_dir: Path, out: Path) -> Dict:
     scen = json.loads((run_dir / "scenario.json").read_text()) if (run_dir / "scenario.json").is_file() else {}
     result = json.loads((run_dir / "result.json").read_text()) if (run_dir / "result.json").is_file() else {}
     meta = {"run": str(run_dir), "scenario": scen.get("scenario_id", run_dir.name),
-            "outcome": result.get("outcome"),
+            "outcome": result.get("outcome"), "labels": f"expert:{relabel}" if relabel else "driven",
             "world": scen.get("world", ""), "attribution": scen.get("attribution", []), "samples": n,
             "cameras": len(cams), "scans": len(scans), "radar_scans": len(radars),
             "sensors": (cfg.get("simulation") or {}).get("sensors", {}),
@@ -183,8 +233,10 @@ def train(policy: str, datasets: List[Path], out: Path, params: Optional[dict] =
     cls = policy_class(policy)
     used = []
     for d in datasets:
-        outcome = json.loads((Path(d) / "meta.json").read_text()).get("outcome")
-        if outcome != "goal_reached" and not include_failed:
+        meta = json.loads((Path(d) / "meta.json").read_text())
+        outcome = meta.get("outcome")
+        expert = str(meta.get("labels", "driven")).startswith("expert:")   # relabelled: any outcome teaches
+        if outcome != "goal_reached" and not include_failed and not expert:
             print(f"{d}: skipped (outcome {outcome}; an expert demonstration should reach its goal)",
                   file=sys.stderr)
             continue
@@ -207,6 +259,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ex = sub.add_parser("export", help="export recorded runs as dataset samples")
     ex.add_argument("runs", nargs="+", help="run directories (with recording.mcap)")
     ex.add_argument("--out", required=True)
+    ex.add_argument("--relabel", default=None, metavar="PLANNER",
+                    help="DAgger: an expert trajectory planner (e.g. lane_follow) labels the recorded states")
     tr = sub.add_parser("train", help="train a built-in e2e policy on exported runs")
     tr.add_argument("datasets", nargs="+", help="exported run directories (with samples.jsonl)")
     tr.add_argument("--policy", default="knn")
@@ -219,7 +273,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0
     total = 0
     for r in a.runs:
-        meta = export_run(Path(r), Path(a.out) / Path(r).name)
+        meta = export_run(Path(r), Path(a.out) / Path(r).name, relabel=a.relabel)
         print(f"{r}: {meta['samples']} samples ({meta['cameras']} camera frames, {meta['scans']} LiDAR scans)")
         total += meta["samples"]
         if meta["samples"] == 0:

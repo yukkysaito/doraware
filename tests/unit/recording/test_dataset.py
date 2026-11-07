@@ -3,29 +3,15 @@ import json
 import math
 
 import numpy as np
-from mcap.writer import Writer
 
 from doraware.interfaces import (CameraImage, ControlCommand, Header, PerceivedObjects, PlanningRequest, PointCloud,
                                  RadarScan,
-                                 Pose, Route, TrafficLights, Twist, Vector3, VehicleState, codec, to_ns)
+                                 Pose, Route, TrafficLights, Twist, Vector3, VehicleState, to_ns)
 from doraware.recording.dataset import export_run
+from helpers.recording import town_request, write_mcap
 
 
-def _write(path, msgs):
-    with open(path, "wb") as f:
-        w = Writer(f)
-        w.start(profile="", library="test")
-        schemas, chans = {}, {}
-        for topic, m in msgs:
-            name = type(m).__name__
-            if name not in schemas:
-                schemas[name] = w.register_schema(name=name, encoding="jsonschema",
-                                                  data=json.dumps(codec.json_schema(type(m))).encode())
-            if topic not in chans:
-                chans[topic] = w.register_channel(topic=topic, message_encoding="json", schema_id=schemas[name])
-            st = int(m.header.stamp)
-            w.add_message(chans[topic], log_time=st, publish_time=st, data=codec.dumps_json(m))
-        w.finish()
+_write = write_mcap
 
 
 def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
@@ -72,3 +58,28 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     assert z["xyz"].shape == (3, 3) and z["label"].tolist() == [1, 1, 1]
     r = np.load(tmp_path / "ds" / s["radar"])
     assert r["range"].tolist() == [20.0] and r["range_rate"].tolist() == [-2.0] and r["label"].tolist() == [3]
+
+
+def test_relabel_lets_the_expert_label_the_recorded_states(tmp_path):
+    """DAgger: an ego standing at the start of a town route; lane_follow, replaying the
+    recording, would drive off: its plan is the label, the driven (standing) future kept."""
+    req = town_request()
+    msgs = [("planning_request", req)]
+    for k in range(40):
+        t = k * 0.1
+        msgs.append(("vehicle_state", VehicleState(header=Header(stamp=to_ns(t)),
+                                                   pose=Pose.from_xyyaw(req.start.x, req.start.y, req.start.yaw))))
+    for t in (1.0, 1.1):
+        msgs.append(("lidar_points", PointCloud(header=Header(stamp=to_ns(t)))))
+    run = tmp_path / "run"
+    run.mkdir()
+    write_mcap(run / "recording.mcap", sorted(msgs, key=lambda m: m[1].header.stamp))
+    meta = export_run(run, tmp_path / "ds", relabel="lane_follow")
+    assert meta["labels"] == "expert:lane_follow" and meta["samples"] == 2
+    s = json.loads((tmp_path / "ds" / "samples.jsonl").read_text().splitlines()[1])
+    assert all(abs(f[1]) < 1e-9 for f in s["future_driven"])            # it stood
+    assert [f[0] for f in s["future"]] == [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0]
+    assert s["future"][-1][1] > 2.0 and abs(s["future"][-1][2]) < 0.5   # the expert drives off along the lane
+    assert np.all(np.diff([f[1] for f in s["future"]]) >= -1e-9)
+    plain = export_run(run, tmp_path / "plain")
+    assert plain["labels"] == "driven"
