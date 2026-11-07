@@ -1,6 +1,6 @@
 ## Visual models of the world's traffic (display only), attached to the kinematic
 ## bodies of sim/traffic.gd: vehicles by kind (sedan, kei car, minivan, taxi, box truck,
-## bus; meshes built once per kind and shared) with paint from a Japanese street's
+## bus, scooter; meshes built once per kind and shared) with paint from a Japanese street's
 ## palette, spinning wheels, brake lights and blinking indicators from the simulated
 ## state; pedestrians with clothes by their look and a walking animation driven by
 ## their speed (hips, knees, shoulders and elbows). Body origin: the box centre on the ground, local +X forward.
@@ -249,6 +249,8 @@ static func _axle_rear(kind: String, L: float) -> float:
 
 func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	var kind := str(spec.get("kind", "sedan"))
+	if kind == "scooter":
+		return _scooter(body, spec)
 	var L := float(spec.length)
 	var W := float(spec.width)
 	var H := float(spec.height)
@@ -464,6 +466,86 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		elbows.append(el)
 	return {"legs": legs, "knees": knees, "arms": arms, "elbows": elbows, "body": torso_root,
 		"phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s}
+
+
+## A scooter (原付) and its rider in a helmet: wheels that turn, a body in a colour of the
+## palette, a lit headlamp, a brake light and indicators driven like a car's.
+func _scooter(body: Node3D, spec: Dictionary) -> Dictionary:
+	var k := int(spec.get("color", 0))
+	var paint_c: Color = [Color(0.85, 0.85, 0.83), Color(0.55, 0.06, 0.05), Color(0.06, 0.06, 0.07),
+		Color(0.12, 0.25, 0.55), Color(0.85, 0.65, 0.1)][k % 5]
+	var paint := _mat("scooter_%s" % paint_c.to_html(), paint_c, 0.3, 0.4, true)
+	var trim := _mat("trim", Color(0.06, 0.06, 0.065), 0.7)
+	var tyre := _mat("tyre", Color(0.04, 0.04, 0.045), 0.9)
+	var root := Node3D.new()
+	body.add_child(root)
+	var r := 0.25
+	var wheels := []
+	var wheel := TorusMesh.new()
+	wheel.inner_radius = 0.15
+	wheel.outer_radius = r
+	wheel.rings = 20
+	wheel.ring_segments = 8
+	for x in [-0.62, 0.62]:
+		var w := _mi(root, wheel, tyre, Transform3D())
+		w.position = Vector3(x, r, 0)
+		w.rotation = Vector3(PI / 2.0, 0, 0)
+		_mi(w, _sphere(0.1), _mat("rim", Color(0.62, 0.63, 0.65), 0.3, 0.8), Transform3D(Basis().scaled(Vector3(1, 0.4, 1)), Vector3.ZERO))
+		wheels.append(w)
+	for part in [[Vector3(0.9, 0.12, 0.34), Vector3(0.0, 0.33, 0), trim],           # the floorboard
+			[Vector3(0.6, 0.38, 0.42), Vector3(-0.42, 0.55, 0), paint],             # the rear body
+			[Vector3(0.12, 0.62, 0.44), Vector3(0.55, 0.62, 0), paint],              # the leg shield
+			[Vector3(0.5, 0.08, 0.3), Vector3(-0.35, 0.78, 0), trim]]:               # the seat
+		var b := BoxMesh.new()
+		b.size = part[0]
+		_mi(root, b, part[2], Transform3D(Basis(), part[1]))
+	_mi(root, _capsule(0.025, 0.7), trim, Transform3D(Basis(Vector3.BACK, 0.35), Vector3(0.66, 0.65, 0)))   # the fork
+	_mi(root, _capsule(0.02, 0.62), trim, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0.55, 1.0, 0)))   # the bar
+	var lamp := BoxMesh.new()
+	lamp.size = Vector3(0.04, 0.1, 0.16)
+	_mi(root, lamp, _light("head"), Transform3D(Basis(), Vector3(0.62, 0.92, 0)))
+	var brake := [_mi(root, lamp, _light("brake_off"), Transform3D(Basis(), Vector3(-0.73, 0.62, 0)))]
+	var small := BoxMesh.new()
+	small.size = Vector3(0.05, 0.05, 0.06)
+	var ind_l := []
+	var ind_r := []
+	for x in [0.6, -0.72]:
+		ind_l.append(_mi(root, small, _light("ind_off"), Transform3D(Basis(), Vector3(x, 0.86 if x > 0 else 0.62, -0.2))))
+		ind_r.append(_mi(root, small, _light("ind_off"), Transform3D(Basis(), Vector3(x, 0.86 if x > 0 else 0.62, 0.2))))
+	# the rider: seated upright, feet on the board, hands on the bar, a helmet
+	var look := k * 37 + 11
+	var top := _mat("top_%d" % (look % TOPS.size()), TOPS[look % TOPS.size()], 0.9)
+	var bottom := _mat("bot_%d" % ((look / 7) % BOTTOMS.size()), BOTTOMS[(look / 7) % BOTTOMS.size()], 0.9)
+	var skin := _mat("skin_%d" % ((look / 31) % SKINS.size()), SKINS[(look / 31) % SKINS.size()], 0.7)
+	var torso := Node3D.new()
+	torso.position = Vector3(-0.3, 0.85, 0)
+	torso.rotation.z = -0.1
+	root.add_child(torso)
+	_mi(torso, _capsule(0.15, 0.3), bottom, Transform3D(Basis().scaled(Vector3(0.7, 1.0, 1.0)), Vector3(0, 0.06, 0)))
+	_mi(torso, _capsule(0.17, 0.5), top, Transform3D(Basis().scaled(Vector3(0.65, 1.0, 1.0)), Vector3(0, 0.33, 0)))
+	_mi(torso, _capsule(0.045, 0.14), skin, Transform3D(Basis(), Vector3(0, 0.6, 0)))
+	_mi(torso, _sphere(0.13), _mat("helmet_%d" % (k % 3), [Color(0.9, 0.9, 0.88), Color(0.05, 0.05, 0.06),
+		Color(0.6, 0.08, 0.06)][k % 3], 0.25, 0.1, true), Transform3D(Basis().scaled(Vector3(1.0, 1.0, 0.9)), Vector3(0.02, 0.74, 0)))
+	var visor := BoxMesh.new()
+	visor.size = Vector3(0.02, 0.07, 0.16)
+	_mi(torso, visor, _mat("glass", Color(0.05, 0.07, 0.09), 0.08, 0.3), Transform3D(Basis(), Vector3(0.13, 0.72, 0)))
+	for z in [0.2, -0.2]:
+		var sh := Node3D.new()
+		sh.position = Vector3(0, 0.5, z)
+		sh.rotation.z = 0.85
+		torso.add_child(sh)
+		_mi(sh, _capsule(0.05, 0.6), top, Transform3D(Basis(), Vector3(0, -0.28, 0)))
+		var thigh := Node3D.new()
+		thigh.position = Vector3(-0.3, 0.86, z * 0.5)
+		thigh.rotation.z = PI / 2.0 - 0.15
+		root.add_child(thigh)
+		_mi(thigh, _capsule(0.075, 0.44), bottom, Transform3D(Basis(), Vector3(0, -0.2, 0)))
+		var shin := Node3D.new()
+		shin.position = Vector3(0, -0.42, 0)
+		shin.rotation.z = -PI / 2.0 + 0.1
+		thigh.add_child(shin)
+		_mi(shin, _capsule(0.06, 0.42), bottom, Transform3D(Basis(), Vector3(0, -0.19, 0)))
+	return {"wheels": wheels, "brake": brake, "ind_l": ind_l, "ind_r": ind_r, "r": r, "spin": 0.0}
 
 
 ## A cyclist: a city bicycle (wheels, frame, basket) and its rider seated on it, leaning

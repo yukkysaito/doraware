@@ -103,7 +103,8 @@ routes it). It is a deterministic model in plain Python (`simulation/traffic/`),
 bridge between physics chunks with the ego vehicle as an obstacle; the simulator moves its bodies,
 and contacts with them are collisions. The ground truth objects include it (ids `2_000_000 + k`).
 
-* **Vehicles** (sedans, kei cars, minivans, taxis, box trucks, city buses) follow their lane's centre
+* **Vehicles** (sedans, kei cars, minivans, taxis, box trucks, city buses, scooters with a rider:
+  ground truth class MOTORCYCLE) follow their lane's centre
   line with the Intelligent Driver Model: the vehicle ahead, red and yellow signals (a vehicle that
   cannot stop comfortably on yellow goes; a decision holds for one passage), the curve speed,
   junction conflicts (priority straight > near turn > far turn, among equals whoever reaches the
@@ -178,9 +179,9 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, awnings, signboards, vending machines (no hydrants yet) |
-| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours, photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; recessed windows with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
+| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours, photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
-| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; cyclists on the sidewalks and parked bicycles (no motorbikes, no cyclists on the carriageway) |
+| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |
 | Pedestrians | rigged, animated human meshes | procedural people (tapered torso, neck, hands, a face with eyes, brows, nose, mouth and ears; four hairstyles or a cap; sleeves, clothes, bags and backpacks by look) jointed at hips, knees, shoulders and elbows, walking with bent knees at their speed (no skinned mesh) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
@@ -191,8 +192,8 @@ their rendering assets. A feature by feature comparison against CARLA's document
 A side-by-side of the same views (CARLA's published Town10HD images against the town's
 screenshots) shows what the table says: the layout, markings, signals, furniture and traffic are
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
-ahead. What is left to reach CARLA's level, in order: modelled facade depth (window recesses, ornaments); skinned
-pedestrians; more props (hydrants); motorbikes and cyclists on the carriageway; more camera types (depth, segmentation) and
+ahead. What is left to reach CARLA's level, in order: modelled facade ornaments; skinned
+pedestrians; more props (hydrants); cyclists on the carriageway; more camera types (depth, segmentation) and
 lens effects (distortion, motion blur, exposure); free-form curved roads, multi-lane roundabouts and
 other junction types.
 

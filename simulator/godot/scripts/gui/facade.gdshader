@@ -1,4 +1,5 @@
-// Procedural facade for buildings without a photo texture (GUI only).
+// Procedural facade for buildings without a photo texture (GUI only). Windows are recessed:
+// the glass sits behind the wall (parallax), the reveals show at an angle.
 // Floors and window bays are generated in world space on vertical faces:
 // storey height ~3.2 m, bays ~3 m. Per window: a recessed opening (shadow under the
 // lintel, a lit sill below), a light frame, a mullion in wide windows and a transom,
@@ -61,9 +62,21 @@ void fragment() {
 	float open = band(f.x, side, 1.0 - side, 0.015) * band(f.y, bottom, top, 0.015);
 	open *= vertical * step(0.6, h);
 
-	// frame (a light border inside the opening), mullion, transom
+	// depth: the glass sits `depth` behind the wall; where the view through the opening meets
+	// its reveal (the sides, the sill, the lintel) instead of the glass, the reveal shows
+	vec3 V = normalize(CAMERA_POSITION_WORLD - wpos);
+	float vn = max(abs(dot(V, n)), 0.15);
+	float depth = mix(0.2, 0.05, glazing);
+	vec2 gq = vec2(u, h) - vec2(dot(V, t), V.y) / vn * depth;
+	vec2 gcell = floor(gq / vec2(bay, storey));
+	vec2 fg = fract(gq / vec2(bay, storey));
+	float seen = step(0.5, 1.0 - length(gcell - cell)) * band(fg.x, side, 1.0 - side, 0.004) * band(fg.y, bottom, top, 0.004);
+	float reveal = open * (1.0 - seen);
+
+	// frame (a light border inside the opening, at the glass), mullion, transom
 	float fw = 0.035;
-	float inner = band(f.x, side + fw, 1.0 - side - fw, 0.008) * band(f.y, bottom + fw, top - fw * 1.5, 0.008);
+	float inner = band(fg.x, side + fw, 1.0 - side - fw, 0.008) * band(fg.y, bottom + fw, top - fw * 1.5, 0.008);
+	f = vec2(f.x, f.y) * (1.0 - seen) + fg * seen;      // the glass' own coordinates where it shows
 	float frame = open * (1.0 - inner);
 	float wide = step(0.5, 1.0 - 2.0 * side);       // wide windows get a central mullion
 	float mullion = wide * (1.0 - band(abs(f.x - 0.5), 0.012, 1.0, 0.004));
@@ -110,8 +123,9 @@ void fragment() {
 
 	vec3 frame_col = mix(vec3(0.82, 0.82, 0.80), vec3(0.16, 0.17, 0.18), step(0.55, hash(vec2(plane, 9.0))));
 	vec3 col = wall;
-	col = mix(col, frame_col, frame + bars);
-	col = mix(col, glass * recess, glass_mask * open);
+	col = mix(col, frame_col, (frame + bars) * seen);
+	col = mix(col, glass * recess, glass_mask * open * seen);
+	col = mix(col, wall_tint * 0.55, reveal);             // the reveal, in the wall's shade
 	ALBEDO = col;
 	float on = step(1.0 - lit * 0.45, hash(cell * 1.7 + floor(t.xz * 3.0) + 3.1));
 	if (shop) { on = step(0.2, lit); }

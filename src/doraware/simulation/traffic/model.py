@@ -80,6 +80,7 @@ VEHICLE_TYPES = (       # kind, class, length, width, height, share
     ("taxi", ObjectClass.CAR, 4.4, 1.70, 1.55, 0.09),
     ("truck", ObjectClass.TRUCK, 6.6, 2.05, 2.9, 0.09),
     ("bus", ObjectClass.BUS, 9.0, 2.3, 3.0, 0.05),        # a mid-size city bus
+    ("scooter", ObjectClass.MOTORCYCLE, 1.9, 0.8, 1.6, 0.06),   # a scooter (原付) and its rider
 )
 TURN_WEIGHTS = {"straight": 0.6, "near": 0.2, "far": 0.2, "": 1.0}
 
