@@ -23,6 +23,7 @@ const FACADE = preload("res://scripts/gui/facade.gdshader")
 const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
 const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
+const HEDGE = preload("res://scripts/gui/hedge.gdshader")
 
 var grid: MeshInstance3D
 var failed_layers: Array[String] = []   # world layers that could not be loaded (shown by the HUD)
@@ -116,6 +117,7 @@ func build(scene: Dictionary, vp: Dictionary, start: Transform3D) -> void:
 ## if the world has terrain), longer shadows, no grid.
 func _build_world(world: Dictionary, b: Vector4) -> void:
 	grid = null
+	_load_textures(world.get("textures", {}))
 	var ground := D.box(Vector3(b.y - b.x + 600.0, 0.02, b.w - b.z + 600.0), _ground_mat(CITY_GROUND))
 	var ground_y := -0.03
 	failed_layers.clear()
@@ -300,6 +302,12 @@ static func _load_gltf(path: String) -> Node3D:
 					done[m] = _asphalt(m)
 				elif mn.begins_with("road_") or mn.begins_with("deck_") or mn == "kerb" or mn == "tactile":
 					done[m] = _surface(m)
+				elif mn == "ground_hedge":
+					var hm := ShaderMaterial.new()
+					hm.shader = HEDGE
+					hm.set_shader_parameter("base_color", m.albedo_color)
+					hm.resource_name = mn
+					done[m] = hm
 				elif mn.begins_with("ground_"):
 					done[m] = _grass(m)
 				elif mn.begins_with("sign_"):
@@ -310,6 +318,60 @@ static func _load_gltf(path: String) -> Node3D:
 					done[m] = m
 			mesh.surface_set_material(i, done[m])
 	return node
+
+
+## Photo textures offered with the world (worlds/textures.py: role -> {albedo, normal, rough,
+## scale}): loaded once (mipmapped), with each albedo's mean colour (the shaders tint by it,
+## so the generated colours stay). Without them the surfaces stay procedural.
+static var textures := {}           # role -> {albedo: Texture2D, rough: Texture2D, scale, mean: Vector3}
+
+
+static func _load_textures(spec: Dictionary) -> void:
+	for role in spec:
+		if textures.has(role):
+			continue
+		var t := {"scale": float(spec[role].get("scale", 2.0))}
+		for k in ["albedo", "rough"]:
+			var img := Image.load_from_file(str(spec[role].get(k, "")))
+			if img == null or img.is_empty():
+				push_error("world: cannot load texture %s" % str(spec[role].get(k, "")))
+				t = {}
+				break
+			if k == "albedo":
+				var small := img.duplicate() as Image
+				small.resize(1, 1, Image.INTERPOLATE_TRILINEAR)
+				var c := small.get_pixel(0, 0).srgb_to_linear()
+				t["mean"] = Vector3(c.r, c.g, c.b)
+			img.generate_mipmaps()
+			t[k] = ImageTexture.create_from_image(img)
+		if not t.is_empty():
+			textures[role] = t
+
+
+## A photo texture into a shader (use_tex, tex_albedo, tex_rough, tex_scale, tex_mean).
+static func _apply_texture(sm: ShaderMaterial, role: String) -> void:
+	var t: Dictionary = textures.get(role, {})
+	if t.is_empty():
+		return
+	sm.set_shader_parameter("use_tex", 1.0)
+	sm.set_shader_parameter("tex_albedo", t.albedo)
+	sm.set_shader_parameter("tex_rough", t.rough)
+	sm.set_shader_parameter("tex_scale", t.scale)
+	sm.set_shader_parameter("tex_mean", t.mean)
+
+
+## The photo texture of a wall style (generated worlds: wall_<style>).
+static func _wall_role(name: String) -> String:
+	var style := name.trim_prefix("wall_")
+	if style in ["brick", "red_brick", "terracotta"]:
+		return "brick"
+	if style in ["concrete", "dark", "slate"]:
+		return "concrete"
+	if style == "tile":
+		return "tiles"
+	if style == "glass":
+		return ""
+	return "plaster"
 
 
 ## Road and pavement surfaces: fine grain and large-scale wear in world space.
@@ -353,6 +415,7 @@ static func _facade(m: BaseMaterial3D) -> Material:
 		sm.set_shader_parameter("bay", 3.4)
 		sm.set_shader_parameter("shopfront", 0.0)
 	sm.resource_name = m.resource_name
+	_apply_texture(sm, _wall_role(m.resource_name))
 	return sm
 
 
@@ -370,6 +433,7 @@ static func _paving(m: BaseMaterial3D) -> Material:
 	sm.shader = PAVING
 	sm.set_shader_parameter("base_color", m.albedo_color)
 	sm.resource_name = m.resource_name
+	_apply_texture(sm, "paving")
 	return sm
 
 
@@ -380,6 +444,7 @@ static func _asphalt(m: BaseMaterial3D) -> Material:
 	sm.shader = ASPHALT_SHADER
 	sm.set_shader_parameter("base_color", m.albedo_color)
 	sm.resource_name = m.resource_name
+	_apply_texture(sm, "asphalt")
 	return sm
 
 

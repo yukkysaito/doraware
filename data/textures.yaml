@@ -1,0 +1,14 @@
+# Photo textures (PBR: colour, normal, roughness at 1k) the GUI uses on generated worlds when
+# they are downloaded (`doraware world textures`, into $DORAWARE_CACHE_DIR/textures; never into
+# the repository). Without them the GUI draws its procedural surfaces. All are CC0 (public
+# domain) from Poly Haven (https://polyhaven.com); the authors are credited in
+# THIRD_PARTY_NOTICES.md.
+source: polyhaven
+resolution: 1k
+textures:
+  asphalt: {id: asphalt_02, scale: 4.0}                 # carriageways and parking lots; scale: metres per tile
+  paving: {id: concrete_pavers_02, scale: 2.0}          # sidewalks and plazas
+  plaster: {id: plastered_wall_02, scale: 3.0}          # rendered walls (white, cream, sand, sage, houses)
+  brick: {id: brick_wall_02, scale: 2.5}                # brick walls (brick, red brick, terracotta)
+  concrete: {id: concrete_wall_008, scale: 4.0}         # concrete walls (concrete, dark, slate)
+  tiles: {id: rectangular_facade_tiles, scale: 2.0}     # tiled facades (tile)

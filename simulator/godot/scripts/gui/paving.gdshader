@@ -8,6 +8,11 @@ uniform vec3 base_color : source_color = vec3(0.6);
 uniform vec2 block = vec2(0.30, 0.15);      // [m]
 uniform float grout = 0.010;               // [m]
 uniform float wet = 0.0;                   // rain: darker and glossy
+uniform float use_tex = 0.0;               // photo texture (world_view.gd textures): tinted to base_color
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_rough : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_scale = 2.0;             // [m] per tile
+uniform vec3 tex_mean = vec3(0.5);         // its mean colour (linear)
 
 varying vec3 wpos;
 
@@ -28,6 +33,13 @@ void fragment() {
 	float line = 1.0 - step(g.x, f.x) * step(g.y, f.y);
 	float r = hash(c);
 	vec3 col = base_color * (0.86 + 0.24 * r);
-	ALBEDO = mix(col, base_color * 0.5, line) * mix(1.0, 0.6, wet);
-	ROUGHNESS = mix(mix(0.88, 0.95, line), 0.22, wet);
+	float rough = mix(0.88, 0.95, line);
+	vec3 a = mix(col, base_color * 0.5, line);
+	if (use_tex > 0.5) {                    // the photo's pavers, at the generated colour
+		vec2 q = wpos.xz / tex_scale;
+		a = base_color * texture(tex_albedo, q).rgb / max(tex_mean, vec3(0.02));
+		rough = texture(tex_rough, q).r;
+	}
+	ALBEDO = a * mix(1.0, 0.6, wet);
+	ROUGHNESS = mix(rough, 0.22, wet);
 }

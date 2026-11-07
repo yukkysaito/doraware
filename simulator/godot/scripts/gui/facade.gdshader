@@ -15,6 +15,11 @@ uniform float bay = 3.0;         // [m]
 uniform float glazing = 0.0;     // 0: punched windows, 1: a glass curtain wall with mullions
 uniform float lit = 0.0;         // night: share of the windows lit from inside
 uniform float shopfront = 1.0;   // 1: the ground floor is a shop front (houses: 0)
+uniform float use_tex = 0.0;               // photo texture (world_view.gd textures): tinted to base_color
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_rough : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_scale = 2.0;             // [m] per tile
+uniform vec3 tex_mean = vec3(0.5);         // its mean colour (linear)
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -87,7 +92,15 @@ void fragment() {
 	float joint = (1.0 - band(jf.x, 0.0, 1.0 - 0.012 / jg.x, 0.004) * band(jf.y, 0.0, 1.0 - 0.012 / jg.y, 0.004));
 	float sill = band(f.y, bottom - 0.035, bottom, 0.006) * band(f.x, side - 0.02, 1.0 - side + 0.02, 0.006)
 		* (1.0 - step(0.5, glazing)) * vertical * step(0.6, h) * (shop ? 0.0 : 1.0);
-	vec3 wall = wall_color * slab * (0.96 + 0.06 * hash(cell * 0.37)) * (1.0 - 0.10 * joint * vertical);
+	vec3 wall_tint = wall_color;
+	float wall_rough = 0.86;
+	if (use_tex > 0.5) {                    // the photo's wall (plaster, brick, concrete, tiles), tinted
+		vec2 q = vec2(u, h) / tex_scale;
+		wall_tint = wall_color * texture(tex_albedo, q).rgb / max(tex_mean, vec3(0.02));
+		wall_rough = texture(tex_rough, q).r;
+		joint = 0.0;                        // its own joints
+	}
+	vec3 wall = wall_tint * slab * (0.96 + 0.06 * hash(cell * 0.37)) * (1.0 - 0.10 * joint * vertical);
 	wall = mix(wall, wall_color * 1.18 + 0.05, sill);
 	// the shop fascia (sign band) over the shop front, coloured per wall plane
 	float fascia = shop ? band(f.y, 0.82, 0.97, 0.01) * vertical : 0.0;
@@ -104,7 +117,7 @@ void fragment() {
 	if (shop) { on = step(0.2, lit); }
 	EMISSION = glass_mask * open * on * vec3(1.0, 0.82, 0.55) * 0.45 * lit + fascia * sign_col * 0.25 * lit;
 	float g = glass_mask * open * (1.0 - cover);
-	ROUGHNESS = mix(mix(0.86, 0.5, frame + bars), 0.06, g);
+	ROUGHNESS = mix(mix(wall_rough, 0.5, frame + bars), 0.06, g);
 	METALLIC = mix(mix(0.0, 0.3, frame + bars), 0.5, g);
 	SPECULAR = mix(0.35, 0.75, g);
 }

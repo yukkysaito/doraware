@@ -8,6 +8,11 @@ render_mode cull_disabled;   // PLATEAU road surfaces may be double sided like t
 
 uniform vec3 base_color : source_color = vec3(0.06);
 uniform float wet = 0.0;
+uniform float use_tex = 0.0;               // photo texture (world_view.gd textures): tinted to base_color
+uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D tex_rough : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_scale = 2.0;             // [m] per tile
+uniform vec3 tex_mean = vec3(0.5);         // its mean colour (linear)
 
 varying vec3 wpos;
 
@@ -40,9 +45,15 @@ void vertex() {
 void fragment() {
 	vec2 p = wpos.xz;
 	vec3 col = base_color;
-	// aggregate: fine speckle and grain
 	float grain = hash(floor(p * 40.0));
-	col *= 0.72 + 0.62 * grain * grain;
+	float photo_rough = 0.86;
+	if (use_tex > 0.5) {                    // the photo's aggregate, at the generated colour
+		vec3 t = texture(tex_albedo, p / tex_scale).rgb;
+		col = base_color * t / max(tex_mean, vec3(0.02));
+		photo_rough = texture(tex_rough, p / tex_scale).r;
+	} else {                                // aggregate: fine speckle and grain
+		col *= 0.72 + 0.62 * grain * grain;
+	}
 	// stretches of newer (darker) and older (greyer) surface
 	float age = fbm(p * 0.035);
 	col = mix(col * 0.75, col * 1.6 + vec3(0.02), smoothstep(0.3, 0.8, age));
@@ -77,7 +88,7 @@ void fragment() {
 	vec3 iron = mix(vec3(0.10, 0.10, 0.11), vec3(0.17, 0.16, 0.15), pattern);
 	col = mix(col, mix(iron, vec3(0.22, 0.21, 0.20), rim), cover);
 	ALBEDO = col * mix(1.0, 0.62, wet);
-	ROUGHNESS = mix(mix(0.86, 0.6, cover), 0.16, wet * (1.0 - 0.5 * grain));
+	ROUGHNESS = mix(mix(photo_rough, 0.6, cover), 0.16, wet * (1.0 - 0.5 * grain));
 	METALLIC = cover * 0.4;
 	SPECULAR = mix(0.4, 0.75, wet);
 }

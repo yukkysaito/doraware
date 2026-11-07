@@ -47,6 +47,7 @@ simulation uses.
 
 ```bash
 doraware world prepare town          # generate it (~1 s)
+doraware world textures              # optional: photo textures (CC0, 11 MB, into the cache), used by the GUI
 doraware drive town                  # drive among its traffic (spawn points: avenue, downtown, side_street, parking_lot)
 doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.pedestrians=600
 ```
@@ -131,6 +132,12 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
   contacts, 0 red light runs, with 1, 5 and 0 `deadlock_breaks`; the longest standstill of a vehicle
   was 46, 101 and 36 s (dense traffic queues through more than one signal cycle).
+* **Photo textures** (optional, `doraware world textures`: CC0 PBR maps from Poly Haven listed in
+  `data/textures.yaml`, downloaded into `$DORAWARE_CACHE_DIR/textures`, never into the repository):
+  the GUI then draws carriageways with photo asphalt, sidewalks with photo pavers and walls with photo
+  plaster, brick, concrete or tiles (colour and roughness, tinted to the generated colours; windows,
+  shop fronts, patches and manholes stay procedural on top). Without them it draws its procedural
+  surfaces. The camera sensor renders the same. Hedges have a leafy shader (`hedge.gdshader`).
 * **Display** (GUI only): passenger cars (the ego and the traffic's sedans, kei cars, minivans and
   taxis) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
   narrower than the body, wheel arches, glass with pillars and roof panel, trim band); trucks and buses
@@ -171,8 +178,8 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, awnings, signboards, vending machines (no hydrants yet) |
-| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours with a facade shader (storeys; recessed windows with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
-| Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | procedural asphalt with grain, tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
+| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours, photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; recessed windows with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
+| Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
 | Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; cyclists on the sidewalks and parked bicycles (no motorbikes, no cyclists on the carriageway) |
 | Pedestrians | rigged, animated human meshes | procedural people (tapered torso, neck, hands; sleeves and clothes by look) jointed at hips, knees, shoulders and elbows, walking with bent knees at their speed (no skinned mesh, no faces) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
@@ -184,7 +191,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 A side-by-side of the same views (CARLA's published Town10HD images against the town's
 screenshots) shows what the table says: the layout, markings, signals, furniture and traffic are
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
-ahead. What is left to reach CARLA's level, in order: modelled facade depth and photo textures; skinned
+ahead. What is left to reach CARLA's level, in order: modelled facade depth (window recesses, ornaments); skinned
 pedestrians with faces; more props (hydrants); motorbikes and cyclists on the carriageway; more camera types (depth, segmentation) and
 lens effects (distortion, motion blur, exposure); free-form curved roads, multi-lane roundabouts and
 other junction types.

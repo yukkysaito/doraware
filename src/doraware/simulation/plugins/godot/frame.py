@@ -197,7 +197,17 @@ def world_request(directory, manifest) -> Dict:
             "furniture": furniture,
             "ground": str((directory / manifest.ground).resolve()) if manifest.ground else "",
             "walls": walls, "attribution": list(manifest.attribution),
-            "estimated": bool(manifest.estimated_heights)}
+            "estimated": bool(manifest.estimated_heights),
+            "textures": _textures()}
+
+
+def _textures() -> Dict:
+    """The downloaded photo textures by role (worlds/textures.py; {} without them)."""
+    from doraware.worlds.textures import available
+    try:
+        return available()
+    except OSError:
+        return {}
 
 
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,
