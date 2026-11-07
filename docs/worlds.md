@@ -70,8 +70,11 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   bays (a `parking` surface, for parking scenarios later), a belt of buildings around the town.
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
-  Street-facing facades get balconies (apartment blocks), shop awnings and vertical signboards;
-  the local streets have utility poles with wires (電柱), a third of them street trees.
+  Street-facing facades get balconies (apartment blocks), shop awnings, vertical signboards and,
+  on a fifth of the mixed, residential and outer buildings, vending machines in the setback (display
+  only); the local streets have utility poles with wires (電柱), a third of them street trees; the
+  arterials have white pedestrian guard fences along both kerbs, open at crosswalks, driveways and
+  street lights (collision footprints: the LiDAR sees them).
 * **Lane graph** (`traffic.json`, manifest `traffic`): road lanes and junction connectors (straight;
   near turns concentric with the kerb corner; far turns as wide as the junction allows), their
   successors, speed limits (40 km/h arterial, 30 km/h local), signal groups, the conflicts between
