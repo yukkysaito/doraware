@@ -156,6 +156,27 @@ def test_pedestrians_on_a_crosswalk_step_round_a_vehicle_that_stops_on_it(net):
     assert left == ids, f"stuck on the crosswalk {cw_id}: {sorted(ids - left)}"
 
 
+def test_a_tenth_of_the_people_ride_bicycles_on_the_sidewalks(net):
+    """Cyclists: about CYCLISTS of the people, faster, on the walkways by the same rules;
+    ground truth class BICYCLE with a bicycle's box; the GUI and the bodies know them."""
+    from doraware.simulation.traffic.model import BIKE_SIZE, CYCLE_SPEED, CYCLISTS
+    m = TrafficModel(net, 0, 400, 2, None)
+    bikes = [p for p in m.pedestrians if p.bike]
+    assert abs(len(bikes) / len(m.pedestrians) - CYCLISTS) < 0.05
+    assert all(CYCLE_SPEED[0] <= p.v_des <= CYCLE_SPEED[1] for p in bikes)
+    o = m.objects()
+    n = len(m.vehicles)
+    for j, p in enumerate(m.pedestrians):
+        cls = int(o["classification"][n + j])
+        assert cls == (int(ObjectClass.BICYCLE) if p.bike else int(ObjectClass.PEDESTRIAN))
+        if p.bike:
+            assert (o["length"][n + j], o["width"][n + j]) == BIKE_SIZE
+    assert sum(1 for a in m.agents().pedestrians if a["bike"]) == len(bikes)
+    for _ in range(int(30 / DT)):
+        m.step(DT, None)
+    assert max(p.v for p in bikes) > 2.5                  # they ride, not walk
+
+
 def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     ego = Ego(0.0, 0.0, 0.0, 4.9, 1.9, 0.0)
     m = TrafficModel(net, 20, 30, 0, ego)
@@ -167,7 +188,8 @@ def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     a = m.agents()
     assert [v["id"] for v in a.vehicles] == list(range(20)) and len(a.pedestrians) == 30
     o = m.objects()
-    assert (o["classification"][20:] == int(ObjectClass.PEDESTRIAN)).all()
+    assert o["classification"][20:].tolist() == [int(ObjectClass.BICYCLE if p.bike else ObjectClass.PEDESTRIAN)
+                                                 for p in m.pedestrians]
     assert np.allclose(o["z"][20:], f.pedestrians[:, 4] + o["height"][20:] / 2)
     scene = SimulationScene(initial_pose=Pose2D(), goal_pose=Pose2D())
     gt = scene_objects(scene, Header(stamp=5), m)

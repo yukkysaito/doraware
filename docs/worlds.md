@@ -111,7 +111,9 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   junction waits at its stop line; one already in it does not stop in the ego's way). They choose a movement at every
   junction, indicate their turns, show brake lights, and change lanes on four-lane roads to pass a
   stopped ego vehicle or a slow vehicle.
-* **Pedestrians** walk the sidewalks (keeping to a side, following slower people), cross only on
+* **Pedestrians** (a tenth of them cyclists, riding on the sidewalks at 3 to 4.2 m/s as many do in
+  Japan, by the same rules; ground truth class BICYCLE with a 1.8 x 0.6 m box; the GUI draws a city
+  bicycle and a pedalling rider) walk the sidewalks (keeping to a side, following slower people), cross only on
   the walk signal with time left and when no vehicle is on or near the crosswalk, hurry when the
   signal flashes, and stop for a vehicle in front of them (on a crosswalk any vehicle; on a sidewalk,
   e.g. across the parking lot's driveway, which is at road level, the ego vehicle). Held up on a
@@ -167,7 +169,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, awnings, signboards, vending machines (no hydrants yet) |
 | Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours with a facade shader (storeys; recessed windows with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | procedural asphalt with grain, tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
-| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; parked bicycles (no riding two-wheelers) |
+| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; cyclists on the sidewalks and parked bicycles (no motorbikes, no cyclists on the carriageway) |
 | Pedestrians | rigged, animated human meshes | procedural people (tapered torso, neck, hands; sleeves and clothes by look) jointed at hips, knees, shoulders and elbows, walking with bent knees at their speed (no skinned mesh, no faces) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
@@ -179,7 +181,7 @@ A side-by-side of the same views (CARLA's published Town10HD images against the 
 screenshots) shows what the table says: the layout, markings, signals, furniture and traffic are
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
 ahead. What is left to reach CARLA's level, in order: modelled facade depth and photo textures; skinned
-pedestrians with faces; more props (hydrants); riding cyclists and motorbikes; more camera types (depth, segmentation) and
+pedestrians with faces; more props (hydrants); motorbikes and cyclists on the carriageway; more camera types (depth, segmentation) and
 lens effects (distortion, motion blur, exposure); free-form curved roads, roundabouts and other
 junction types.
 

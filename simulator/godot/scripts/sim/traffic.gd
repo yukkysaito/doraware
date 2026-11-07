@@ -29,7 +29,9 @@ func setup(spec: Dictionary) -> void:
 		vehicles.append(_body("npc_%s_%d" % [str(v.get("kind", "car")), int(v.id)],
 			Vector3(float(v.length), float(v.height), float(v.width))))
 	for p in pedestrian_specs:
-		pedestrians.append(_body("pedestrian_%d" % int(p.id), Vector3(0.5, float(p.height), 0.5)))
+		var size := Vector3(1.8, float(p.height) + 0.15, 0.6) if bool(p.get("bike", false)) \
+			else Vector3(0.5, float(p.height), 0.5)            # a cyclist's box (model.py BIKE_SIZE)
+		pedestrians.append(_body("pedestrian_%d" % int(p.id), size))
 	set_target(spec, 1)
 	for i in _to.size():
 		_from[i] = _to[i]

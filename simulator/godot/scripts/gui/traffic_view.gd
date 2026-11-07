@@ -73,6 +73,15 @@ func _process(delta: float) -> void:
 		var speed := float(prow[j][3])
 		var amp := clampf(speed / 1.3, 0.0, 1.0)
 		p.amp = lerpf(p.amp, amp, clampf(delta * 6.0, 0.0, 1.0))
+		if p.get("bike", false):                          # pedal (a crank turn per 4.5 m) and roll the wheels
+			p.phase += delta * speed / 4.5 * TAU
+			for w in p.wheels:
+				w.rotation.z -= delta * speed / 0.335
+			for k in 2:
+				var c: float = p.phase + PI * k
+				p.legs[k].rotation.z = 0.75 + 0.38 * sin(c)
+				p.knees[k].rotation.z = -1.25 + 0.45 * cos(c)
+			continue
 		p.phase += delta * speed / p.stride * PI
 		var sw: float = sin(p.phase) * 0.5 * p.amp
 		var c := cos(p.phase)
@@ -388,6 +397,8 @@ func _mi(parent: Node3D, mesh: Mesh, mat: Material, xf := Transform3D()) -> Mesh
 
 ## ------------------------------------------------------------------ pedestrians
 func _person(body: Node3D, spec: Dictionary) -> Dictionary:
+	if bool(spec.get("bike", false)):
+		return _cyclist(body, spec)
 	var look := int(spec.get("look", 0))
 	var h := float(spec.get("height", 1.7))
 	var s := h / 1.72
@@ -441,6 +452,90 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		elbows.append(el)
 	return {"legs": legs, "knees": knees, "arms": arms, "elbows": elbows, "body": torso_root,
 		"phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s}
+
+
+## A cyclist: a city bicycle (wheels, frame, basket) and its rider seated on it, leaning
+## forward, hands on the bar; the legs pedal and the wheels turn with its speed (_process).
+func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
+	var look := int(spec.get("look", 0))
+	var top := _mat("top_%d" % (look % TOPS.size()), TOPS[look % TOPS.size()], 0.9)
+	var bottom := _mat("bot_%d" % ((look / 7) % BOTTOMS.size()), BOTTOMS[(look / 7) % BOTTOMS.size()], 0.9)
+	var skin := _mat("skin_%d" % ((look / 31) % SKINS.size()), SKINS[(look / 31) % SKINS.size()], 0.7)
+	var hair := _mat("hair_%d" % ((look / 113) % HAIRS.size()), HAIRS[(look / 113) % HAIRS.size()], 0.8)
+	var frame_c: Color = [Color(0.85, 0.85, 0.83), Color(0.06, 0.06, 0.07), Color(0.55, 0.08, 0.07),
+		Color(0.12, 0.22, 0.45), Color(0.55, 0.56, 0.58)][look % 5]
+	var paint := _mat("bike_%s" % frame_c.to_html(), frame_c, 0.35, 0.5)
+	var tyre := _mat("tyre", Color(0.04, 0.04, 0.045), 0.9)
+	var root := Node3D.new()
+	body.add_child(root)
+	var wheels := []
+	for x in [-0.55, 0.55]:
+		var w := Node3D.new()
+		w.position = Vector3(x, 0.335, 0)
+		root.add_child(w)
+		_mi(w, _torus(), tyre, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO))
+		_mi(w, _capsule(0.012, 0.6), paint, Transform3D(Basis(Vector3.BACK, 0.6), Vector3.ZERO))   # spokes
+		_mi(w, _capsule(0.012, 0.6), paint, Transform3D(Basis(Vector3.BACK, -0.9), Vector3.ZERO))
+		wheels.append(w)
+	var crank := Vector3(-0.05, 0.3, 0)
+	var seat := Vector3(-0.22, 0.88, 0)
+	var head := Vector3(0.42, 0.82, 0)
+	for t in [[crank, seat, 0.02], [crank, head, 0.022], [Vector3(-0.55, 0.335, 0), crank, 0.014],
+			[Vector3(-0.55, 0.335, 0), seat - Vector3(0, 0.08, 0), 0.014], [Vector3(0.55, 0.335, 0), head, 0.018],
+			[head, head + Vector3(-0.06, 0.2, 0), 0.018], [head + Vector3(-0.1, 0.2, -0.27), head + Vector3(-0.1, 0.2, 0.27), 0.014]]:
+		var a: Vector3 = t[0]
+		var b: Vector3 = t[1]
+		var y := (b - a).normalized()
+		var x := y.cross(Vector3.BACK).normalized() if absf(y.z) < 0.99 else Vector3.RIGHT
+		_mi(root, _capsule(float(t[2]), a.distance_to(b) + 0.02), paint, Transform3D(Basis(x, y, x.cross(y)), (a + b) / 2.0))
+	var basket := BoxMesh.new()
+	basket.size = Vector3(0.3, 0.24, 0.36)
+	_mi(root, basket, _mat("basket", Color(0.25, 0.25, 0.27), 0.6, 0.5), Transform3D(Basis(), head + Vector3(0.2, 0.08, 0)))
+	_mi(root, _shoe(), _mat("saddle", Color(0.05, 0.05, 0.05), 0.7), Transform3D(Basis(), seat + Vector3(0, 0.05, 0)))
+	# the rider: hips on the saddle, the torso leaning forward to the bar
+	var torso := Node3D.new()
+	torso.position = seat + Vector3(0, 0.1, 0)
+	torso.rotation.z = -0.35
+	root.add_child(torso)
+	_mi(torso, _capsule(0.15, 0.3), bottom, Transform3D(Basis().scaled(Vector3(0.7, 1.0, 1.0)), Vector3(0, 0.06, 0)))
+	_mi(torso, _capsule(0.17, 0.5), top, Transform3D(Basis().scaled(Vector3(0.65, 1.0, 1.0)), Vector3(0, 0.33, 0)))
+	_mi(torso, _capsule(0.045, 0.14), skin, Transform3D(Basis(), Vector3(0, 0.6, 0)))
+	_mi(torso, _sphere(0.1), skin, Transform3D(Basis().scaled(Vector3(0.95, 1.12, 0.85)), Vector3(0.02, 0.72, 0)))
+	_mi(torso, _sphere(0.106), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.85, 0.9)), Vector3(0.0, 0.77, 0)))
+	for z in [0.2, -0.2]:                                    # arms reaching to the bar
+		var sh := Node3D.new()
+		sh.position = Vector3(0, 0.5, z)
+		sh.rotation.z = 1.25
+		torso.add_child(sh)
+		_mi(sh, _capsule(0.05, 0.56), top, Transform3D(Basis(), Vector3(0, -0.26, 0)))
+		_mi(sh, _sphere(0.045), skin, Transform3D(Basis(), Vector3(0, -0.55, 0)))
+	var legs := []
+	var knees := []
+	for z in [0.1, -0.1]:
+		var hip := Node3D.new()
+		hip.position = seat + Vector3(0, 0.08, z)
+		root.add_child(hip)
+		_mi(hip, _capsule(0.075, 0.44), bottom, Transform3D(Basis(), Vector3(0, -0.2, 0)))
+		var knee := Node3D.new()
+		knee.position = Vector3(0, -0.42, 0)
+		hip.add_child(knee)
+		_mi(knee, _capsule(0.06, 0.42), bottom, Transform3D(Basis(), Vector3(0, -0.19, 0)))
+		_mi(knee, _shoe(), _mat("shoe", Color(0.08, 0.08, 0.08), 0.8), Transform3D(Basis(), Vector3(0.05, -0.4, 0)))
+		legs.append(hip)
+		knees.append(knee)
+	return {"bike": true, "legs": legs, "knees": knees, "wheels": wheels, "body": root,
+		"phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 1.0}
+
+
+func _torus() -> Mesh:
+	if not _meshes.has("bike_wheel"):
+		var t := TorusMesh.new()
+		t.inner_radius = 0.30
+		t.outer_radius = 0.335
+		t.rings = 20
+		t.ring_segments = 6
+		_meshes["bike_wheel"] = t
+	return _meshes["bike_wheel"]
 
 
 func _capsule(r: float, h: float) -> Mesh:

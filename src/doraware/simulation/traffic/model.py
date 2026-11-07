@@ -20,7 +20,8 @@ snapshot, then all moves (so the vehicles' order does not matter).
 * lane changes (roads with lanes side by side, away from the junctions): to pass a
   stopped ego vehicle or a slow vehicle, where the lane beside has room.
 
-Pedestrians walk the sidewalks, cross at crosswalks only on the walk signal (with
+Pedestrians (a tenth of them cyclists: faster, riding on the sidewalks as in Japan, by
+the same rules) walk the sidewalks, cross at crosswalks only on the walk signal (with
 time left to cross) and when no vehicle is on the crosswalk, keep to their side,
 follow slower pedestrians ahead and stop for a vehicle in front of them (on a
 crosswalk any vehicle, on a sidewalk, e.g. across a driveway, the ego vehicle); held up
@@ -64,6 +65,9 @@ DETOUR_WAIT = 2.0         # [s] a pedestrian held up on a crosswalk by a standin
 STANDING = 0.3            # [m/s] a vehicle slower than this stands (pedestrians step round it)
 DETOUR_LOOK = 4.5         # [m] the walking line round it must be clear this far ahead
 SIDESTEP = 0.8            # [m/s] sideways pace of a detour (and back to the walking line after it)
+CYCLISTS = 0.1            # share of the people on the sidewalks who ride a bicycle (as in Japan, on the sidewalk)
+CYCLE_SPEED = (3.0, 4.2)  # [m/s]
+BIKE_SIZE = (1.8, 0.6)    # [m] length, width of a cyclist's box
 LC_SLOW = 6.0             # [s] behind a slow vehicle this long: pass it
 LC_COOLDOWN = 10.0        # [s] between lane changes of a vehicle
 LC_RATE = 1.0             # [m/s] lateral speed of a lane change
@@ -149,6 +153,7 @@ class Pedestrian:
     pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     z: float = 0.0                 # [m] the ground under it: kerb height on sidewalks
     yaw_rate: float = 0.0          # [rad/s] over the last step
+    bike: bool = False             # a cyclist (on the walkways like the pedestrians, faster, a longer box)
     detour: float = 0.0            # [m] sideways on a crosswalk, round a vehicle standing on it
     detour_goal: float = 0.0
     blocked_since: Optional[float] = None   # [s] held up on a crosswalk by a vehicle ahead since
@@ -214,6 +219,8 @@ class TrafficModel:
             rng = random.Random(self.rng.getrandbits(32))
             p = Pedestrian(len(self.pedestrians), rng.uniform(1.52, 1.86), rng.randrange(1 << 16), k,
                            rng.random() < 0.5, s, rng.uniform(1.05, 1.5), rng.uniform(0.25, 1.0), rng)
+            if rng.random() < CYCLISTS:                  # its own stream: the others are unchanged
+                p.bike, p.v_des = True, rng.uniform(*CYCLE_SPEED)
             pose = self._ped_pose(p)
             if ego is not None and float(ego.distance(np.array([pose[:2]]))[0]) < 6.0:
                 continue
@@ -764,7 +771,8 @@ class TrafficModel:
         return TrafficAgents(
             [{"id": v.id, "kind": v.kind, "cls": v.cls, "length": v.length, "width": v.width, "height": v.height,
               "color": v.color} for v in self.vehicles],
-            [{"id": p.id, "height": round(p.height, 3), "look": p.look} for p in self.pedestrians], self.frame())
+            [{"id": p.id, "height": round(p.height, 3), "look": p.look, "bike": p.bike} for p in self.pedestrians],
+            self.frame())
 
     def lights(self) -> Tuple[np.ndarray, np.ndarray]:
         """Each stop line's light now: the ids of the road lanes ending at one and their
@@ -801,11 +809,12 @@ class TrafficModel:
             i = len(vs) + j
             x, y, yaw = p.pose
             out["x"][i], out["y"][i], out["yaw"][i] = x, y, yaw
-            out["length"][i], out["width"][i], out["height"][i] = 0.5, 0.5, p.height
-            out["z"][i] = p.z + p.height / 2
+            out["length"][i], out["width"][i] = BIKE_SIZE if p.bike else (0.5, 0.5)
+            out["height"][i] = p.height + (0.15 if p.bike else 0.0)     # a rider sits a little higher
+            out["z"][i] = p.z + out["height"][i] / 2
             out["velocity_x"][i], out["velocity_y"][i] = p.v * math.cos(yaw), p.v * math.sin(yaw)
             out["yaw_rate"][i] = p.yaw_rate
-            cls[i] = int(ObjectClass.PEDESTRIAN)
+            cls[i] = int(ObjectClass.BICYCLE if p.bike else ObjectClass.PEDESTRIAN)
         out["classification"] = cls
         out["object_id"] = np.arange(n, dtype=np.int64)
         return out
