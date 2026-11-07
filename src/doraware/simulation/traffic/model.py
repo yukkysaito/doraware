@@ -23,7 +23,8 @@ snapshot, then all moves (so the vehicles' order does not matter).
 Pedestrians walk the sidewalks, cross at crosswalks only on the walk signal (with
 time left to cross) and when no vehicle is on the crosswalk, keep to their side,
 follow slower pedestrians ahead and stop for a vehicle in front of them (on a
-crosswalk any vehicle, on a sidewalk, e.g. across a driveway, the ego vehicle).
+crosswalk any vehicle, on a sidewalk, e.g. across a driveway, the ego vehicle); held up
+on a crosswalk by a vehicle standing on it, they step round it within the crosswalk.
 
 The ego vehicle is an obstacle to both; nothing here knows about the controller.
 """
@@ -59,6 +60,10 @@ BESIDE = 15.0             # [m] vehicles on connectors leaving the same lane are
 PED_LOOK = 20.0           # [m] pedestrians on the road this far ahead are looked for
 IMMINENT = 2.0            # [s] a vehicle this close to a conflict is always waited for
 LC_BLOCKED = 3.0          # [s] held up by a stopped ego vehicle this long: pass it in the lane beside
+DETOUR_WAIT = 2.0         # [s] a pedestrian held up on a crosswalk by a standing vehicle this long steps round it
+STANDING = 0.3            # [m/s] a vehicle slower than this stands (pedestrians step round it)
+DETOUR_LOOK = 4.5         # [m] the walking line round it must be clear this far ahead
+SIDESTEP = 0.8            # [m/s] sideways pace of a detour (and back to the walking line after it)
 LC_SLOW = 6.0             # [s] behind a slow vehicle this long: pass it
 LC_COOLDOWN = 10.0        # [s] between lane changes of a vehicle
 LC_RATE = 1.0             # [m/s] lateral speed of a lane change
@@ -144,6 +149,9 @@ class Pedestrian:
     pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     z: float = 0.0                 # [m] the ground under it: kerb height on sidewalks
     yaw_rate: float = 0.0          # [rad/s] over the last step
+    detour: float = 0.0            # [m] sideways on a crosswalk, round a vehicle standing on it
+    detour_goal: float = 0.0
+    blocked_since: Optional[float] = None   # [s] held up on a crosswalk by a vehicle ahead since
 
 
 class TrafficModel:
@@ -610,7 +618,7 @@ class TrafficModel:
         if not p.forward:
             dx, dy = -dx, -dy
         yaw = math.atan2(dy, dx)
-        off = p.offset if e["kind"] == "sidewalk" else p.offset * 0.5
+        off = (p.offset if e["kind"] == "sidewalk" else p.offset * 0.5) + p.detour
         return qx - math.sin(yaw) * off, qy + math.cos(yaw) * off, yaw
 
     def _ped_speed(self, p: Pedestrian, same_edge: List[Pedestrian], ego: Optional[Ego], t: float) -> float:
@@ -625,8 +633,16 @@ class TrafficModel:
         if e["kind"] == "crosswalk":
             if self.net.signals.pedestrian(self.net.crosswalks[e["crosswalk"]]["group"], t) != WALK:
                 v *= 1.35                                   # hurry across
-            if self._vehicle_ahead(p, 1.6, ego):
+            box = self._vehicle_ahead(p, 1.6, ego)
+            if box is not None:
+                if p.blocked_since is None:
+                    p.blocked_since = t
+                if t - p.blocked_since >= DETOUR_WAIT and box.speed < STANDING and p.detour == p.detour_goal:
+                    p.detour_goal = self._detour(p, e, ego)      # step round a vehicle that stands there
                 return 0.0
+            p.blocked_since = None
+            if p.detour_goal != 0.0 and p.detour != p.detour_goal:
+                return 0.0                                     # sidestepping round it first
         elif ego is not None and self._ego_ahead(p, 1.6, ego):   # e.g. a car in a driveway
             return 0.0
         for q in same_edge:                                 # a slower pedestrian just ahead on the same side
@@ -637,6 +653,28 @@ class TrafficModel:
                 v = min(v, q.v if gap > 0.9 else 0.0)
         return v
 
+    def _detour(self, p: Pedestrian, e: dict, ego: Optional[Ego]) -> float:
+        """The nearest sideways shift on the crosswalk (within its width) whose walking line
+        is clear of the vehicles for DETOUR_LOOK ahead; the current one if there is none."""
+        half = float(self.net.crosswalks[e["crosswalk"]].get("width", 4.0)) / 2.0 - 0.3
+        x, y, yaw = p.pose
+        nx, ny = -math.sin(yaw), math.cos(yaw)
+        boxes = [] if ego is None else [ego]
+        boxes += [Ego(*v.pose, v.length, v.width, v.v) for v in self.vehicles
+                  if abs(v.pose[0] - x) < 10.0 and abs(v.pose[1] - y) < 10.0]
+        base = p.offset * 0.5
+        for k in range(1, 8):
+            for sgn in (1.0, -1.0):
+                d = p.detour + sgn * 0.3 * k
+                if abs(base + d) > half:
+                    continue
+                sx, sy = x + nx * (d - p.detour), y + ny * (d - p.detour)
+                probe = np.array([[sx + math.cos(yaw) * DETOUR_LOOK * f, sy + math.sin(yaw) * DETOUR_LOOK * f]
+                                  for f in np.linspace(0.0, 1.0, 9)])
+                if all(float(b.distance(probe).min()) > 0.6 for b in boxes):
+                    return d
+        return p.detour
+
     def _ego_ahead(self, p: Pedestrian, dist: float, ego: Ego) -> bool:
         x, y, yaw = p.pose
         if abs(ego.x - x) > 8.0 or abs(ego.y - y) > 8.0:
@@ -644,19 +682,20 @@ class TrafficModel:
         probe = np.array([[x + math.cos(yaw) * dist * f, y + math.sin(yaw) * dist * f] for f in (0.0, 0.5, 1.0)])
         return float(ego.distance(probe).min()) < 0.6
 
-    def _vehicle_ahead(self, p: Pedestrian, dist: float, ego: Optional[Ego]) -> bool:
+    def _vehicle_ahead(self, p: Pedestrian, dist: float, ego: Optional[Ego]) -> Optional[Ego]:
+        """The box of a vehicle (or the ego) in the pedestrian's way within ``dist``, else None."""
         x, y, yaw = p.pose
         probe = np.array([[x + math.cos(yaw) * dist * f, y + math.sin(yaw) * dist * f] for f in (0.0, 0.5, 1.0)])
         if ego is not None and float(ego.distance(probe).min()) < 0.6:
-            return True
+            return ego
         for v in self.vehicles:
             vx, vy, vyaw = v.pose
             if abs(vx - x) > 8.0 or abs(vy - y) > 8.0:
                 continue
             box = Ego(vx, vy, vyaw, v.length, v.width, v.v)
             if float(box.distance(probe).min()) < 0.6:
-                return True
-        return False
+                return box
+        return None
 
     def _can_cross(self, e: dict, p: Pedestrian, ego: Optional[Ego], t: float) -> bool:
         cw = self.net.crosswalks[e["crosswalk"]]
@@ -680,6 +719,10 @@ class TrafficModel:
         w = self.net.walkways
         p.v = v
         p.s += v * dt
+        if p.detour != p.detour_goal:                     # a sidestep at walking pace
+            step = SIDESTEP * dt
+            p.detour = p.detour_goal if abs(p.detour_goal - p.detour) <= step else \
+                p.detour + math.copysign(step, p.detour_goal - p.detour)
         e = w.edges[p.edge]
         if p.s >= e["s"][-1]:
             node = e["b"] if p.forward else e["a"]
@@ -697,6 +740,8 @@ class TrafficModel:
             p.s = 0.0
             p.edge = nxt
             p.waiting = ne["kind"] == "crosswalk"
+            p.detour_goal = 0.0                         # back to the walking line, at walking pace
+            p.blocked_since = None
         old_yaw = p.pose[2]
         p.pose = self._ped_pose(p)
         p.z = self._ped_z(p)

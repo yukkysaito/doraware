@@ -107,7 +107,9 @@ and contacts with them are collisions. The ground truth objects include it (ids 
 * **Pedestrians** walk the sidewalks (keeping to a side, following slower people), cross only on
   the walk signal with time left and when no vehicle is on or near the crosswalk, hurry when the
   signal flashes, and stop for a vehicle in front of them (on a crosswalk any vehicle; on a sidewalk,
-  e.g. across the parking lot's driveway, which is at road level, the ego vehicle).
+  e.g. across the parking lot's driveway, which is at road level, the ego vehicle). Held up on a
+  crosswalk for 2 s by a vehicle standing on it (e.g. a nose over the line), they step sideways round
+  it within the crosswalk and walk on (else they and a vehicle waiting for them would wait for ever).
 * **Checked** by unit tests (`tests/unit/simulation/test_traffic.py`) on a generated town: no two
   vehicles overlap, no vehicle touches a pedestrian, no vehicle's front crosses a stop line on red,
   vehicles stop behind a stopped ego vehicle and pass it where there is a lane beside, yield to an

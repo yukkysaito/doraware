@@ -112,6 +112,50 @@ def test_pedestrians_do_not_step_out_in_front_of_a_vehicle_on_the_crosswalk(net)
                 assert p.waiting, "a pedestrian started across a crosswalk blocked by a vehicle"
 
 
+def test_pedestrians_on_a_crosswalk_step_round_a_vehicle_that_stops_on_it(net):
+    """A vehicle stops with its nose 1 m onto a crosswalk while people are on it: they step
+    round it within the crosswalk and get across (no one waits there for ever, which with
+    a vehicle waiting for them would be a deadlock), without touching it."""
+    m = TrafficModel(net, 0, 300, 3, None)
+    cw_id, people = None, []
+    for _ in range(int(120 / DT)):                       # until someone is crossing
+        m.step(DT, None)
+        for cid in net.crosswalks:
+            people = [p for p in m.pedestrians if net.walkways.edges[p.edge]["kind"] == "crosswalk"
+                      and net.walkways.edges[p.edge]["crosswalk"] == cid and not p.waiting
+                      and 1.0 < p.s < 3.0]
+            if people:
+                cw_id = cid
+                break
+        if people:
+            break
+    assert people
+    cw = net.crosswalks[cw_id]
+    p0 = people[0]
+    a, b = np.asarray(cw["points"][0], float), np.asarray(cw["points"][1], float)
+    along = (b - a) / np.linalg.norm(b - a)
+    road = np.array([-along[1], along[0]])               # across the crosswalk: the road's direction
+    width = float(cw.get("width", 4.0))
+    lateral = float(np.dot(np.asarray(p0.pose[:2]) - a, road))
+    side = 1.0 if lateral >= 0.0 else -1.0               # come in from the side p0 walks on
+    nose = side * (width / 2 - 1.5)                      # 1.5 m onto the crosswalk
+    at = a + along * float(np.dot(np.asarray(p0.pose[:2]) - a, along) + 1.5)
+    c = at + road * (nose + side * 4.9 / 2)
+    ego = Ego(float(c[0]), float(c[1]), math.atan2(-side * road[1], -side * road[0]), 4.9, 1.9, 0.0)
+    assert m._vehicle_ahead(p0, 1.6, ego) is ego         # p0's way is blocked
+    ids = {p.id for p in people}
+    left = set()
+    for _ in range(int(40 / DT)):
+        m.step(DT, ego)
+        for p in m.pedestrians:
+            if p.id in ids:
+                e = net.walkways.edges[p.edge]
+                if e["kind"] != "crosswalk" or e["crosswalk"] != cw_id:
+                    left.add(p.id)
+                assert float(ego.distance(np.array([p.pose[:2]]))[0]) > 0.25, "a pedestrian walked into the vehicle"
+    assert left == ids, f"stuck on the crosswalk {cw_id}: {sorted(ids - left)}"
+
+
 def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     ego = Ego(0.0, 0.0, 0.0, 4.9, 1.9, 0.0)
     m = TrafficModel(net, 20, 30, 0, ego)
