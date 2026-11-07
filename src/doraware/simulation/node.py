@@ -296,6 +296,8 @@ class Bridge:
                 raise ValueError(f"simulation.screenshot_cameras: unknown {unknown}; available {list(self.sim.cameras)}")
             self.traffic = make_traffic(self.scene)
             self.frame = self.sim.reset(self.scene, self.seed, self.traffic.agents() if self.traffic else None)
+            if self.sensing:      # the sensors' first measurements (t = 0): consumers wait for every tick's
+                self.frame = self.sim.step(0, ControlCommand(), None, None, True)
             self.publish()
             wall0 = time.monotonic()
             while not self.done:

@@ -99,7 +99,8 @@ class SimulatorBackend(Protocol):
              traffic: Optional[TrafficFrame] = None, sense: bool = False) -> SimFrame:
         """Apply ``command`` for ``n`` physics steps; ``signals`` is latched (None = keep).
         ``traffic``: the traffic's poses at the end of these steps (moved there linearly).
-        ``sense``: take the sensors' measurements at the end (``SimFrame.point_cloud``)."""
+        ``sense``: take the sensors' measurements at the end (``SimFrame.point_cloud``,
+        ``camera_image``); ``n = 0`` with ``sense`` measures at the current instant."""
 
     def send_viz(self, viz: VizFrame) -> None:
         """Update the GUI overlay (no-op when headless)."""

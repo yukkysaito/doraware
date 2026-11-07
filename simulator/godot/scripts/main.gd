@@ -137,7 +137,12 @@ func _physics_process(_delta: float) -> void:
 					push_error("doraware_sim: step before reset")
 					steps_left = 0
 				if steps_left <= 0:
-					_send_state()
+					if sense_pending and camera_on and vehicle != null:
+						reply_pending = true             # sensors now (the first tick): the camera's frame
+						gui.request_camera_frame(vehicle)  # is drawn first, as at the end of a step
+						camera_after = frames_drawn
+						return
+					_send_state()                        # (the LiDAR scans in _send_state)
 					continue
 				PhysicsServer3D.set_active(true)
 				_do_step()

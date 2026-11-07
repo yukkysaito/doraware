@@ -626,8 +626,11 @@ def test_lidar_scans_hit_the_ground_and_boxes_where_the_geometry_says(sim):
     # box centre 10 m + 0.5 m ahead of the sensor (base_link x 1.4), 1 m deep, 6 m wide
     s = scene(0.0, 0.0, 0.0, obstacles=[[1.4 + 10.5, 0.0, 0.0, 1.0, 6.0]])
     sim.reset(s, actuator(), HZ, 0, lidar=LIDAR)
+    first = sim.step(0, 0.0, 0.0, 0, sense=True)             # the first tick's scan, at the reset pose (t = 0)
+    assert first["time"] == 0.0 and gf.state_to_point_cloud(first) is not None
     assert "lidar" not in sim.step(2, 0.0, 0.0, 0)
     a = gf.state_to_point_cloud(sim.step(2, 0.0, 0.0, 0, sense=True))
+    assert np.array_equal(gf.state_to_point_cloud(first).x, a.x)    # standing: the same scan
     b = gf.state_to_point_cloud(sim.step(2, 0.0, 0.0, 0, sense=True))
     assert a is not None and np.array_equal(a.x, b.x) and np.array_equal(a.label, b.label)
     assert a.header.frame_id == "lidar" and a.sensor_pose.position.x == pytest.approx(1.4, abs=1e-4)
@@ -677,6 +680,8 @@ def test_the_camera_renders_the_scene_at_the_step_that_asks_for_it():
     try:
         def centre(obstacles):
             gui.reset(scene(0.0, 0.0, 0.0, obstacles=obstacles), actuator(), HZ, 0, camera=CAMERA)
+            first = gui.step(0, 0.0, 0.0, 0, sense=True)            # the first tick's frame (t = 0)
+            assert first["time"] == 0.0 and gf.state_to_camera_image(first) is not None
             assert "camera" not in gui.step(2, 0.0, 0.0, 0)
             im = gf.state_to_camera_image(gui.step(2, 0.0, 0.0, 0, sense=True))
             assert (im.width, im.height, im.encoding) == (320, 180, "jpeg")
