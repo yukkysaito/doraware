@@ -46,6 +46,7 @@ var _pred_mesh := ArrayMesh.new()
 var _trail_mesh := ArrayMesh.new()
 var _objects_mesh := ArrayMesh.new()
 var _lanes_mesh := ArrayMesh.new()
+var _lanes_mi: MeshInstance3D = null   # the lane map overlay (off over a world: it paints its own roads)
 var _object_labels := Node3D.new()
 var _points_mesh := ArrayMesh.new()       # the last LiDAR scan (sim/lidar.gd), [L] toggles it
 var _points_mi := MeshInstance3D.new()
@@ -71,6 +72,8 @@ func _ready() -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.layers = WorldView.OVERLAY
 		world.add_child(mi)
+		if m == _lanes_mesh:
+			_lanes_mi = mi
 	_points_mi.layers = WorldView.OVERLAY
 	_points_mi.mesh = _points_mesh
 	_points_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -130,12 +133,17 @@ func _unhandled_input(event: InputEvent) -> void:
 				hud.toggle_help()
 			KEY_L:
 				_points_mi.visible = not _points_mi.visible
+			KEY_M:
+				_lanes_mi.visible = not _lanes_mi.visible
 
 
 ## Reset: rebuild the world, the car model and the actor models for the new scene.
 func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Array = [],
 		keyboard_operator: bool = false, traffic: Node = null) -> void:
 	world.build(scene, vp, vehicle.global_transform)
+	# the lane map stands in for a road surface; a world has its own roads and markings
+	# (the overlay over them drew every lane edge, also those crossing the junctions)
+	_lanes_mi.visible = scene.get("world", {}).is_empty()
 	var env: Dictionary = scene.get("environment", {})
 	var night: bool = str(env.get("time_of_day", "day")) == "night" and not scene.get("world", {}).is_empty()
 	street.build(scene.get("world", {}).get("furniture", {}), night or str(env.get("time_of_day", "")) == "evening")

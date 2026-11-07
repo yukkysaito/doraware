@@ -405,7 +405,8 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
 * `viz` (GUI only) updates the overlays: `planned` (trajectory window),
   `predicted` (controller prediction), and, only when it changed, `path` (the
   planned geometric path) with `path_gear` (Gear per point), `objects`
-  (perceived objects, when wired) and `lanes` (the lane map). `info` holds HUD
+  (perceived objects, when wired) and `lanes` (the lane map; drawn when the scene has no world,
+  `[M]` toggles it). `info` holds HUD
   values (scenario, planning status, controller mode and solver, tracking
   errors, command, emergency).
 * `screenshot` (GUI only) queues a PNG of a rendered frame from camera 0 top,

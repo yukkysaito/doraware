@@ -110,6 +110,12 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
   contacts, 0 red light runs, with 1, 5 and 0 `deadlock_breaks`; the longest standstill of a vehicle
   was 46, 101 and 36 s (dense traffic queues through more than one signal cycle).
+* **Display** (GUI only): passenger cars (the ego and the traffic's sedans, kei cars, minivans and
+  taxis) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
+  narrower than the body, wheel arches, glass with pillars and roof panel, trim band); trucks and buses
+  are boxes with cabs. The lane map overlay (every lane's edges, also those of the connectors crossing
+  the junctions) is off over a world, which paints its own markings; `[M]` toggles it. The chase camera
+  moves in front of buildings and of buses and trucks (not of cars and people passing between).
 * **Time of day and weather** (`simulation.environment`: `time_of_day` day / evening / night,
   `weather` clear / cloudy / rain; GUI and camera only, the physics and the traffic are unchanged):
   a low warm sun in the evening; at night moonlight, lit windows, glowing street lights that light

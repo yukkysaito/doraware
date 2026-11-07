@@ -3,7 +3,7 @@
 ## wheel to zoom. Pressing the key of the current camera again resets its view.
 ##   [1] top: orthographic, over the map (drag pans, the wheel zooms at the cursor)
 ##   [2] chase: behind the vehicle, smoothed (drag orbits around it, wheel = distance;
-##       moved in front of a building or the ground that would hide the vehicle)
+##       moved in front of a building, the ground or a bus / truck that would hide the vehicle)
 ##   [3] free fly: WASD + Q/E (Shift: faster), drag to look, middle drag pans,
 ##       the wheel moves forward / back
 ##   [4] overview: perspective view of the whole map, following the vehicle
@@ -21,6 +21,8 @@ const MIN_ELEVATION := 0.03       # orbit limits above the horizontal [rad]
 const MAX_ELEVATION := 1.5
 const OCCLUDERS := 1 | 4          # collision layers of the world walls (and actors, skipped) and the ground
 const WALL_GAP := 0.3             # [m] the chase camera keeps in front of an occluder
+const TALL_ACTOR := 2.2           # [m] actors at least this tall (buses, trucks) block the chase camera too;
+                                  # lower ones (cars, people) pass between without making it jump
 
 var mode := Mode.CHASE
 var cam := Camera3D.new()
@@ -225,12 +227,20 @@ func _unblocked(from: Vector3, off: Vector3) -> Vector3:
 		if hit.is_empty():
 			return off
 		var body: Object = hit.collider
-		if body is Node and (body as Node).is_in_group("actor"):
+		if body is Node and (body as Node).is_in_group("actor") and _height(body as Node) < TALL_ACTOR:
 			q.exclude = q.exclude + [hit.rid]
 			continue
 		var d := maxf(from.distance_to(hit.position) - WALL_GAP, 0.5)
 		return off.normalized() * minf(d, off.length())
 	return off
+
+
+## An actor body's box height (traffic.gd: one box shape); 0 if unknown.
+static func _height(body: Node) -> float:
+	for c in body.get_children():
+		if c is CollisionShape3D and (c as CollisionShape3D).shape is BoxShape3D:
+			return ((c as CollisionShape3D).shape as BoxShape3D).size.y
+	return 0.0
 
 
 func _overview_offset() -> Vector3:

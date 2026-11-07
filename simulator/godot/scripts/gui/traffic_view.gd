@@ -6,6 +6,8 @@
 ## their speed. Body origin: the box centre on the ground, local +X forward.
 extends Node
 
+const CarBody = preload("res://scripts/gui/car_body.gd")
+
 const PALETTE := [   # car paint (linear-ish albedo) and weight
 	[Color(0.86, 0.86, 0.84), 30], [Color(0.03, 0.03, 0.035), 15], [Color(0.55, 0.56, 0.58), 18],
 	[Color(0.30, 0.31, 0.33), 8], [Color(0.06, 0.10, 0.25), 6], [Color(0.55, 0.06, 0.05), 5],
@@ -207,6 +209,12 @@ func _kind_meshes(kind: String, L: float, W: float, H: float) -> Dictionary:
 				var sign := BoxMesh.new()
 				sign.size = Vector3(0.18, 0.16, 0.42)
 				extra.append([sign, "taxi_sign", Transform3D(Basis(), Vector3(x0 + 2.0, H + 0.08, 0))])
+	if kind in ["sedan", "taxi", "kei", "minivan"]:
+		var loft := CarBody.spec(kind, -L / 2.0, L / 2.0, W - 0.02, H, [_axle_front(kind, L), _axle_rear(kind, L)], 0.31)
+		var out_l := {"loft": CarBody.build(loft), "extra": extra, "lamp_front": float(loft.lamp_front),
+			"lamp_rear": float(loft.lamp_rear)}
+		_meshes[key] = out_l
+		return out_l
 	var out := {"body": _extrude(body, W - 0.04), "glass": _extrude(glass, W * (0.995 if kind == "bus" else 0.86)),
 		"extra": extra, "roof": null}
 	if roof != Vector4.ZERO:
@@ -215,6 +223,14 @@ func _kind_meshes(kind: String, L: float, W: float, H: float) -> Dictionary:
 		out["roof"] = [rm, Transform3D(Basis(), Vector3((roof.x + roof.y) / 2.0, (roof.z + roof.w) / 2.0, 0))]
 	_meshes[key] = out
 	return out
+
+
+static func _axle_front(kind: String, L: float) -> float:
+	return L / 2.0 - (1.3 if kind == "bus" else (1.0 if kind == "truck" else maxf(0.65, L * 0.18)))
+
+
+static func _axle_rear(kind: String, L: float) -> float:
+	return -L / 2.0 + (2.0 if kind == "bus" else (1.6 if kind == "truck" else maxf(0.6, L * 0.17)))
 
 
 func _car(body: Node3D, spec: Dictionary) -> Dictionary:
@@ -236,10 +252,18 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	var m := _kind_meshes(kind, L, W, H)
 	var root := Node3D.new()
 	body.add_child(root)
-	_mi(root, m.body, paint)
-	_mi(root, m.glass, glass)
-	if m.roof != null:
-		_mi(root, m.roof[0], paint, m.roof[1])
+	var loft: bool = m.has("loft")
+	if loft:
+		var mi := MeshInstance3D.new()
+		mi.mesh = m.loft
+		for s in [[CarBody.PAINT, paint], [CarBody.GLASS, glass], [CarBody.TRIM, trim]]:
+			mi.set_surface_override_material(int(s[0]), s[1])
+		root.add_child(mi)
+	else:
+		_mi(root, m.body, paint)
+		_mi(root, m.glass, glass)
+		if m.roof != null:
+			_mi(root, m.roof[0], paint, m.roof[1])
 	for e in m.extra:
 		var mat: Material = trim
 		match str(e[1]):
@@ -253,8 +277,8 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	var r := 0.45 if kind in ["truck", "bus"] else 0.31
 	var wheel := _wheel_mesh(r)
 	var wheels := []
-	var axle_f := L / 2.0 - (1.3 if kind == "bus" else (1.0 if kind == "truck" else maxf(0.65, L * 0.18)))
-	var axle_r := -L / 2.0 + (2.0 if kind == "bus" else (1.6 if kind == "truck" else maxf(0.6, L * 0.17)))
+	var axle_f := _axle_front(kind, L)
+	var axle_r := _axle_rear(kind, L)
 	var rim := _rim_mesh(r)
 	for ax in [axle_f, axle_r]:
 		for z in [W / 2.0 - 0.16, -W / 2.0 + 0.16]:
@@ -262,7 +286,7 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 			w.position = Vector3(ax, r, z)
 			_mi(w, rim, _mat("rim", Color(0.62, 0.63, 0.65), 0.3, 0.8), Transform3D(Basis(), Vector3(0, 0, signf(z) * 0.02)))
 			wheels.append(w)
-	if kind not in ["truck", "bus"]:
+	if kind not in ["truck", "bus"] and not loft:
 		var sill := BoxMesh.new()                       # rocker panels and bumpers
 		sill.size = Vector3(L - 0.5, 0.12, W + 0.004)
 		_mi(root, sill, trim, Transform3D(Basis(), Vector3(0, 0.27, 0)))
@@ -270,10 +294,11 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 		bumper.size = Vector3(0.1, 0.2, W - 0.08)
 		for x in [L / 2.0 - 0.02, -L / 2.0 + 0.02]:
 			_mi(root, bumper, trim, Transform3D(Basis(), Vector3(x, 0.36, 0)))
+	if kind not in ["truck", "bus"]:
 		var mirror := BoxMesh.new()
 		mirror.size = Vector3(0.14, 0.11, 0.2)
 		var xm := L / 2.0 - (0.9 if kind == "kei" else (1.35 if kind == "minivan" else 1.3))
-		for z in [W / 2.0 + 0.06, -W / 2.0 - 0.06]:
+		for z in [W / 2.0 + 0.02, -W / 2.0 - 0.02]:
 			_mi(root, mirror, paint, Transform3D(Basis(), Vector3(xm, 0.98 if kind != "minivan" else 1.05, z)))
 	var plate := BoxMesh.new()                          # number plates (yellow for kei cars)
 	plate.size = Vector3(0.02, 0.17, 0.34)
@@ -287,14 +312,25 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	var brake := []
 	var ind_l := []
 	var ind_r := []
-	for z in [W / 2.0 - 0.2, -W / 2.0 + 0.2]:
-		_mi(root, lamp, _light("head"), Transform3D(Basis(), Vector3(L / 2.0 + 0.005, y_lamp - 0.08, z)))
-		brake.append(_mi(root, lamp, _light("brake_off"), Transform3D(Basis(), Vector3(-L / 2.0 - 0.005, y_lamp, z))))
+	var y_head := y_lamp - 0.08
+	var y_brake := y_lamp
+	var y_ind := y_lamp + 0.12
+	var half := W / 2.0
+	if loft:                       # on the bumper faces: the lamps beside each other, under the silhouette
+		y_head = m.lamp_front
+		y_brake = m.lamp_rear
+		y_ind = (y_head + y_brake) / 2.0
+		half = W / 2.0 * CarBody.END_WIDTH
+	var inset := 0.24 if loft else 0.2
+	for z in [half - inset, -half + inset]:
+		_mi(root, lamp, _light("head"), Transform3D(Basis(), Vector3(L / 2.0 + 0.005, y_head, z)))
+		brake.append(_mi(root, lamp, _light("brake_off"), Transform3D(Basis(), Vector3(-L / 2.0 - 0.005, y_brake, z))))
 		var small := BoxMesh.new()
 		small.size = Vector3(0.05, 0.08, 0.12)
 		for x in [L / 2.0 + 0.008, -L / 2.0 - 0.008]:
-			var corner := signf(z) * (W / 2.0 - 0.08)
-			var ind := _mi(root, small, _light("ind_off"), Transform3D(Basis(), Vector3(x, y_lamp + 0.12, corner)))
+			var corner := signf(z) * (half - 0.05 if loft else W / 2.0 - 0.08)
+			var yi := y_ind if not loft else (y_head if x > 0.0 else y_brake)
+			var ind := _mi(root, small, _light("ind_off"), Transform3D(Basis(), Vector3(x, yi, corner)))
 			if z < 0.0:
 				ind_l.append(ind)        # local -Z is the vehicle's left (Godot vehicle axes)
 			else:
