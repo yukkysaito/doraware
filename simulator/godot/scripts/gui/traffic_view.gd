@@ -3,10 +3,11 @@
 ## bus, scooter; meshes built once per kind and shared) with paint from a Japanese street's
 ## palette, spinning wheels, brake lights and blinking indicators from the simulated
 ## state; pedestrians with clothes by their look and a walking animation driven by
-## their speed (hips, knees, shoulders and elbows). Body origin: the box centre on the ground, local +X forward.
+## their speed (a skinned body on a skeleton: hips, knees, shoulders, elbows). Body origin: the box centre on the ground, local +X forward.
 extends Node
 
 const CarBody = preload("res://scripts/gui/car_body.gd")
+const Human = preload("res://scripts/gui/human.gd")
 
 const PALETTE := [   # car paint (linear-ish albedo) and weight
 	[Color(0.86, 0.86, 0.84), 30], [Color(0.03, 0.03, 0.035), 15], [Color(0.55, 0.56, 0.58), 18],
@@ -23,11 +24,12 @@ const HAIRS := [Color(0.03, 0.03, 0.03), Color(0.10, 0.07, 0.05), Color(0.25, 0.
 
 var traffic: Node = null
 var _cars: Array = []        # per vehicle: {wheels, brake, ind_l, ind_r, r}
-var _peds: Array = []        # per pedestrian: {legs, knees, arms, elbows, body, phase}
+var _peds: Array = []        # per pedestrian: {skeleton (or a cyclist's legs, knees, wheels), body, phase}
 var _meshes := {}
 var _mats := {}
 var _blink := 0.0
 var night := false                 # brighter headlights
+const ANIMATE_DIST := 50.0         # [m] pedestrians farther from the viewing camera are not re-posed
 
 
 func build(t: Node, at_night := false) -> void:
@@ -68,6 +70,7 @@ func _process(delta: float) -> void:
 		for b in c.ind_r:
 			b.material_override = _light("ind_on" if ind == 2 and blink_on else "ind_off")
 	var prow: Array = traffic.pedestrian_rows
+	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	for j in mini(_peds.size(), prow.size()):
 		var p: Dictionary = _peds[j]
 		var speed := float(prow[j][3])
@@ -85,14 +88,10 @@ func _process(delta: float) -> void:
 		p.phase += delta * speed / p.stride * PI
 		var sw: float = sin(p.phase) * 0.5 * p.amp
 		var c := cos(p.phase)
-		p.legs[0].rotation.z = sw
-		p.legs[1].rotation.z = -sw
-		p.knees[0].rotation.z = -0.9 * maxf(c, 0.0) * p.amp         # the swinging leg's knee bends
-		p.knees[1].rotation.z = -0.9 * maxf(-c, 0.0) * p.amp
-		p.arms[0].rotation.z = -sw * 0.7
-		p.arms[1].rotation.z = sw * 0.7
-		p.elbows[0].rotation.z = 0.15 + 0.35 * maxf(-sw, 0.0)       # more bent swinging forward
-		p.elbows[1].rotation.z = 0.15 + 0.35 * maxf(sw, 0.0)
+		if cam != null and cam.global_position.distance_squared_to(p.body.global_position) > ANIMATE_DIST * ANIMATE_DIST:
+			continue                                        # far away: walks on, not re-posed
+		Human.pose(p.skeleton, sw, 0.9 * maxf(c, 0.0) * p.amp, 0.9 * maxf(-c, 0.0) * p.amp,  # the swinging knee bends
+			0.15 + 0.35 * maxf(-sw, 0.0), 0.15 + 0.35 * maxf(sw, 0.0))                  # elbows bent more forward
 		p.body.position.y = abs(c) * 0.025 * p.amp
 
 
@@ -413,59 +412,36 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 	var root := Node3D.new()
 	root.scale = Vector3(s, s, s)
 	body.add_child(root)
-	var torso_root := Node3D.new()
-	root.add_child(torso_root)
-	# legs: hip -> thigh -> knee -> shin -> shoe (the knee bends in the swing)
-	var legs := []
-	var knees := []
-	for z in [0.095, -0.095]:
-		var hip := Node3D.new()
-		hip.position = Vector3(0, 0.9, z)
-		torso_root.add_child(hip)
-		_mi(hip, _capsule(0.08, 0.46), bottom, Transform3D(Basis(), Vector3(0, -0.21, 0)))
-		var knee := Node3D.new()
-		knee.position = Vector3(0, -0.44, 0)
-		hip.add_child(knee)
-		_mi(knee, _sphere(0.068), bottom, Transform3D())                     # the knee, no gap when it bends
-		_mi(knee, _capsule(0.062, 0.44), bottom, Transform3D(Basis(), Vector3(0, -0.2, 0)))
-		_mi(knee, _shoe(), shoe, Transform3D(Basis(), Vector3(0.05, -0.425, 0)))
-		legs.append(hip)
-		knees.append(knee)
-	# pelvis, a tapered torso (chest wider than the waist), neck, head with hair
-	_mi(torso_root, _capsule(0.15, 0.32), bottom, Transform3D(Basis().scaled(Vector3(0.7, 1.0, 1.0)), Vector3(0, 0.98, 0)))
-	_mi(torso_root, _capsule(0.155, 0.44), top, Transform3D(Basis().scaled(Vector3(0.68, 1.0, 1.0)), Vector3(0, 1.17, 0)))
-	_mi(torso_root, _capsule(0.185, 0.36), top, Transform3D(Basis().scaled(Vector3(0.62, 1.0, 1.0)), Vector3(0, 1.32, 0)))
-	_mi(torso_root, _capsule(0.045, 0.14), skin, Transform3D(Basis(), Vector3(0, 1.5, 0)))
-	_mi(torso_root, _sphere(0.1), skin, Transform3D(Basis().scaled(Vector3(0.95, 1.12, 0.85)), Vector3(0.01, 1.62, 0)))
-	_head_details(torso_root, look, skin, hair, Vector3(0.01, 1.62, 0))
-	# accessories: a shoulder bag or a backpack for some
-	if look % 5 == 1:
+	# a skinned body (human.gd) on its own skeleton: the joints bend without seams
+	var sk := Human.skeleton(root)
+	var mi := MeshInstance3D.new()
+	mi.mesh = Human.mesh()
+	for k in [[Human.BOTTOM, bottom], [Human.TOP, top], [Human.SKIN, skin], [Human.FOREARM, skin if short_sleeves else top]]:
+		mi.set_surface_override_material(int(k[0]), k[1])
+	sk.add_child(mi)
+	mi.skeleton = NodePath("..")
+	var at := func(bone: String) -> BoneAttachment3D:
+		var ba := BoneAttachment3D.new()
+		ba.bone_name = bone
+		sk.add_child(ba)
+		return ba
+	var head: BoneAttachment3D = at.call("head")
+	_mi(head, _sphere(0.1), skin, Transform3D(Basis().scaled(Vector3(0.95, 1.12, 0.85)), Vector3(0.01, 0.06, 0)))
+	_head_details(head, look, skin, hair, Vector3(0.01, 0.06, 0))
+	for side in ["l", "r"]:
+		_mi(at.call("shin_" + side), _shoe(), shoe, Transform3D(Basis(), Vector3(0.05, -0.425, 0)))
+		_mi(at.call("forearm_" + side), _sphere(0.045), skin, Transform3D(Basis().scaled(Vector3(0.8, 1.2, 0.6)), Vector3(0, -0.29, 0)))
+	if look % 5 == 1:                                   # a shoulder bag or a backpack for some
 		var bag := BoxMesh.new()
 		bag.size = Vector3(0.24, 0.2, 0.08)
-		_mi(torso_root, bag, _mat("bag", Color(0.16, 0.11, 0.08), 0.7), Transform3D(Basis(), Vector3(0.0, 0.98, 0.24)))
+		_mi(at.call("hips"), bag, _mat("bag", Color(0.16, 0.11, 0.08), 0.7), Transform3D(Basis(), Vector3(0.0, 0.06, 0.24)))
 	elif look % 5 == 3:
 		var pack := BoxMesh.new()
 		pack.size = Vector3(0.14, 0.38, 0.28)
-		_mi(torso_root, pack, _mat("pack_%d" % (look % 3), [Color(0.05, 0.05, 0.06), Color(0.12, 0.2, 0.4),
-			Color(0.35, 0.1, 0.08)][look % 3], 0.8), Transform3D(Basis(), Vector3(-0.17, 1.3, 0)))
-	# arms: shoulder -> upper arm -> elbow -> forearm -> hand (elbows a little bent)
-	var arms := []
-	var elbows := []
-	for z in [0.205, -0.205]:
-		var sh := Node3D.new()
-		sh.position = Vector3(0, 1.44, z)
-		torso_root.add_child(sh)
-		_mi(sh, _capsule(0.052, 0.32), top, Transform3D(Basis(), Vector3(0, -0.14, 0)))
-		var el := Node3D.new()
-		el.position = Vector3(0, -0.29, 0)
-		sh.add_child(el)
-		_mi(el, _sphere(0.046), skin if short_sleeves else top, Transform3D())
-		_mi(el, _capsule(0.042, 0.28), skin if short_sleeves else top, Transform3D(Basis(), Vector3(0, -0.12, 0)))
-		_mi(el, _sphere(0.045), skin, Transform3D(Basis().scaled(Vector3(0.8, 1.2, 0.6)), Vector3(0, -0.29, 0)))
-		arms.append(sh)
-		elbows.append(el)
-	return {"legs": legs, "knees": knees, "arms": arms, "elbows": elbows, "body": torso_root,
-		"phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s}
+		_mi(at.call("chest"), pack, _mat("pack_%d" % (look % 3), [Color(0.05, 0.05, 0.06), Color(0.12, 0.2, 0.4),
+			Color(0.35, 0.1, 0.08)][look % 3], 0.8), Transform3D(Basis(), Vector3(-0.17, 0.02, 0)))
+	return {"skeleton": sk, "body": root, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
+		"lift": 0.0}
 
 
 ## A scooter (原付) and its rider in a helmet: wheels that turn, a body in a colour of the

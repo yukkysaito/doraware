@@ -182,7 +182,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours, photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
 | Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |
-| Pedestrians | rigged, animated human meshes | procedural people (tapered torso, neck, hands, a face with eyes, brows, nose, mouth and ears; four hairstyles or a cap; sleeves, clothes, bags and backpacks by look) jointed at hips, knees, shoulders and elbows, walking with bent knees at their speed (no skinned mesh) |
+| Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
 | Sensors | RGB, depth, segmentation cameras, LiDAR, semantic LiDAR, radar, GNSS, IMU, DVS, optical flow | RGB camera (GUI; pixel noise), LiDAR with range noise and dropout, radar (range, angles, range rate; noise, dropout), ground truth objects and signal states |
@@ -192,8 +192,8 @@ their rendering assets. A feature by feature comparison against CARLA's document
 A side-by-side of the same views (CARLA's published Town10HD images against the town's
 screenshots) shows what the table says: the layout, markings, signals, furniture and traffic are
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
-ahead. What is left to reach CARLA's level, in order: modelled facade ornaments; skinned
-pedestrians; more props (hydrants); cyclists on the carriageway; more camera types (depth, segmentation) and
+ahead. What is left to reach CARLA's level, in order: modelled facade ornaments; sculpted
+people; more props (hydrants); cyclists on the carriageway; more camera types (depth, segmentation) and
 lens effects (distortion, motion blur, exposure); free-form curved roads, multi-lane roundabouts and
 other junction types.
 
