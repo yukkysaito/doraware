@@ -193,8 +193,16 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Determinism | synchronous mode; the Traffic Manager is deterministic with a seed | lockstep simulation, a seeded traffic model and sensors: a run repeats exactly |
 | Footprint | Unreal Engine: a GPU with several GB of memory, tens of GB on disk | Godot 4 (a 140 MB binary) and Python; the town is generated in seconds |
 
-A side-by-side of the same views (CARLA's published Town10HD images against the town's
-screenshots) shows what the table says: the layout, markings, signals, furniture and traffic are
+Same cameras, side by side (CARLA 0.9.15 run locally on Town10HD with 100 autopilot vehicles and 200
+walkers, a front camera at the town's mount (1.8 m ahead of the rear axle, 1.45 m up, 75 degrees,
+1280 x 720) and the town's chase camera (8 m behind, 4.4 m up, 55 degrees); the town with its
+photo textures and models; images kept locally, CARLA's assets are not ours to publish): the road
+layout, markings, signals, sidewalks, street trees and hedges, fences, props and the density of
+traffic and people are of the same kind (Japanese where CARLA's are American); CARLA is ahead in
+its vehicle and building models (modelled, photo-textured cars and ornate facades against the
+town's lofted bodies and boxes with a facade shader), its trees (palms and broadleaf trees with
+leaves against shaded crowns) and its lighting. A side-by-side of CARLA's published images showed
+the same: the layout, markings, signals, furniture and traffic are
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
 ahead. What is left to reach CARLA's level, in order: modelled facade ornaments; sculpted
 people;  cyclists on the carriageway; more camera types (depth, segmentation) and
