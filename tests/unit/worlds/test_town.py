@@ -84,6 +84,37 @@ def test_the_corners_are_curves_followed_by_arcs_and_paved_and_marked(town):
 
 
 @pytest.mark.parametrize("side", ["left", "right"])
+def test_a_roundabout_has_an_island_a_ring_and_a_connector_per_movement(side):
+    """A roundabout junction: unsignalised, an island in a ring of carriageway, a connector
+    from each arm to each other arm round the ring in the direction of circulation
+    (clockwise driving on the left), every connector point on the carriageway, the
+    diverging movements of an arm conflicting (they share the ring)."""
+    p = TownParams.parse({**SMALL, "arterial_x": [], "roundabouts": [[1, 1]], "drive_side": side})
+    net = build_network(p)
+    layout = build_layout(net)
+    jn = next(j for j in net.junctions if j.roundabout)
+    assert not jn.signalised and not [s for s in net.signals if s.junction == jn.id]
+    conns = [ln for ln in net.lanes if ln.kind == "connector" and ln.junction == jn.id]
+    assert len(conns) == 12 and {c.turn for c in conns} == {"near", "straight", "far"}
+    assert len(layout.islands) == 1 and layout.islands[0].distance(shapely.Point(jn.x, jn.y)) == 0.0
+    car = layout.carriageway.buffer(0.05)
+    for c in conns:
+        assert all(car.contains(shapely.Point(q)) for q in c.points[::4])
+        assert not any(layout.islands[0].contains(shapely.Point(q)) for q in c.points)
+        mid = c.points[len(c.points) // 2] - np.array([jn.x, jn.y])   # round the ring: clockwise on the left
+        d = c.points[len(c.points) // 2 + 1] - c.points[len(c.points) // 2]
+        assert np.sign(mid[0] * d[1] - mid[1] * d[0]) == (-1.0 if side == "left" else 1.0)
+    pairs = {(c.a, c.b) for c in net.conflicts} | {(c.b, c.a) for c in net.conflicts}
+    for x in conns:
+        for y in conns:
+            if x.id < y.id and x.predecessors == y.predecessors:
+                assert (x.id, y.id) in pairs, "diverging movements of a roundabout share the ring"
+    with pytest.raises(ValueError, match="roundabouts"):
+        TownParams.parse({**SMALL, "roundabouts": [[1, 1]]})          # an arterial crosses there
+
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
 def test_lanes_keep_to_the_drive_side_and_turns_leave_the_right_lanes(side):
     net = build_network(TownParams.parse(dict(SMALL, drive_side=side)))
     sign = 1.0 if side == "left" else -1.0

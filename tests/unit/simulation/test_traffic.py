@@ -83,6 +83,29 @@ def test_traffic_keeps_its_safety_invariants(net):
     assert (moved > 20.0).mean() > 0.9 and m.deadlock_breaks == 0
 
 
+def test_a_roundabout_lets_traffic_through_one_at_a_time_where_paths_overlap():
+    """A town whose centre junction is a roundabout: two minutes of traffic, no two vehicles
+    overlap (in the ring included), vehicles pass through it and nothing locks up."""
+    rnet = _net(arterial_x=[], roundabouts=[[1, 1]])
+    assert len([ln for ln in rnet.lanes if ln.kind == "connector" and not ln.group and ln.conflicts]) >= 12
+    m = TrafficModel(rnet, 30, 40, 4)
+    centre = np.array([0.0, 0.0])
+    through = set()
+    for k in range(int(120 / DT)):
+        m.step(DT)
+        for v in m.vehicles:
+            if np.linalg.norm(np.asarray(v.pose[:2]) - centre) < 9.5:
+                through.add(v.id)
+        if k % 5:
+            continue
+        vs = m.vehicles
+        for i, a in enumerate(vs):
+            for b in vs[i + 1:]:
+                if abs(a.pose[0] - b.pose[0]) < 12 and abs(a.pose[1] - b.pose[1]) < 12:
+                    assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05), f"vehicles {a.id}, {b.id} overlap"
+    assert len(through) >= 8 and m.deadlock_breaks == 0
+
+
 def test_vehicles_stop_behind_a_stopped_ego_and_pass_it_where_there_is_a_lane_beside(net):
     two = next(ln for ln in net.lanes if ln.kind == "road" and ln.adjacent and ln.length > 50)
     x, y, yaw = two.pose(28.0)

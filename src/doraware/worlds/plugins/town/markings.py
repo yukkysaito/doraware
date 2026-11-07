@@ -5,7 +5,8 @@ marking standard (道路標示), simplified:
   line) or a double yellow line (arterials: no crossing of the centre);
 * lane lines between lanes of one direction: white dashed, solid near stop lines;
 * edge lines (車道外側線) along the carriageway edges between the junctions, and all
-  of these as arcs round the curved corners;
+  of these as arcs round the curved corners; a roundabout's ring edges (the outer
+  one dashed where traffic enters and leaves) and give-way lines at its entries;
 * stop lines, zebra crosswalks, diamond marks (crosswalk ahead) 30 m and 50 m
   before a crosswalk, and direction arrows on the approach lanes of arterials;
 * parking bays in the parking lot.
@@ -19,7 +20,7 @@ import shapely
 import shapely.ops
 from shapely.ops import unary_union
 
-from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, SHOULDER, Network
+from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, RB_ISLAND, RB_WIDTH, SHOULDER, Network
 
 LINE = 0.15               # [m] line width
 STOP_LINE = 0.45          # [m]
@@ -178,6 +179,25 @@ def markings(net: Network, parking_lot: shapely.Polygon = None) -> Dict[str, sha
             white.append(_curve_line(jn.corner_arc(jn.radius + sgn * (hw - SHOULDER + LINE / 2 + 0.1)), LINE))
             for k in range(1, n):
                 white.extend(_curve_dashed(jn.corner_arc(jn.radius + sgn * (cen / 2 + k * lw)), LINE))
+    for jn in net.junctions:                                     # roundabouts: the ring's edges, give-way lines
+        if not jn.roundabout:
+            continue
+        c = np.array([jn.x, jn.y])
+
+        def circle(r, k=160):
+            return np.stack([c + r * np.array([np.cos(a), np.sin(a)]) for a in np.linspace(0, 2 * np.pi, k + 1)])
+        white.append(_curve_line(circle(RB_ISLAND + 0.35), LINE))
+        white.extend(_curve_dashed(circle(RB_ISLAND + RB_WIDTH - 0.35), LINE))
+        for arm, rid in jn.arms.items():
+            r = net.roads[rid]
+            d = np.array(ARMS[arm])
+            nl = np.array([-d[1], d[0]])
+            at = c + d * jn.mouth[arm][0]
+            inward = -side                                    # the incoming lanes' side (looking out along d)
+            for k in range(int(r.cls.lanes * r.cls.lane_width / 0.9)):    # a dashed give-way line across them
+                off = r.cls.centre / 2 + 0.25 + k * 0.9
+                p = at + nl * inward * off
+                white.append(_line(p, p + nl * inward * 0.5, 0.3))
     for cw in net.crosswalks:                                     # zebra stripes across the carriageway
         a, b = cw.points
         across = (b - a) / np.linalg.norm(b - a)

@@ -98,12 +98,17 @@ class TownSource:
         roads.flat("tactile", tactile, KERB_HEIGHT + 0.004)
         for ring in ring_points([shapely.geometry.polygon.orient(g, 1.0) for g in polygons(layout.sidewalks)]):
             roads.wall("kerb", ring, 0.0, KERB_HEIGHT, True)
+        for island in layout.islands:                     # roundabouts: a kerbed island of grass
+            for ring in ring_points([shapely.geometry.polygon.orient(island, 1.0)]):
+                roads.wall("kerb", ring, 0.0, KERB_HEIGHT, True)
         ground = Builder()
         for b in layout.blocks:
             if b.kind == "parking":
                 continue
             mat = {"park": "ground_grass", "residential": "ground_garden"}.get(b.kind, "ground_paving")
             ground.flat(mat, b.lot, KERB_HEIGHT)
+        for island in layout.islands:
+            ground.flat("ground_grass", island, KERB_HEIGHT)
         buildings = plan_buildings(layout.blocks, p.seed)
         bmesh = Builder()
         bicycles = building_meshes(buildings, bmesh, p.seed)
@@ -121,6 +126,8 @@ class TownSource:
                                  .exterior.coords[:-1]],
                       "base": 0.0, "top": KERB_HEIGHT + bd.height} for k, bd in enumerate(buildings)]
         collision += furniture_footprints(furniture)
+        collision += [{"id": f"island_{k}", "kind": "island", "points": [list(c) for c in g.exterior.coords[:-1]],
+                       "base": 0.0, "top": KERB_HEIGHT + 0.3} for k, g in enumerate(layout.islands)]
         (out_dir / "collision.json").write_text(json.dumps({"frame": "map", "polygons": collision}), encoding="utf-8")
         surfaces = []
         for cls, geom in (("carriageway", unary_union([layout.carriageway, layout.driveways])),

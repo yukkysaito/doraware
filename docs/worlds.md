@@ -57,7 +57,10 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   4.5 m paved sidewalks, rounded kerb corners. 21 of the 25 junctions are signalised (three or four
   arms); the four corners are curves (`corner_radius`, 30 m on the centre line; 0: square bends):
   the perimeter road is a ring with rounded corners, its lanes, kerbs, sidewalks and lines follow
-  the arcs.
+  the arcs. Junctions listed in `roundabouts` (the town has one, `[3, 1]`, of local streets) are
+  roundabouts: a kerbed island with a tree, a one-lane ring (clockwise when driving on the left), a
+  dashed outer edge and give-way lines at the entries, a connector per movement round the ring
+  (first exit: near turn, second: straight, third: far turn; no U-turns), unsignalised.
 * **Markings** (`markings.py`, after 道路標示): white or double yellow centre lines, dashed lane
   lines (solid near stop lines), edge lines, stop lines, zebra crosswalks, diamond marks before
   crosswalks and direction arrows on the arterials' approach lanes, parking bays; tactile paving at
@@ -105,7 +108,8 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   junction conflicts (priority straight > near turn > far turn, among equals whoever reaches the
   conflict first; a vehicle waits before the conflict zone, far turns inside the junction; after
   25 s of waiting only vehicles inside the zone or less than 2 s from it are waited for, counted as
-  `deadlock_breaks`), pedestrians on the crosswalks they cross and on the road in their corridor, a
+  `deadlock_breaks`; a vehicle in a conflict zone always goes first, so round a roundabout those in
+  the ring do, and movements sharing the ring take turns where they overlap), pedestrians on the crosswalks they cross and on the road in their corridor, a
   full exit lane (no blocking of the junction), and the ego vehicle: in their corridor, or about to
   cross their path through a junction (its motion extrapolated 4.5 s: a vehicle that has not entered the
   junction waits at its stop line; one already in it does not stop in the ego's way). They choose a movement at every
@@ -163,7 +167,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 
 | | CARLA towns | doraware Town |
 |---|---|---|
-| Road network | OpenDRIVE maps, curved roads, highways, roundabouts | a generated grid with a ring road curved at the corners: two- and four-lane streets, signalised junctions, curves, a parking lot (no free-form curves, highways or roundabouts yet) |
+| Road network | OpenDRIVE maps, curved roads, highways, roundabouts | a generated grid with a ring road curved at the corners and a roundabout: two- and four-lane streets, signalised junctions, curves, a parking lot (no free-form curves, multi-lane roundabouts or highways yet) |
 | Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, awnings, signboards, vending machines (no hydrants yet) |
@@ -182,8 +186,8 @@ screenshots) shows what the table says: the layout, markings, signals, furniture
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
 ahead. What is left to reach CARLA's level, in order: modelled facade depth and photo textures; skinned
 pedestrians with faces; more props (hydrants); motorbikes and cyclists on the carriageway; more camera types (depth, segmentation) and
-lens effects (distortion, motion blur, exposure); free-form curved roads, roundabouts and other
-junction types.
+lens effects (distortion, motion blur, exposure); free-form curved roads, multi-lane roundabouts and
+other junction types.
 
 ## Data and licences (read before using a world)
 
@@ -578,7 +582,12 @@ comfortably could when it turned yellow; decided once) yellow light, queues behi
 red or yellow light instead of passing them, yields to traffic crossing its path (its footprint against
 their extrapolated motion over 7 s, unless it is clear of the crossing 2 s before they get there; a
 vehicle waiting at a green light counts as moving off, so a far turn waits for the oncoming traffic),
-and passes a stopped vehicle only where no faster vehicle comes up behind in the other lane.
+and passes a stopped vehicle only where no faster vehicle comes up behind in the other lane; about to
+move back into its own lane, it checks that lane again (behind, beside and ahead) and moves back
+later, or where the lane beside ends waits before moving back, until it is clear. Its corridor
+widens on the outside of curves by the front's swing (up to the sharpest curve before an object),
+it stops for a vehicle that cuts in closer than its standstill margin instead of following it, and
+it measures objects past its look-ahead or the route's end where they are (not clamped to the end).
 
 ```bash
 doraware run --config configs/town.yaml --scenario T1 --gui    # T1-T4: straight, near turn, far turn, local street

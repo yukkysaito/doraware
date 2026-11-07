@@ -14,7 +14,7 @@ import shapely
 from shapely.ops import substring, unary_union
 
 from doraware.worlds.plugins.town.meshkit import polygons
-from doraware.worlds.plugins.town.network import ARMS, FILLET, Network, axis_of, resample
+from doraware.worlds.plugins.town.network import ARMS, FILLET, RB_ISLAND, RB_WIDTH, Network, axis_of, resample
 
 KERB_HEIGHT = 0.15        # [m]
 KERB_STONE = 0.2          # [m] width of the kerb stone along the carriageway
@@ -43,6 +43,7 @@ class Layout:
     blocks: List[Block]
     walk_nodes: List[Tuple[float, float]]
     walk_edges: List[dict]
+    islands: List[shapely.Polygon] = field(default_factory=list)   # roundabouts' central islands
 
     def walkways_json(self) -> dict:
         """Walkway nodes and edges (``raised``: the stretches on the sidewalk, at ``kerb``
@@ -61,6 +62,8 @@ def _strip(net: Network, rid: int, extra: float) -> shapely.Geometry:
     d /= np.linalg.norm(d)
 
     def cross_hw(jn) -> float:
+        if jn.roundabout:                         # into the ring's carriageway (its curve closes the gap)
+            return -(RB_ISLAND + RB_WIDTH - 1.0)
         if jn.corner is not None:                 # a curved corner: the strip ends where its curve starts
             return -jn.radius
         return max(net.roads[q].half_width for a, q in jn.arms.items() if axis_of(a) != r.axis)
@@ -80,11 +83,17 @@ def _curve(net: Network, jn, extra: float) -> shapely.Geometry:
 def build_layout(net: Network) -> Layout:
     p = net.params
     curves = [jn for jn in net.junctions if jn.corner is not None]
-    car = unary_union([_strip(net, r.id, 0.0) for r in net.roads] + [_curve(net, jn, 0.0) for jn in curves])
+    rings = [jn for jn in net.junctions if jn.roundabout]
+    islands = [shapely.Point(jn.x, jn.y).buffer(RB_ISLAND, 64) for jn in rings]
+    car = unary_union([_strip(net, r.id, 0.0) for r in net.roads] + [_curve(net, jn, 0.0) for jn in curves]
+                      + [shapely.Point(jn.x, jn.y).buffer(RB_ISLAND + RB_WIDTH, 64) for jn in rings])
     car = car.buffer(FILLET, join_style="round").buffer(-FILLET, join_style="round")   # kerb returns at corners
     car = car.buffer(-3.0, join_style="round").buffer(3.0, join_style="round")          # rounded outer corners
+    car = car.difference(unary_union(islands)) if islands else car
     outer = unary_union([_strip(net, r.id, r.cls.sidewalk) for r in net.roads]
-                        + [_curve(net, jn, max(net.roads[q].cls.sidewalk for q in jn.arms.values())) for jn in curves])
+                        + [_curve(net, jn, max(net.roads[q].cls.sidewalk for q in jn.arms.values())) for jn in curves]
+                        + [shapely.Point(jn.x, jn.y).buffer(RB_ISLAND + RB_WIDTH + net.params.local.sidewalk, 64)
+                           for jn in rings])
     outer = outer.buffer(FILLET, join_style="round").buffer(-FILLET, join_style="round")
     outer = unary_union([outer, car])
     m = p.outer_belt + max(rr.half_width + rr.cls.sidewalk for rr in net.roads)
@@ -114,8 +123,10 @@ def build_layout(net: Network) -> Layout:
         blocks.append(Block(len(blocks), (i, j), kind, lot))
     drive = unary_union(driveways) if driveways else shapely.Polygon()
     sidewalks = outer.difference(car).difference(drive)
+    if islands:
+        sidewalks = sidewalks.difference(unary_union(islands))
     nodes, edges = _walkways(net, blocks, drive)
-    return Layout(bounds, car, sidewalks, drive, blocks, nodes, edges)
+    return Layout(bounds, car, sidewalks, drive, blocks, nodes, edges, islands)
 
 
 def _driveway(net: Network, lot: shapely.Polygon, i: int, j: int) -> shapely.Polygon:

@@ -129,6 +129,9 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                     if prev >= 0:
                         wires.append([prev, len(poles) - 1])
                     prev = len(poles) - 1
+    for isl in layout.islands:                          # a tree in the middle of each roundabout
+        c = isl.centroid
+        trees.append([round(c.x, 3), round(c.y, 3), "zelkova", 1.2, 0.0])
     fences = _fences(net, keep_clear, lights)
     benches, bins = _park_benches(layout)
     for b in layout.blocks:                                  # the park: scattered trees

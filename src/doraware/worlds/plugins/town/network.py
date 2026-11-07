@@ -9,7 +9,9 @@ Layout of a junction arm (distances from the junction centre along the arm)::
 Lanes of a direction lie on the drive side of the centre line (``drive_side``
 left: Japan); lane 0 is next to the centre line. Two-arm corners of the grid are
 curves (``corner_radius``): the roads end where the curve starts and the connectors
-are arcs concentric with it. A connector joins the end of an
+are arcs concentric with it. Junctions in ``roundabouts`` are roundabouts: an island,
+a one-lane ring and a connector per movement round it (unsignalised; vehicles in the
+ring go first). A connector joins the end of an
 incoming lane (its stop line) to the start of an outgoing one through the
 junction: straight, or straight - arc - straight (a near turn concentric with the
 kerb's corner, a far turn as wide as the junction allows). Movements per incoming lane: straight from every
@@ -39,6 +41,10 @@ CROSSWALK = 4.0           # [m] crosswalk width (along the road)
 STOP_GAP = 2.0            # [m] stop line before the crosswalk
 SAMPLE = 0.5              # [m] lane point spacing
 CONFLICT_DIST = 3.2       # [m] centre lines closer than this conflict (a wide vehicle's width and margin)
+RB_ISLAND = 7.0           # [m] roundabout: the central island's radius (its kerb)
+RB_WIDTH = 5.0            # [m] the circulating carriageway's width (one lane)
+RB_ENTRY = 8.0            # [m] the approach roads end this far outside the circulating carriageway
+RB_SPLIT = 0.5            # [rad] entries and exits meet the ring this far round from their arm
 YELLOW = 3.0              # [s]
 ALL_RED = 2.0             # [s]
 FLASH = 5.0               # [s] pedestrian green flashing before the vehicle green ends ...
@@ -113,11 +119,12 @@ class Junction:
     arms: Dict[str, int] = field(default_factory=dict)       # arm -> road id
     mouth: Dict[str, Tuple[float, float, float]] = field(default_factory=dict)   # arm -> (cw0, cw1, stop)
     corner: Optional[Tuple[float, float]] = None     # a curved corner: the centre of its arcs (else None)
+    roundabout: bool = False                         # a roundabout (its centre at the junction)
     radius: float = 0.0                              # [m] the curve's centre line radius
 
     @property
     def signalised(self) -> bool:
-        return len(self.arms) >= 3
+        return len(self.arms) >= 3 and not self.roundabout
 
     def corner_arc(self, radius: float, step: float = SAMPLE) -> np.ndarray:
         """Points of the corner's arc of ``radius`` about its centre, from its first arm's
@@ -247,6 +254,11 @@ def build_network(p: TownParams) -> Network:
             junctions[r.a].arms["n"] = r.id
             junctions[r.b].arms["s"] = r.id
     for jn in junctions:
+        if (jn.i, jn.j) in p.roundabouts and len(jn.arms) == 4:
+            jn.roundabout = True
+            for arm in jn.arms:
+                jn.mouth[arm] = (RB_ISLAND + RB_WIDTH + RB_ENTRY,) * 3
+            continue
         if len(jn.arms) == 2 and p.corner_radius > 0.0 and len({axis_of(a) for a in jn.arms}) == 2:
             da, db = (np.array(ARMS[a]) for a in sorted(jn.arms))     # a curve instead of a square corner
             c = np.array([jn.x, jn.y]) + (da + db) * p.corner_radius
@@ -286,6 +298,9 @@ def build_network(p: TownParams) -> Network:
             ends[(j1.id, arm1)] = ids
 
     for jn in junctions:
+        if jn.roundabout:
+            _roundabout_connectors(jn, side, ends, starts, lanes)
+            continue
         for arm_in, in_ids in ((a, ends[(jn.id, a)]) for a in jn.arms):
             h_in = -np.array(ARMS[arm_in])                  # travel direction into the junction
             n_in = len(in_ids)
@@ -344,13 +359,61 @@ def build_network(p: TownParams) -> Network:
             crosswalks.append(Crosswalk(len(crosswalks), jn.id, arm, f"J{jn.id}{other}",
                                         np.stack([c - nl * hw, c + nl * hw]), CROSSWALK, poly))
 
-    conflicts = _conflicts(lanes)
+    conflicts = _conflicts(lanes, frozenset(jn.id for jn in junctions if jn.roundabout))
     crossings = _crossings(lanes, crosswalks)
     signals = _signals(p, junctions, roads)
     return Network(p, junctions, roads, lanes, crosswalks, conflicts, crossings, signals)
 
 
-def _conflicts(lanes: List[Lane]) -> List[Conflict]:
+def _hermite(p0, h0, p1, h1, n: int = 24) -> np.ndarray:
+    """A cubic from p0 (heading h0) to p1 (heading h1), tangents scaled to the distance."""
+    p0, h0, p1, h1 = (np.asarray(v, float) for v in (p0, h0, p1, h1))
+    L = float(np.linalg.norm(p1 - p0))
+    t = np.linspace(0.0, 1.0, n)[:, None]
+    return ((2 * t ** 3 - 3 * t ** 2 + 1) * p0 + (t ** 3 - 2 * t ** 2 + t) * h0 * L
+            + (-2 * t ** 3 + 3 * t ** 2) * p1 + (t ** 3 - t ** 2) * h1 * L)
+
+
+def _roundabout_connectors(jn: Junction, side: float, ends, starts, lanes: List[Lane]) -> None:
+    """A roundabout's movements, one connector each (as a junction's): from an arm's
+    incoming lane into the ring, round it (clockwise when driving on the left), out to
+    another arm's outgoing lane; the first exit is the near turn, the second straight on,
+    the third the far turn (no U-turns)."""
+    c = np.array([jn.x, jn.y])
+    rc = RB_ISLAND + RB_WIDTH / 2.0
+    order = sorted(jn.arms, key=lambda a: math.atan2(ARMS[a][1], ARMS[a][0]))
+    if side > 0:
+        order = order[::-1]                               # the arms in the direction of circulation
+
+    def ring(theta):
+        return c + rc * np.array([math.cos(theta), math.sin(theta)])
+
+    def tangent(theta):                                   # the direction of circulation at theta
+        return -side * np.array([-math.sin(theta), math.cos(theta)])
+    for ia, arm_in in enumerate(order):
+        a_in = math.atan2(ARMS[arm_in][1], ARMS[arm_in][0])
+        th_e = a_in - side * RB_SPLIT
+        a = lanes[ends[(jn.id, arm_in)][0]]
+        for k, turn in ((1, "near"), (2, "straight"), (3, "far")):
+            arm_out = order[(ia + k) % 4]
+            a_out = math.atan2(ARMS[arm_out][1], ARMS[arm_out][0])
+            th_x = a_out + side * RB_SPLIT
+            span = ((th_e - th_x) * side) % (2 * math.pi)  # round the ring in the direction of circulation
+            m = max(int(span * rc / SAMPLE), 4)
+            arc = np.stack([ring(th_e - side * span * i / m) for i in range(m + 1)])
+            b = lanes[starts[(jn.id, arm_out)][0]]
+            pts = np.concatenate([_hermite(a.points[-1], -np.array(ARMS[arm_in]), arc[0], tangent(th_e))[:-1], arc,
+                                  _hermite(arc[-1], tangent(th_x), b.points[0], np.array(ARMS[arm_out]))[1:]])
+            cn = Lane(len(lanes), resample(pts), min(a.width, b.width), min(a.speed_limit, b.speed_limit),
+                      "connector", junction=jn.id, index=0, turn=turn)
+            lanes.append(cn)
+            a.successors.append(cn.id)
+            cn.predecessors.append(a.id)
+            cn.successors.append(b.id)
+            b.predecessors.append(cn.id)
+
+
+def _conflicts(lanes: List[Lane], roundabouts=frozenset()) -> List[Conflict]:
     out = []
     by_junction: Dict[int, List[Lane]] = {}
     for ln in lanes:
@@ -360,8 +423,9 @@ def _conflicts(lanes: List[Lane]) -> List[Conflict]:
         for x in range(len(group)):
             for y in range(x + 1, len(group)):
                 a, b = group[x], group[y]
-                if a.predecessors == b.predecessors:          # diverging: car following on the shared lane
-                    continue
+                if a.predecessors == b.predecessors and a.junction not in roundabouts:
+                    continue                                  # diverging: car following on the shared lane
+                    # (round a roundabout they share the ring: one at a time where they overlap)
                 d = np.linalg.norm(a.points[:, None, :] - b.points[None, :, :], axis=2)
                 close = d < CONFLICT_DIST
                 if not close.any():

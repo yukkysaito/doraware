@@ -32,6 +32,7 @@ class TownParams:
     arterial: RoadClass = field(default_factory=lambda: RoadClass(2, 3.25, 1.0, 4.5, 40 / 3.6))
     local: RoadClass = field(default_factory=lambda: RoadClass(1, 3.0, 0.3, 3.0, 30 / 3.6))
     outer_belt: float = 45.0                               # [m] built-up land outside the perimeter road
+    roundabouts: Tuple[Tuple[int, int], ...] = ()          # junctions (i, j) of local streets that are roundabouts
     corner_radius: float = 30.0                            # [m] centre line radius of the curves at the
                                                            # town's corners (two-arm junctions); 0: square
     attribution: List[str] = field(default_factory=list)
@@ -40,7 +41,7 @@ class TownParams:
     def parse(p: Dict[str, Any]) -> "TownParams":
         p = dict(p or {})
         known = {"seed", "drive_side", "grid_x", "grid_y", "arterial_x", "arterial_y", "arterial", "local",
-                 "outer_belt", "corner_radius", "attribution"}
+                 "outer_belt", "corner_radius", "roundabouts", "attribution"}
         unknown = set(p) - known
         if unknown:
             raise ValueError(f"town world: unknown parameters {sorted(unknown)}")
@@ -70,6 +71,8 @@ class TownParams:
             out.outer_belt = float(p["outer_belt"])
         if "corner_radius" in p:
             out.corner_radius = float(p["corner_radius"])
+        if "roundabouts" in p:
+            out.roundabouts = tuple((int(a), int(b)) for a, b in p["roundabouts"])
         out.attribution = [str(a) for a in p.get("attribution") or []]
         out.validate()
         return out
@@ -91,6 +94,10 @@ class TownParams:
         if self.corner_radius != 0.0 and not 15.0 <= self.corner_radius <= 25.0 + min(
                 min(b - a for a, b in zip(g, g[1:])) for g in (self.grid_x, self.grid_y)) / 4.0:
             raise ValueError("town world: corner_radius must be 0 or in [15, 25 + a quarter of the grid spacing] m")
+        for i, j in self.roundabouts:
+            if not (0 < i < len(self.grid_x) - 1 and 0 < j < len(self.grid_y) - 1) or i in self.arterial_x \
+                    or j in self.arterial_y or self.local.lanes != 1:
+                raise ValueError("town world: roundabouts must be inner junctions of one-lane local streets")
         if not 20.0 <= self.outer_belt <= 120.0:
             raise ValueError("town world: outer_belt must be in [20, 120] m")
         if not self.attribution:
