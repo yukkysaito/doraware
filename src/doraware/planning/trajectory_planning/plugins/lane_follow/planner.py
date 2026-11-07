@@ -75,6 +75,10 @@ CROSS_MARGIN = 0.8    # [m] lateral clearance from crossing traffic's swept line
 START_SPEED = 4.0     # [m/s] assumed for a vehicle waiting at a green light (it is about to go)
 QUEUE_DISTANCE = 40.0 # [m] a stopped vehicle this close to a stop line with a light ahead is queuing
 REAR_TIME = 4.0       # [s] a faster vehicle behind in the neighbour lane must be this far away in time
+PASS_LOOKAHEAD = 20.0     # [m] a stopped vehicle to pass is looked for this much further ahead
+MAX_SWING = 1.2           # [m] the most the corridor widens on a curve for the front's swing
+RETURN_CHECK = 3.0        # [m] before moving back after passing, the own lane is checked again
+RETURN_DELAY = 3.0        # [m] and moving back put off this much at a time while it is not clear
 
 PARAMS = ("stop_margin", "corridor_margin", "prediction_time", "clear_time", "comfort_deceleration", "lookahead",
           "time_gap", "lead_min_speed", "curvature_smoothing", "lane_change_length", "lane_change_margin")
@@ -110,6 +114,7 @@ class LaneFollow:
         self.base: Optional[DensePath] = None      # the route centreline (own lane)
         self.neighbors: Dict[LaneRelation, np.ndarray] = {}
         self.lane_change_end: Optional[float] = None   # base-path arc length where the current one ends
+        self.return_stop: Optional[float] = None        # base arc length: wait before moving back there
         self.lane_changes: List[dict] = []
         self.lights: Optional[Dict[int, int]] = None      # lane id -> TrafficLightState (None: none received)
         self.stop_lines: List[tuple] = []                  # (lane id, x, y) ends of route lanes
@@ -131,7 +136,7 @@ class LaneFollow:
             self.path = None
             return PlanningResult(request_id=request.request_id, status=PlanningStatus.INVALID_INPUT,
                                   message=str(exc), goal=request.goal)
-        self.base, self.lane_change_end, self.lane_changes = self.path, None, []
+        self.base, self.lane_change_end, self.lane_changes, self.return_stop = self.path, None, [], None
         self.stop_lines, self.yellow, self._line_cache = [], {}, {}
         for lid in request.route.lane_ids:           # where each route lane ends (a possible stop line)
             c = request.lanes.centerline(request.lanes.index_of(int(lid)))
@@ -223,12 +228,13 @@ class LaneFollow:
         sb_now = base.project_s(x, y)
         if self.lane_change_end is not None:
             if sb_now < self.lane_change_end:
-                return False                                # still in a lane change
+                return self._hold_return(sb_now, v)         # still in a lane change
             self.lane_change_end = None
         vp = self.request.vehicle
         front = vp.wheel_base + vp.front_overhang
         L = self.p["lane_change_length"]
-        for ob in self._corridor_objects(sb_now, v, path=base, lo=base.project(x, y)):
+        reach = sb_now + front + 2.0 * L + PASS_LOOKAHEAD                # far enough ahead to move out in time
+        for ob in self._corridor_objects(sb_now, v, path=base, lo=base.project(x, y), reach=reach):
             if ob["v_along"] >= self.p["lead_min_speed"] or ob["cls"] not in PASSABLE:
                 continue
             if self._queuing(ob["s_front"], base):
@@ -252,10 +258,39 @@ class LaneFollow:
                 self._set_path(shifted(base, profile))
                 self.window, self.hold_s, self.clear_since = None, None, None
                 self.lane_change_end = s_back + L
-                self.lane_changes.append({"side": side.name, "s_out": s_out, "s_back": s_back,
+                self.lane_changes.append({"side": side.name, "s_out": s_out, "s_back": s_back, "width": width,
                                           "object": int(self.objects.object_id[ob["k"]])})
                 return True
         return False
+
+    def _hold_return(self, sb_now: float, v: float) -> bool:
+        """Just before moving back into its own lane after passing: if a vehicle closes in
+        from behind there (or something stands in the way back), move back further on
+        (RETURN_DELAY at a time, while the lane beside goes on), else wait before moving back
+        (``return_stop``) until it is clear; True when the path was replaced."""
+        lc = self.lane_changes[-1] if self.lane_changes else None
+        if lc is None or "width" not in lc:
+            return False
+        s_back, L = float(lc["s_back"]), self.p["lane_change_length"]
+        if not s_back - RETURN_CHECK <= sb_now < s_back:
+            self.return_stop = None
+            return False                                    # not about to move back (or already moving)
+        beside_from = sb_now - self.request.vehicle.rear_overhang - 5.0          # also level with the vehicle
+        if self._rear_free(0.0, sb_now, v) and self._lane_free(0.0, beside_from, s_back + L + 5.0):
+            self.return_stop = None
+            return False
+        new_back = s_back + RETURN_DELAY
+        sel = (self.base.s >= float(lc["s_out"]) - 1e-9) & (self.base.s <= new_back + L + 1e-9)
+        beside = self.neighbors[LaneRelation[lc["side"]]][sel]
+        if new_back + L > float(self.base.s[-1]) - 0.5 or not np.all(np.isfinite(beside)):
+            self.return_stop = s_back                       # the lane beside ends: stop before moving back
+            return False                                    # until it is clear
+        self._set_path(shifted(self.base, lane_change_profile(self.base.s, float(lc["s_out"]), new_back, L,
+                                                              float(lc["width"]))))
+        self.window = None
+        lc["s_back"], self.lane_change_end = new_back, new_back + L
+        lc["held"] = int(lc.get("held", 0)) + 1
+        return True
 
     def _queuing(self, s_front: float, path: DensePath) -> bool:
         """A stopped object whose front is within QUEUE_DISTANCE before a stop line on the
@@ -340,12 +375,17 @@ class LaneFollow:
         front = vp.wheel_base + vp.front_overhang
         for ob in self._corridor_objects(s0, v0):
             s_back, v_along = ob["s_back"], ob["v_along"]
-            moving = v_along >= self.p["lead_min_speed"]
+            # a moving vehicle closer than the standstill margin (cutting in, merging) is not
+            # followed at its speed: stop until it has pulled away
+            moving = v_along >= self.p["lead_min_speed"] and s_back - s0 - front >= self.p["stop_margin"]
             v_lead = v_along if moving else 0.0
             gap = self.p["stop_margin"] + (self.p["time_gap"] * v_lead if moving else 0.0)
             out.append((s_back - front - gap, v_lead))
         out += self._light_stops(s0, v0)
         out += self._crossing_stops(s0, v0)
+        if self.return_stop is not None:                 # not back into the own lane yet (_hold_return)
+            bx, by, _, _ = self.base.interp(np.array([self.return_stop]))
+            out.append((self.path.project_s(float(bx[0]), float(by[0])) - 1.0, 0.0))
         stops = [s for s, v in out if v == 0.0]
         if stops:
             self.hold_s, self.clear_since = min(stops), None
@@ -480,7 +520,7 @@ class LaneFollow:
         return out
 
     def _corridor_objects(self, s0: float, v0: float, path: Optional[DensePath] = None,
-                          lo: Optional[int] = None) -> List[dict]:
+                          lo: Optional[int] = None, reach: Optional[float] = None) -> List[dict]:
         """Objects whose box (now or after prediction_time) intrudes the corridor of
         ``path`` (default: the current path) ahead of s0: arc length of their rear
         (``s_back``) and front end, speed along the path, class and index."""
@@ -490,13 +530,19 @@ class LaneFollow:
         path = self.path if path is None else path
         vp = self.request.vehicle
         half = vp.vehicle_width / 2.0
-        reach = s0 + vp.wheel_base + vp.front_overhang + v0 * v0 / (2.0 * self.a_dec) + self.p["stop_margin"] + \
-            self.p["lookahead"]
+        front = vp.wheel_base + vp.front_overhang
+        if reach is None:
+            reach = s0 + vp.wheel_base + vp.front_overhang + v0 * v0 / (2.0 * self.a_dec) + self.p["stop_margin"] + \
+                self.p["lookahead"]
         lo = self.i_now if lo is None else lo
         hi = int(np.searchsorted(path.s, min(reach, path.s[-1] + 5.0)))
         if hi <= lo + 1:
             return []
         out = []
+        kseg = path.curvature[lo:hi]                    # the sharpest curve from here to each point, signed
+        at = np.maximum.accumulate(np.where(np.abs(kseg) >= np.maximum.accumulate(np.abs(kseg)),
+                                            np.arange(len(kseg)), 0))
+        kmax = kseg[at]
         for k in range(len(o)):
             best = None
             for dt in (0.0, self.p["prediction_time"]):
@@ -507,11 +553,19 @@ class LaneFollow:
                 across = abs(math.sin(rel)) * o.length[k] / 2 + abs(math.cos(rel)) * o.width[k] / 2
                 along = abs(math.cos(rel)) * o.length[k] / 2 + abs(math.sin(rel)) * o.width[k] / 2
                 nx, ny = -math.sin(yaw_i), math.cos(yaw_i)
-                if abs((ox - path.x[i]) * nx + (oy - path.y[i]) * ny) > half + across + self.p["corridor_margin"]:
+                # on a curve the front corners swing out beyond the rear axle's track (front^2 k / 2) on
+                # the outer side, up to the object: the sharpest curve the vehicle still drives before it
+                lat = (ox - path.x[i]) * nx + (oy - path.y[i]) * ny
+                k_i = float(kmax[i - lo])
+                swing = min(0.5 * front * front * abs(k_i), MAX_SWING) if lat * k_i < 0.0 else 0.0
+                if abs(lat) > half + swing + across + self.p["corridor_margin"]:
                     continue
                 s_obj = float(path.s[i])
+                lon = (ox - path.x[i]) * math.cos(yaw_i) + (oy - path.y[i]) * math.sin(yaw_i)
                 if i == len(path.s) - 1:     # past the route's end: along its end direction (not clamped to it)
-                    s_obj += max((ox - path.x[i]) * math.cos(yaw_i) + (oy - path.y[i]) * math.sin(yaw_i), 0.0)
+                    s_obj += max(lon, 0.0)
+                elif i == hi - 1 and lon > along:
+                    continue                 # beyond the look-ahead (not clamped to its end)
                 s_back = s_obj - along
                 if s_back < s0:                                  # behind the rear axle: not ahead
                     continue

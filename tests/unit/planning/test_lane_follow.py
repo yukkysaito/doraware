@@ -126,6 +126,17 @@ def test_lane_follow_follows_a_lead_vehicle():
     assert lf.trajectory_at(_state(10.0, 0.0, 0.0, 5.1, 1.2), to_ns(5.1)).longitudinal_velocity[-1] == 0.0
 
 
+def test_a_vehicle_cutting_in_closer_than_the_standstill_margin_is_not_followed_but_stopped_for():
+    """A moving vehicle whose rear is already within the stop margin of our front (TR-058: one
+    merging into the same exit lane from a far turn) is not followed at its speed: the
+    vehicle stops until it has pulled away."""
+    lf, vp = _planner()
+    front = vp.wheel_base + vp.front_overhang
+    lf.on_input("objects", _obj(10.0 + front + 1.0 + 2.25, 0.0, vx=1.5, cls=ObjectClass.CAR, size=(4.5, 1.8)))
+    tr = lf.trajectory_at(_state(10.0, 0.0, 0.0, 5.0, 1.2), to_ns(5.0))
+    assert tr.longitudinal_velocity[-1] == 0.0 and tr.longitudinal_velocity.max() <= 1.2 + 1e-6
+
+
 def test_lane_follow_rejects_requests_without_a_route():
     b = SRC.build("R1", 42, ROAD)
     b.request.route = Route()
@@ -228,7 +239,9 @@ def test_lane_follow_stops_at_a_red_light_and_goes_on_green():
 def test_lane_follow_queues_behind_a_vehicle_waiting_at_a_light_instead_of_passing():
     lf, req, first, line = _town_planner()
     x0 = float(line[0]) - 45.0
-    car = _obj(float(line[0]) - 5.0, line[1], cls=ObjectClass.CAR, size=(4.5, 1.8))    # stopped at the line
+    # stopped 25 m before the line: queuing there at a red light; without one, room to pass and move back
+    # before the junction (5 m before the line the way back would be in the junction: no passing at all)
+    car = _obj(float(line[0]) - 25.0, line[1], cls=ObjectClass.CAR, size=(4.5, 1.8))
     lf.on_input("objects", car)
     lf.on_input("traffic_lights", _lights(first, 3))
     tr = lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0))
@@ -255,6 +268,90 @@ def test_lane_follow_does_not_change_lanes_in_front_of_a_faster_vehicle_behind()
     obs.velocity_x[1] = 2.0
     lf.trajectory_at(_state(x0, line[1], 0.0, 1.1, 2.0), to_ns(1.1))
     assert len(lf.lane_changes) == 1                                   # a slow one: room enough
+
+
+def test_lane_follow_waits_to_move_back_while_a_faster_vehicle_comes_up_in_its_lane():
+    """Passing a stopped car: about to move back into its lane with a car closing in from
+    behind there (TR-014: moved back in front of one at 8 m/s), it stays beside until that
+    lane is clear behind, then moves back."""
+    lf, req, first, line = _town_planner()
+    x0 = float(line[0]) - 60.0
+    stopped = _obj(x0 + 20.0, line[1], cls=ObjectClass.CAR, size=(4.5, 1.8))
+    lf.on_input("objects", stopped)
+    lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0))
+    assert len(lf.lane_changes) == 1
+    lc = lf.lane_changes[-1]
+    s_back = float(lc["s_back"])
+    sb = s_back - 2.0                                                   # just before moving back
+    bx, by, byaw, _ = lf.path.interp(np.array([sb]))
+    side_y = float(by[0])
+    assert abs(side_y - line[1]) > 2.0                                  # beside, in the other lane
+    fast = PerceivedObjects(
+        header=Header(), object_id=np.array([1, 2]), classification=np.array([1, 1], np.int8),
+        class_probability=np.ones(2), existence_probability=np.ones(2),
+        x=np.array([x0 + 20.0, float(bx[0]) - 9.0]), y=np.array([line[1], line[1]]), z=np.full(2, 0.75),
+        yaw=np.zeros(2), length=np.full(2, 4.5), width=np.full(2, 1.8), height=np.full(2, 1.5),
+        velocity_x=np.array([0.0, 8.0]), velocity_y=np.zeros(2), yaw_rate=np.zeros(2))
+    lf.on_input("objects", fast)
+    lf.trajectory_at(_state(float(bx[0]), side_y, float(byaw[0]), 9.0, 2.5), to_ns(9.0))
+    assert float(lf.lane_changes[-1]["s_back"]) > s_back                # the return waits
+    _, y_ret, _, _ = lf.path.interp(np.array([s_back + 2.0]))
+    assert abs(float(y_ret[0]) - side_y) < 0.2                          # still beside there
+    s_back = float(lf.lane_changes[-1]["s_back"])                       # it came level: still not back
+    bx, by, byaw, _ = lf.path.interp(np.array([s_back - 2.0]))
+    fast.x[1], fast.velocity_x[1] = float(bx[0]) - 0.5, 3.0
+    lf.on_input("objects", fast)
+    lf.trajectory_at(_state(float(bx[0]), float(by[0]), float(byaw[0]), 10.0, 2.5), to_ns(10.0))
+    assert float(lf.lane_changes[-1]["s_back"]) > s_back
+    # where the lane beside ends (a junction ahead) it cannot move back later: it waits instead
+    s_back = float(lf.lane_changes[-1]["s_back"])
+    for side in lf.neighbors:
+        lf.neighbors[side][lf.base.s > s_back + 5.0] = np.inf
+    bx, by, byaw, _ = lf.path.interp(np.array([s_back - 2.0]))
+    fast.x[1] = float(bx[0]) - 0.5
+    lf.on_input("objects", fast)
+    lf.window = None
+    tr = lf.trajectory_at(_state(float(bx[0]), float(by[0]), float(byaw[0]), 11.0, 1.0), to_ns(11.0))
+    assert float(lf.lane_changes[-1]["s_back"]) == s_back and lf.return_stop == s_back
+    assert tr.longitudinal_velocity[-1] == 0.0                         # stops before moving back
+    fast.x[1] = float(bx[0]) + 40.0                                    # it has gone by
+    lf.on_input("objects", fast)
+    lf.trajectory_at(_state(float(bx[0]), float(by[0]), float(byaw[0]), 11.1, 0.0), to_ns(11.1))
+    assert lf.return_stop is None
+
+
+def test_a_turn_keeps_clear_of_people_its_front_swings_out_to():
+    """In a turn the front corners sweep outside the rear axle's track: a person standing
+    there or just past the turn while the vehicle still turns (TR-019: on the crosswalk at the
+    end of a near turn) stops the vehicle; one beyond the swing, or as far on the inside, does not."""
+    lf, req, first, line = _town_planner("near")
+    path = lf.path
+    k = int(np.argmax(np.abs(path.curvature)))                         # the middle of the turn
+    vp = req.vehicle
+    front = vp.wheel_base + vp.front_overhang
+    swing = 0.5 * front * front * abs(float(path.curvature[k]))
+    outer = -np.sign(path.curvature[k])                                # the outside of the turn
+    nx, ny = -math.sin(path.yaw[k]), math.cos(path.yaw[k])
+    i0 = max(int(np.searchsorted(path.s, path.s[k] - 12.0)), 0)
+
+    def plan_with(lateral):
+        lf2, _, _, _ = _town_planner("near")
+        lf2.on_input("objects", _obj(path.x[k] + outer * nx * lateral, path.y[k] + outer * ny * lateral))
+        return lf2.trajectory_at(_state(path.x[i0], path.y[i0], path.yaw[i0], 5.0, 1.5), to_ns(5.0))
+    edge = vp.vehicle_width / 2 + 0.25 + 0.4                            # half width, the person, corridor margin
+    assert swing > 0.3
+    assert plan_with(edge + 0.6 * swing).longitudinal_velocity[-1] == 0.0
+    assert plan_with(edge + min(swing, 1.2) + 0.5).longitudinal_velocity[-1] > 0.5
+    assert plan_with(-(edge + 0.6 * swing)).longitudinal_velocity[-1] > 0.5   # the inside: no swing there
+    # just past the turn, on the straight: the front still swings out while it finishes turning
+    j = k + int(np.argmax(np.abs(path.curvature[k:]) < 1e-3)) + 4
+    lf3, _, _, _ = _town_planner("near")
+    nxj, nyj = -math.sin(path.yaw[j]), math.cos(path.yaw[j])
+    lat = edge + 0.6 * swing
+    lf3.on_input("objects", _obj(path.x[j] + outer * nxj * lat, path.y[j] + outer * nyj * lat))
+    i1 = int(np.searchsorted(path.s, path.s[k] - 3.0))                # in the turn, the person within reach
+    assert lf3.trajectory_at(_state(path.x[i1], path.y[i1], path.yaw[i1], 5.0, 1.5),
+                             to_ns(5.0)).longitudinal_velocity[-1] == 0.0
 
 
 def _car(x, y, vx, vy, yaw):
