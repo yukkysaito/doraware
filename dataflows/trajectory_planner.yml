@@ -21,4 +21,7 @@ nodes:
       # perception (ground truth until a perception node exists); used only by plugins that declare it
       objects: {source: sim_bridge/ground_truth_objects, queue_size: 100000}
       traffic_lights: {source: sim_bridge/traffic_lights, queue_size: 100000}   # ground truth, at planner_hz
+      # sensors (simulation.sensors.<name>.enabled), at planner_hz; used only by plugins that declare them
+      lidar_points: {source: sim_bridge/lidar_points, queue_size: 100000}
+      camera_image: {source: sim_bridge/camera_image, queue_size: 100000}
     outputs: [trajectory, planning_result, trajectory_status, diagnostics]

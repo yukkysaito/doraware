@@ -12,7 +12,10 @@ Each run becomes ``<out>/<run name>/`` with
   x forward, y left) with class, box, yaw and velocity; ``lights``: the light of every
   stop line on the route (lane id -> state, ``TrafficLightState``); ``future``: the
   ego's actual future poses in the ego frame at ``FUTURE_STEP`` for ``FUTURE_HORIZON``
-  (the usual planning label; shorter near the end of the run); ``route``: lane ids;
+  (the usual planning label; shorter near the end of the run); ``route_lanes``: lane ids;
+  and what the e2e planner's policies observe (``planning/trajectory_planning/plugins/
+  e2e/observation.py``, built by the same functions as online): ``route`` (the route
+  centreline ahead in the ego frame), ``goal`` (distance along it), ``lights_ahead``;
 * ``camera/<t>.jpg`` (as recorded), ``lidar/<t>.npz`` (``xyz`` float32 in the sensor
   frame, ``label``, ``ring`` uint8, ``sensor_pose``);
 * ``meta.json``: the scenario, world, sensor configuration and counts.
@@ -20,6 +23,11 @@ Each run becomes ``<out>/<run name>/`` with
 Runs record sensors when they are enabled (``simulation.sensors``), e.g.
 ``doraware run --config configs/town.yaml --suite random --random 50 --gui
 --set simulation.sensors.camera.enabled=true simulation.sensors.lidar.enabled=true``.
+
+    doraware dataset train --policy knn data/ds/* --out models/knn.npz
+
+trains a built-in e2e policy (``planning.trajectory_planner.e2e``) on exported runs:
+each sample with its ``future`` positions as the label.
 """
 from __future__ import annotations
 
@@ -35,16 +43,14 @@ import yaml
 
 from doraware.interfaces import (CameraImage, ControlCommand, PerceivedObjects, PlanningRequest, PointCloud,
                                  TrafficLights, VehicleState, to_sec)
+from doraware.planning.trajectory_planning.plugins.e2e.observation import (Observation, lights_ahead, objects_in_ego,
+                                                                           route_ahead, stop_lines_of, to_ego,
+                                                                           vehicle_size)
+from doraware.planning.trajectory_planning.plugins.lane_follow.route import RouteError, route_centerline
 from doraware.recording.replay import read_topics
 
 FUTURE_STEP = 0.5         # [s]
-FUTURE_HORIZON = 3.0      # [s]
-
-
-def _ego_frame(x: float, y: float, yaw: float, px, py):
-    c, s = math.cos(yaw), math.sin(yaw)
-    dx, dy = np.asarray(px) - x, np.asarray(py) - y
-    return c * dx + s * dy, -s * dx + c * dy
+FUTURE_HORIZON = 5.0      # [s] (timing.trajectory_horizon)
 
 
 def export_run(run_dir: Path, out: Path) -> Dict:
@@ -64,6 +70,14 @@ def export_run(run_dir: Path, out: Path) -> Dict:
     cmds = d["control_command"]
     cmd_t = np.array([to_sec(c.header.stamp) for c in cmds]) if cmds else np.zeros(0)
     route = [int(i) for i in d["planning_request"][0].route.lane_ids] if d["planning_request"] else []
+    path, stop_lines = None, []
+    if d["planning_request"]:
+        req = d["planning_request"][0]
+        try:
+            path = route_centerline(req.lanes, req.route, req.start, req.goal)
+            stop_lines = stop_lines_of(req.lanes, req.route)
+        except (RouteError, KeyError, ValueError, IndexError):
+            path = None                       # no lane map (e.g. a parking run): no route observation
     out.mkdir(parents=True, exist_ok=True)
     (out / "camera").mkdir(exist_ok=True)
     (out / "lidar").mkdir(exist_ok=True)
@@ -93,45 +107,84 @@ def export_run(run_dir: Path, out: Path) -> Dict:
                     c = cmds[j]
                     sample["command"] = {"acceleration": c.target_acceleration, "steering": c.target_steering_angle,
                                          "gear": int(c.gear_request)}
-            o = objs.get(t)
-            if o is not None and len(o.object_id):
-                ex, ey = _ego_frame(x, y, yaw, o.x, o.y)
-                vx, vy = _ego_frame(0.0, 0.0, yaw, o.velocity_x, o.velocity_y)
-                sample["objects"] = [{"id": int(o.object_id[i]), "class": int(o.classification[i]),
-                                      "x": float(ex[i]), "y": float(ey[i]), "z": float(o.z[i]),
-                                      "yaw": float((o.yaw[i] - yaw + math.pi) % (2 * math.pi) - math.pi),
-                                      "length": float(o.length[i]), "width": float(o.width[i]),
-                                      "height": float(o.height[i]), "vx": float(vx[i]), "vy": float(vy[i])}
-                                     for i in range(len(o.object_id))]
-            else:
-                sample["objects"] = []
+            sample["objects"] = objects_in_ego(objs.get(t), x, y, yaw)
             li = lights.get(t)
             sample["lights"] = ({str(int(a)): int(b) for a, b in zip(li.lane_id, li.state) if int(a) in route}
                                 if li is not None else {})
+            if path is not None:
+                pts, goal = route_ahead(path, x, y, yaw)
+                light_map = {int(a): int(b) for a, b in zip(li.lane_id, li.state)} if li is not None else None
+                sample.update(Observation(t=t, speed=0.0, steering=0.0, acceleration=0.0, route=pts, goal=goal,
+                                          lights=lights_ahead(path, stop_lines, light_map, x, y)).to_json())
             fut = []
             for h in np.arange(FUTURE_STEP, FUTURE_HORIZON + 1e-9, FUTURE_STEP):
                 if t + h > st_t[-1] + 1e-9:
                     break
                 m = int(np.argmin(np.abs(st_t - (t + h))))
-                fx, fy = _ego_frame(x, y, yaw, st_xy[m, 0], st_xy[m, 1])
+                fx, fy = to_ego(x, y, yaw, st_xy[m, 0], st_xy[m, 1])
                 fut.append([round(float(h), 3), float(fx), float(fy),
                             float((st_xy[m, 2] - yaw + math.pi) % (2 * math.pi) - math.pi)])
             sample["future"] = fut
-            sample["route"] = route
+            sample["route_lanes"] = route
             f.write(json.dumps(sample) + "\n")
             n += 1
     cfg = {}
     if (run_dir / "config.yaml").is_file():
         cfg = yaml.safe_load((run_dir / "config.yaml").read_text()) or {}
     scen = json.loads((run_dir / "scenario.json").read_text()) if (run_dir / "scenario.json").is_file() else {}
+    result = json.loads((run_dir / "result.json").read_text()) if (run_dir / "result.json").is_file() else {}
     meta = {"run": str(run_dir), "scenario": scen.get("scenario_id", run_dir.name),
+            "outcome": result.get("outcome"),
             "world": scen.get("world", ""), "attribution": scen.get("attribution", []), "samples": n,
             "cameras": len(cams), "scans": len(scans),
             "sensors": (cfg.get("simulation") or {}).get("sensors", {}),
             "future": {"step": FUTURE_STEP, "horizon": FUTURE_HORIZON},
+            "vehicle": vehicle_size(d["planning_request"][0].vehicle) if d["planning_request"] else {},
             "frames": {"objects": "ego (base_link: x forward, y left)", "lidar": "sensor (x forward, y left, z up)"}}
     (out / "meta.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
     return meta
+
+
+def training_samples(dataset_dir: Path, step: float):
+    """(Observation, future positions (n, 2)) of every sample with a LiDAR scan or a camera
+    frame of an exported run, the future at ``step`` apart (as exported: ``FUTURE_STEP``)."""
+    dataset_dir = Path(dataset_dir)
+    meta = json.loads((dataset_dir / "meta.json").read_text())
+    if abs(float(meta["future"]["step"]) - step) > 1e-9:
+        raise ValueError(f"{dataset_dir}: future step {meta['future']['step']} s, the policy needs {step} s")
+    mount = ((meta.get("sensors") or {}).get("lidar") or {}).get("mount", [0.0, 0.0, 0.0])
+    vehicle = meta.get("vehicle") or {}
+    with open(dataset_dir / "samples.jsonl", encoding="utf-8") as f:
+        for line in f:
+            sample = json.loads(line)
+            if "route" not in sample:
+                continue                      # no route observation (no lane map)
+            future = np.array([[p[1], p[2]] for p in sample["future"]]).reshape(-1, 2)
+            yield Observation.from_sample(sample, dataset_dir, mount, vehicle=vehicle), future
+
+
+def train(policy: str, datasets: List[Path], out: Path, params: Optional[dict] = None,
+          include_failed: bool = False) -> int:
+    """Train the built-in e2e policy ``policy`` on exported runs; returns the number of runs used."""
+    from doraware.planning.trajectory_planning.plugins.e2e.policy import policy_class
+    cls = policy_class(policy)
+    used = []
+    for d in datasets:
+        outcome = json.loads((Path(d) / "meta.json").read_text()).get("outcome")
+        if outcome != "goal_reached" and not include_failed:
+            print(f"{d}: skipped (outcome {outcome}; an expert demonstration should reach its goal)",
+                  file=sys.stderr)
+            continue
+        used.append(Path(d))
+    if not used:
+        raise ValueError("no runs to train on")
+
+    def samples():
+        for d in used:
+            yield from training_samples(d, cls.step)
+    model = cls.train(samples(), params or {})
+    model.save(out)
+    return len(used)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -141,7 +194,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     ex = sub.add_parser("export", help="export recorded runs as dataset samples")
     ex.add_argument("runs", nargs="+", help="run directories (with recording.mcap)")
     ex.add_argument("--out", required=True)
+    tr = sub.add_parser("train", help="train a built-in e2e policy on exported runs")
+    tr.add_argument("datasets", nargs="+", help="exported run directories (with samples.jsonl)")
+    tr.add_argument("--policy", default="knn")
+    tr.add_argument("--out", required=True, help="model file (planning.trajectory_planner.e2e.model)")
+    tr.add_argument("--include-failed", action="store_true", help="also runs that did not reach their goal")
     a = ap.parse_args(argv)
+    if a.cmd == "train":
+        n = train(a.policy, [Path(d) for d in a.datasets], Path(a.out), include_failed=a.include_failed)
+        print(f"{a.policy} policy trained on {n} run(s): {a.out}")
+        return 0
     total = 0
     for r in a.runs:
         meta = export_run(Path(r), Path(a.out) / Path(r).name)

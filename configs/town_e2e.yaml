@@ -1,0 +1,32 @@
+# The town drives (configs/town.yaml) with an end-to-end driving policy instead of lane_follow
+# (planning/trajectory_planning/plugins/e2e). The policy observes the ego state, the route,
+# the goal and what it declares (the knn baseline: LiDAR returns and the light states).
+# Train a model on expert runs first (docs/e2e.md):
+#   doraware run --config configs/town.yaml --suite random --random 20 --workers 5 \
+#       --set simulation.sensors.lidar.enabled=true --out results/runs/expert
+#   doraware dataset export results/runs/expert/TR-* --out results/datasets/expert
+#   doraware dataset train --policy knn results/datasets/expert/TR-* --out results/models/knn.npz
+#   doraware run --config configs/town_e2e.yaml --scenario T1 T2 T3 T4
+dataflow: dataflows/trajectory_planner.yml
+
+planning:
+  trajectory_planner:
+    type: e2e
+    e2e:
+      policy: knn
+      model: results/models/knn.npz
+  trajectory_generation:
+    max_forward_speed: 2.5        # [m/s] kinematic MPC domain (configs/town.yaml)
+    max_acceleration: 0.8
+    max_deceleration: 0.8
+  signals:
+    policy: turn_indicators
+
+simulation:
+  sensors:
+    lidar:
+      enabled: true
+
+evaluation:
+  scenario_source: town
+  max_sim_time: 600.0

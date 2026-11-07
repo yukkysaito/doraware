@@ -59,5 +59,11 @@ def _lane_follow(params: Dict[str, Any], cfg: Dict[str, Any]) -> TrajectoryPlann
     return LaneFollow(params, cfg)
 
 
+@TRAJECTORY_PLANNERS.register("e2e")
+def _e2e(params: Dict[str, Any], cfg: Dict[str, Any]) -> TrajectoryPlanner:
+    from doraware.planning.trajectory_planning.plugins.e2e.planner import E2EPlanner
+    return E2EPlanner(params, cfg)
+
+
 def make_trajectory_planner(cfg: Dict[str, Any]) -> TrajectoryPlanner:
     return TRAJECTORY_PLANNERS.create_from_section(cfg["planning"]["trajectory_planner"], cfg)

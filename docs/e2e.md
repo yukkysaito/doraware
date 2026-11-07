@@ -1,0 +1,130 @@
+# End-to-end driving: policies, datasets, training, closed-loop evaluation
+
+doraware closes the loop for learned driving: record an expert in the town among its
+traffic, export the recordings as samples, train a policy on them and evaluate it in
+closed loop on routes it has not seen, with the same judge as every other planner.
+
+```text
+doraware run --config configs/town.yaml ...      expert drives (lane_follow), sensors on: recordings
+doraware dataset export <runs> --out <ds>         samples: observation fields, sensor files, future path
+doraware dataset train --policy knn <ds> ...      a model file
+doraware run --config configs/town_e2e.yaml ...   the policy drives (the e2e trajectory planner)
+```
+
+## The e2e trajectory planner
+
+`planning.trajectory_planner.type: e2e` (`planning/trajectory_planning/plugins/e2e/`,
+`dataflows/trajectory_planner.yml`) drives with a **policy**: on every planner tick
+(10 Hz) it builds an observation, asks the policy for the future positions of
+base_link and turns them into the executable Trajectory: the vehicle moves through them
+at their times (a monotone cubic in time: smooth speeds and accelerations), the yaw
+follows the motion, and the last position is held. The planner adds nothing of its
+own: no stop for obstacles, lights or the goal. Everything the run shows is the
+policy's.
+
+### Observation (`observation.py`)
+
+Built by the same functions online (`observe`) and in `doraware dataset export`, so a
+policy sees in closed loop exactly what it was trained on. Ego frame = base_link
+(x forward, y left, z up).
+
+| field | content |
+|---|---|
+| `t`, `speed`, `steering`, `acceleration` | sim time [s]; the ego state |
+| `route` | the route centreline ahead in the ego frame, 1 m apart, 60 m (ends at the goal) |
+| `goal` | distance along the route to the goal [m] |
+| `lights` | the stop lines ahead on the route whose light is known: distance [m], `TrafficLightState` (ground truth, `traffic_lights`) |
+| `lidar` | the LiDAR returns in the ego frame (no labels), when the policy needs it |
+| `camera` | the front camera's JPEG (needs `--gui`), when the policy needs it |
+| `objects` | ground truth objects in the ego frame (privileged), when the policy needs it |
+| `vehicle` | the ego's size: base_link to the front / rear bumpers, width, wheel base |
+
+### Policy (`policy.py`)
+
+```python
+class Policy(Protocol):
+    step: float        # [s] spacing of the predicted positions
+    needs: Set[str]    # subset of {"lidar", "camera", "objects", "traffic_lights"}
+    def predict(self, obs: Observation) -> np.ndarray: ...   # (n, 2) ego-frame positions at step, 2 step, ...
+```
+
+The planner subscribes to what `needs` lists and refuses to start if a needed sensor is
+off (`simulation.sensors.<name>.enabled`). Policies are created from
+`planning.trajectory_planner.e2e` (`policy`: the name, `model`: the trained file,
+relative to the repository, and the policy's own keys) by a factory registered in
+`POLICIES`, or from a separately installed package under the `doraware.e2e_policies`
+entry-point group (a learned planner with its own framework: torch, ONNX, ...). A
+policy may keep state between ticks (it is called once per tick, in time order).
+
+## Datasets (`doraware dataset export`)
+
+One sample per sensor tick (`recording/dataset.py`): `samples.jsonl` with the ego
+state, the control command, ground truth objects in the ego frame, the route's light
+states, the observation fields (`route`, `goal`, `lights_ahead`) and the label
+`future`: the ego's actual positions and yaws in its ego frame every 0.5 s for 5 s (the
+trajectory horizon; shorter at the end of a run). Sensor data goes to files
+(`camera/*.jpg`, `lidar/*.npz` in the sensor frame with labels and rings), the run's
+scenario, outcome, sensor configuration and vehicle size to `meta.json`.
+`doraware dataset train` uses only runs whose outcome is `goal_reached` (an expert
+demonstration; `--include-failed` overrides).
+
+## The knn baseline (`knn.py`)
+
+A k-nearest-neighbour imitation policy that trains in a minute or two. It is a
+baseline to measure learned planners against, not a planner to rely on:
+
+* **features**: the ego speed; the distance along the route to the nearest LiDAR
+  return in a 1.5 m corridor around it (returns 0.3-2.2 m above base_link) and how fast
+  that distance changed over the last 0.5 s (something crossing clears it, something
+  standing closes in at the ego's speed); the distance to the next red or yellow light
+  and to the goal (capped at 30 m);
+* **output**: how far along the route base_link will be every 0.5 s for 5 s (the
+  distance-weighted mean of the 8 nearest samples; near the goal relative to their
+  goals, so it stops at its own goal), placed on the route: the route gives the
+  lateral motion;
+* **one rule** (`keep_clear`): the learned progress is bounded so that the front stays
+  1 m behind the nearest return in the vehicle's own corridor (half width + 0.3 m),
+  that return moving on at its measured speed. Imitation alone cannot learn this: an
+  expert that brakes early for a pedestrian about to cross never shows what to do with
+  one that is suddenly 3 m in front, and the nearest samples of such a state are of
+  pedestrians that cleared the road.
+
+It does not see traffic crossing the route before it enters the corridor (no object
+list, no motion beside the route), so it relies on crossing traffic yielding to it.
+
+## Reference result
+
+Training: lane_follow on the 20 random town routes TR-000..TR-019 (all reach the goal;
+37,223 samples with LiDAR). Evaluation: the fixed routes T1-T4 (not in the training
+set), 100 NPC vehicles and 500 pedestrians:
+
+| route | knn (e2e) | time [s] | final position error [m] | max deceleration [m/s²] | lane_follow (expert) time [s] |
+|---|---|---|---|---|---|
+| T1 | goal_reached | 198.5 | 0.013 | 1.09 | 208.4 |
+| T2 | goal_reached | 61.6 | 0.007 | 2.43 | 54.9 |
+| T3 | goal_reached | 61.0 | 0.009 | 1.12 | 51.2 |
+| T4 | goal_reached | 132.7 | 0.010 | 1.12 | 131.1 |
+
+```bash
+doraware run --config configs/town.yaml --suite random --random 20 --workers 5 \
+    --set simulation.sensors.lidar.enabled=true --out results/runs/expert
+doraware dataset export results/runs/expert/TR-* --out results/datasets/expert
+doraware dataset train --policy knn results/datasets/expert/TR-* --out results/models/knn.npz
+doraware run --config configs/town_e2e.yaml --scenario T1 T2 T3 T4 --workers 4
+```
+
+Four routes are a smoke test of the workflow, not a measure of the policy: T2 (a near
+turn across pedestrians) failed before the trajectory conversion took the heading only
+from pieces of at least 0.25 m (a route point 0.1 m beside the standing vehicle turned
+its yaw by 80 degrees; the controller crept into a pedestrian), and the policy has not
+been run on the random suite.
+
+## Limitations and next steps
+
+* The baseline's inputs are hand-made features of the LiDAR; a learned planner would
+  take the point cloud or the camera image itself (`needs`), and its output through
+  the same `Policy` contract.
+* Distribution shift: a cloned policy reaches states its expert never was in. DAgger
+  (the expert labelling the policy's own states) needs the expert to run offline on
+  recorded observations; lane_follow can (it is plain Python), but it is not wired yet.
+* The light states are ground truth; a perception component (camera) would replace them.

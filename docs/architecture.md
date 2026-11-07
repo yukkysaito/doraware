@@ -96,7 +96,8 @@ src/doraware/
   planning/
     path_planning/           path planner node + registry.py, plugins/state_lattice (adapter, request policy)
     trajectory_generation/   path -> Trajectory node and algorithms
-    trajectory_planning/     trajectory planner node + registry, plugins/path_pipeline, plugins/lane_follow
+    trajectory_planning/     trajectory planner node + registry, plugins/path_pipeline, plugins/lane_follow,
+                             plugins/e2e (driving policies: observation, policy registry, knn baseline; docs/e2e.md)
     signals/                 turn indicator / hazard light decision node
   control/               controller node + registry.py, gear manager, delay compensation
     plugins/mpc/             LTV-MPC trajectory follower: model, reference, QP, modes
@@ -115,7 +116,7 @@ src/doraware/
   maps/                  map loaders (file formats -> LaneMap) + registry.py, plugins: lanelet2_osm, opendrive, yaml_lanes,
                          traffic_lanes (a generated world's traffic.json)
   recording/             MCAP recorder node, replay (a tool: it uses the simulation and evaluation packages),
-                         dataset export (recordings -> samples for learning)
+                         dataset export (recordings -> samples for learning) and training of e2e policies
   app/                   the app (`doraware`): menu catalog, menu <-> run loop, world preparation from the menu
   cli.py                 `doraware [app] | run | regression | replay | world | drive | dataset`
 ```

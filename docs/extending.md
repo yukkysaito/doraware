@@ -196,6 +196,14 @@ runs it on the `road` scenarios (lanes, route, a crossing pedestrian, oncoming a
 vehicles, Lanelet2 and OpenDRIVE maps). Lanelet2 and OpenDRIVE files are read by the
 map loaders (`maps/`, below).
 
+A learned driving policy does not need a planner of its own: the `e2e` plugin
+(`plugins/e2e/`, docs/e2e.md) hosts any `Policy` (observation -> future positions) and
+turns its output into the Trajectory. Register one in `plugins/e2e/policy.py`
+(`POLICIES`) or, from a separate package, under the `doraware.e2e_policies` entry-point
+group; it receives `planning.trajectory_planner.e2e` (its `model` file and own keys) and
+declares the sensors it observes (`needs`). Datasets for training come from
+`doraware dataset export`, whose samples carry the same observation fields.
+
 ## Add a component (perception, localization, prediction, ...)
 
 General recipe:

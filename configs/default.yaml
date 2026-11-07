@@ -100,6 +100,9 @@ planning:
       clear_time: 1.0            # [s] the corridor must be clear this long before continuing
       comfort_deceleration: 1.0  # [m/s^2] minimum braking for a stop
       lookahead: 12.0            # [m] extra look-ahead beyond the stopping distance
+    e2e:                         # a driving policy: observation -> future positions (plugins/e2e, configs/town_e2e.yaml)
+      policy: knn                # a name in plugins/e2e/policy.py POLICIES or a `doraware.e2e_policies` entry point
+      model: null                # the trained model's file (`doraware dataset train`)
 
   trajectory_generation:       # GeometricPath -> time-based Trajectory
     max_forward_speed: 1.5       # [m/s]

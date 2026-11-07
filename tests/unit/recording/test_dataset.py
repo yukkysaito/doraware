@@ -53,13 +53,16 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     _write(run / "recording.mcap", sorted(msgs, key=lambda m: m[1].header.stamp))
     meta = export_run(run, tmp_path / "ds")
     assert meta["samples"] == 1 and meta["cameras"] == 1 and meta["scans"] == 1
+    assert set(meta["vehicle"]) == {"front", "rear", "width", "wheel_base"}     # for the e2e observation
     s = json.loads((tmp_path / "ds" / "samples.jsonl").read_text().splitlines()[0])
     assert s["ego"]["y"] == 2.0 and s["command"]["acceleration"] == 0.1
     o = s["objects"][0]                                    # 10 m ahead of the ego (at y = 2), same heading
     assert abs(o["x"] - 10.0) < 1e-9 and abs(o["y"]) < 1e-9 and abs(o["yaw"]) < 1e-9 and abs(o["vx"] - 3.0) < 1e-9
     assert s["lights"] == {"7": 3}                         # only the route's stop lines
-    assert [f[0] for f in s["future"]] == [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
-    assert abs(s["future"][-1][1] - 6.0) < 1e-9 and abs(s["future"][-1][2]) < 1e-9   # 3 s at 2 m/s straight ahead
+    # 5 s horizon, shorter near the end of the recording (states until 5.9 s)
+    assert [f[0] for f in s["future"]] == [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5]
+    assert abs(s["future"][-1][1] - 9.0) < 1e-9 and abs(s["future"][-1][2]) < 1e-9   # 4.5 s at 2 m/s straight ahead
+    assert s["route_lanes"] == [7, 9] and "route" not in s   # no lane map: no route observation
     assert (tmp_path / "ds" / s["camera"]).read_bytes() == bytes([0xFF, 0xD8, 0xFF, 0xD9])
     z = np.load(tmp_path / "ds" / s["lidar"])
     assert z["xyz"].shape == (3, 3) and z["label"].tolist() == [1, 1, 1]

@@ -72,6 +72,8 @@ doraware run --config configs/town_parking.yaml --scenario P3 --gui   # parking 
 doraware run --config configs/town.yaml --suite random --random 50 --gui \
   --set simulation.sensors.camera.enabled=true simulation.sensors.lidar.enabled=true   # collect data on random routes
 doraware dataset export results/runs/<run>/* --out data/town_ds   # camera, LiDAR, ego, ground truth, future path
+doraware dataset train --policy knn data/town_ds/* --out results/models/knn.npz   # a baseline driving policy
+doraware run --config configs/town_e2e.yaml --scenario T1 T2 T3 T4   # ... evaluated in closed loop (docs/e2e.md)
 doraware regression                                                # compare with tests/regression/baseline.json
 doraware replay states results/runs/<run>/<scenario>               # offline metrics + plot from a recording
 ```
@@ -202,18 +204,18 @@ src/doraware/
   interfaces/      typed messages per domain + Arrow codec            ← the contract between components
   core/            config, clock, lockstep barrier, plugin registry, geometry, Dora node runtime
   planning/        path_planning/ (node + registry, plugins/state_lattice), trajectory_generation/,
-                   trajectory_planning/ (node + registry, plugins/path_pipeline, lane_follow), signals/
+                   trajectory_planning/ (node + registry, plugins/path_pipeline, lane_follow, e2e), signals/
   control/         controller node + registry, gear manager, delay compensation, plugins/mpc
   simulation/      sim bridge node, lockstep coordinator, backend contract + registry, traffic/ (NPCs), plugins/godot
   evaluation/      evaluator node, metrics, judge, scenarios/ (sources + registry), suite/ (runner, regression)
   maps/            map loaders (Lanelet2 OSM, OpenDRIVE, yaml -> LaneMap) + registry
   worlds/          world sources (city models -> simulator worlds) + registry, plugins/plateau, plugins/town
   teleop/          manual driving: teleop node (OperatorInput -> commands), scripted operator
-  recording/       MCAP recorder node, replay, dataset export
+  recording/       MCAP recorder node, replay, dataset export and policy training
   app/             the app (`doraware`): menu catalog, menu <-> run loop
   cli.py           the `doraware` command
 dataflows/         Dora dataflows: closed_loop.yml (path planner), trajectory_planner.yml, manual(_scripted).yml
-configs/           parameters, one section per package; setups as overlays (road.yaml, drive.yaml)
+configs/           parameters, one section per package; setups as overlays (road.yaml, town.yaml, town_e2e.yaml, drive.yaml)
 data/maps/         example map files (Lanelet2, OpenDRIVE)
 data/worlds/       world definitions (references to city model data; the data itself is never committed)
 simulator/godot/   Godot project: scripts/sim (vehicle physics, actuators) and scripts/gui (3D view, HUD, menu)
@@ -234,6 +236,7 @@ Every Dora node is the `node.py` of its package (`control/node.py`, `planning/tr
 * [Testing](docs/testing.md): test levels, scenario classes, acceptance criteria
 * [Evaluation](docs/evaluation.md): reference results and known limitations
 * [Worlds](docs/worlds.md): city models (PLATEAU) and the generated doraware Town with its traffic, how they are made, licences, manual driving
+* [E2E driving](docs/e2e.md): learned driving policies: observations, datasets, training, closed-loop evaluation
 * [Contributing](CONTRIBUTING.md)
 
 ## License
