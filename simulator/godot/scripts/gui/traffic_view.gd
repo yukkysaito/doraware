@@ -424,6 +424,7 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		var knee := Node3D.new()
 		knee.position = Vector3(0, -0.44, 0)
 		hip.add_child(knee)
+		_mi(knee, _sphere(0.068), bottom, Transform3D())                     # the knee, no gap when it bends
 		_mi(knee, _capsule(0.062, 0.44), bottom, Transform3D(Basis(), Vector3(0, -0.2, 0)))
 		_mi(knee, _shoe(), shoe, Transform3D(Basis(), Vector3(0.05, -0.425, 0)))
 		legs.append(hip)
@@ -434,7 +435,17 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 	_mi(torso_root, _capsule(0.185, 0.36), top, Transform3D(Basis().scaled(Vector3(0.62, 1.0, 1.0)), Vector3(0, 1.32, 0)))
 	_mi(torso_root, _capsule(0.045, 0.14), skin, Transform3D(Basis(), Vector3(0, 1.5, 0)))
 	_mi(torso_root, _sphere(0.1), skin, Transform3D(Basis().scaled(Vector3(0.95, 1.12, 0.85)), Vector3(0.01, 1.62, 0)))
-	_mi(torso_root, _sphere(0.106), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.85, 0.9)), Vector3(-0.012, 1.67, 0)))
+	_head_details(torso_root, look, skin, hair, Vector3(0.01, 1.62, 0))
+	# accessories: a shoulder bag or a backpack for some
+	if look % 5 == 1:
+		var bag := BoxMesh.new()
+		bag.size = Vector3(0.24, 0.2, 0.08)
+		_mi(torso_root, bag, _mat("bag", Color(0.16, 0.11, 0.08), 0.7), Transform3D(Basis(), Vector3(0.0, 0.98, 0.24)))
+	elif look % 5 == 3:
+		var pack := BoxMesh.new()
+		pack.size = Vector3(0.14, 0.38, 0.28)
+		_mi(torso_root, pack, _mat("pack_%d" % (look % 3), [Color(0.05, 0.05, 0.06), Color(0.12, 0.2, 0.4),
+			Color(0.35, 0.1, 0.08)][look % 3], 0.8), Transform3D(Basis(), Vector3(-0.17, 1.3, 0)))
 	# arms: shoulder -> upper arm -> elbow -> forearm -> hand (elbows a little bent)
 	var arms := []
 	var elbows := []
@@ -446,6 +457,7 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		var el := Node3D.new()
 		el.position = Vector3(0, -0.29, 0)
 		sh.add_child(el)
+		_mi(el, _sphere(0.046), skin if short_sleeves else top, Transform3D())
 		_mi(el, _capsule(0.042, 0.28), skin if short_sleeves else top, Transform3D(Basis(), Vector3(0, -0.12, 0)))
 		_mi(el, _sphere(0.045), skin, Transform3D(Basis().scaled(Vector3(0.8, 1.2, 0.6)), Vector3(0, -0.29, 0)))
 		arms.append(sh)
@@ -501,7 +513,7 @@ func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
 	_mi(torso, _capsule(0.17, 0.5), top, Transform3D(Basis().scaled(Vector3(0.65, 1.0, 1.0)), Vector3(0, 0.33, 0)))
 	_mi(torso, _capsule(0.045, 0.14), skin, Transform3D(Basis(), Vector3(0, 0.6, 0)))
 	_mi(torso, _sphere(0.1), skin, Transform3D(Basis().scaled(Vector3(0.95, 1.12, 0.85)), Vector3(0.02, 0.72, 0)))
-	_mi(torso, _sphere(0.106), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.85, 0.9)), Vector3(0.0, 0.77, 0)))
+	_head_details(torso, look, skin, hair, Vector3(0.02, 0.72, 0))
 	for z in [0.2, -0.2]:                                    # arms reaching to the bar
 		var sh := Node3D.new()
 		sh.position = Vector3(0, 0.5, z)
@@ -525,6 +537,37 @@ func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
 		knees.append(knee)
 	return {"bike": true, "legs": legs, "knees": knees, "wheels": wheels, "body": root,
 		"phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 1.0}
+
+
+## A face (eyes, brows, nose, mouth, ears) and a hairstyle by look (short, long, bob, a cap)
+## on the head centred at `c` (local +X forward).
+func _head_details(parent: Node3D, look: int, skin: Material, hair: Material, c: Vector3) -> void:
+	var dark := _mat("eye", Color(0.03, 0.025, 0.02), 0.4)
+	for z in [0.035, -0.035]:
+		_mi(parent, _sphere(0.013), _mat("eye_white", Color(0.85, 0.84, 0.8), 0.4), Transform3D(Basis(), c + Vector3(0.082, 0.02, z)))
+		_mi(parent, _sphere(0.008), dark, Transform3D(Basis(), c + Vector3(0.093, 0.02, z)))
+		var brow := BoxMesh.new()
+		brow.size = Vector3(0.01, 0.008, 0.035)
+		_mi(parent, brow, hair, Transform3D(Basis(), c + Vector3(0.088, 0.048, z)))
+		_mi(parent, _sphere(0.022), skin, Transform3D(Basis().scaled(Vector3(0.5, 1.0, 0.4)), c + Vector3(0.0, 0.0, z * 2.6)))  # ears
+	_mi(parent, _capsule(0.012, 0.045), skin, Transform3D(Basis(Vector3.BACK, 0.25), c + Vector3(0.095, -0.005, 0)))   # nose
+	var mouth := BoxMesh.new()
+	mouth.size = Vector3(0.008, 0.006, 0.04)
+	_mi(parent, mouth, _mat("mouth", Color(0.45, 0.22, 0.2), 0.6), Transform3D(Basis(), c + Vector3(0.088, -0.045, 0)))
+	match look % 4:
+		0:      # short
+			_mi(parent, _sphere(0.106), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.85, 0.9)), c + Vector3(-0.022, 0.05, 0)))
+		1:      # long, down the back
+			_mi(parent, _sphere(0.108), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.9, 0.95)), c + Vector3(-0.02, 0.045, 0)))
+			_mi(parent, _capsule(0.085, 0.3), hair, Transform3D(Basis().scaled(Vector3(0.6, 1.0, 1.0)), c + Vector3(-0.07, -0.08, 0)))
+		2:      # a bob
+			_mi(parent, _sphere(0.112), hair, Transform3D(Basis().scaled(Vector3(0.95, 0.95, 1.0)), c + Vector3(-0.03, 0.03, 0)))
+		_:      # a cap
+			var cap := _mat("cap_%d" % (look % 3), [Color(0.1, 0.12, 0.3), Color(0.8, 0.8, 0.78), Color(0.5, 0.1, 0.1)][look % 3], 0.7)
+			_mi(parent, _sphere(0.108), cap, Transform3D(Basis().scaled(Vector3(1.0, 0.7, 0.95)), c + Vector3(-0.01, 0.06, 0)))
+			var brim := BoxMesh.new()
+			brim.size = Vector3(0.09, 0.012, 0.15)
+			_mi(parent, brim, cap, Transform3D(Basis(), c + Vector3(0.1, 0.07, 0)))
 
 
 func _torus() -> Mesh:

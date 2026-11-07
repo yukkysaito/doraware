@@ -181,7 +181,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours, photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; recessed windows with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
 | Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; cyclists on the sidewalks and parked bicycles (no motorbikes, no cyclists on the carriageway) |
-| Pedestrians | rigged, animated human meshes | procedural people (tapered torso, neck, hands; sleeves and clothes by look) jointed at hips, knees, shoulders and elbows, walking with bent knees at their speed (no skinned mesh, no faces) |
+| Pedestrians | rigged, animated human meshes | procedural people (tapered torso, neck, hands, a face with eyes, brows, nose, mouth and ears; four hairstyles or a cap; sleeves, clothes, bags and backpacks by look) jointed at hips, knees, shoulders and elbows, walking with bent knees at their speed (no skinned mesh) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
 | Sensors | RGB, depth, segmentation cameras, LiDAR, semantic LiDAR, radar, GNSS, IMU, DVS, optical flow | RGB camera (GUI; pixel noise), LiDAR with range noise and dropout, radar (range, angles, range rate; noise, dropout), ground truth objects and signal states |
@@ -192,7 +192,7 @@ A side-by-side of the same views (CARLA's published Town10HD images against the 
 screenshots) shows what the table says: the layout, markings, signals, furniture and traffic are
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
 ahead. What is left to reach CARLA's level, in order: modelled facade depth (window recesses, ornaments); skinned
-pedestrians with faces; more props (hydrants); motorbikes and cyclists on the carriageway; more camera types (depth, segmentation) and
+pedestrians; more props (hydrants); motorbikes and cyclists on the carriageway; more camera types (depth, segmentation) and
 lens effects (distortion, motion blur, exposure); free-form curved roads, multi-lane roundabouts and
 other junction types.
 
