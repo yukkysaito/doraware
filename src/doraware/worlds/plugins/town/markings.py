@@ -4,7 +4,8 @@ marking standard (道路標示), simplified:
 * centre line: white (local roads; dashed 5 m / 5 m, solid within 30 m of a stop
   line) or a double yellow line (arterials: no crossing of the centre);
 * lane lines between lanes of one direction: white dashed, solid near stop lines;
-* edge lines (車道外側線) along the carriageway edges between the junctions;
+* edge lines (車道外側線) along the carriageway edges between the junctions, and all
+  of these as arcs round the curved corners;
 * stop lines, zebra crosswalks, diamond marks (crosswalk ahead) 30 m and 50 m
   before a crosswalk, and direction arrows on the approach lanes of arterials;
 * parking bays in the parking lot.
@@ -15,6 +16,7 @@ from typing import Dict, List, Tuple
 
 import numpy as np
 import shapely
+import shapely.ops
 from shapely.ops import unary_union
 
 from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, SHOULDER, Network
@@ -53,6 +55,25 @@ def _dashed(p0, p1, width: float, solid_start: float, solid_end: float) -> List[
         for k in range(n):
             s = start + k * period
             out.append(_line(p0 + d * s, p0 + d * (s + DASH[0]), width))
+    return out
+
+
+def _curve_line(pts: np.ndarray, width: float) -> shapely.Geometry:
+    return shapely.LineString(pts).buffer(width / 2.0, cap_style="flat", join_style="round")
+
+
+def _curve_dashed(pts: np.ndarray, width: float) -> List[shapely.Geometry]:
+    """A dashed line along a polyline (DASH line and gap by arc length, centred)."""
+    line = shapely.LineString(pts)
+    L = line.length
+    period = sum(DASH)
+    n = int((L + DASH[1]) // period)
+    start = (L - (n * period - DASH[1])) / 2.0
+    out = []
+    for k in range(n):
+        s = start + k * period
+        seg = shapely.ops.substring(line, s, s + DASH[0])
+        out.append(seg.buffer(width / 2.0, cap_style="flat", join_style="round"))
     return out
 
 
@@ -143,6 +164,20 @@ def markings(net: Network, parking_lot: shapely.Polygon = None) -> Dict[str, sha
                             kinds = ("straight",)
                         for dist in (stop_d + 8.0, stop_d + 22.0):
                             white.append(_arrow(cw_edge - dd * dist + nn * centre, dd, kinds, side))
+    for jn in net.junctions:                                     # the curved corners: the same lines as arcs
+        if jn.corner is None:
+            continue
+        r = net.roads[next(iter(jn.arms.values()))]
+        lw, n, cen, hw = r.cls.lane_width, r.cls.lanes, r.cls.centre, r.half_width
+        if r.arterial:
+            for off in (-cen / 2 + 0.2, cen / 2 - 0.2):
+                yellow.append(_curve_line(jn.corner_arc(jn.radius + off), LINE))
+        else:
+            white.extend(_curve_dashed(jn.corner_arc(jn.radius), LINE))
+        for sgn in (1.0, -1.0):
+            white.append(_curve_line(jn.corner_arc(jn.radius + sgn * (hw - SHOULDER + LINE / 2 + 0.1)), LINE))
+            for k in range(1, n):
+                white.extend(_curve_dashed(jn.corner_arc(jn.radius + sgn * (cen / 2 + k * lw)), LINE))
     for cw in net.crosswalks:                                     # zebra stripes across the carriageway
         a, b = cw.points
         across = (b - a) / np.linalg.norm(b - a)

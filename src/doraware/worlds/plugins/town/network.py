@@ -7,7 +7,9 @@ Layout of a junction arm (distances from the junction centre along the arm)::
     centre ... hw_cross + FILLET | crosswalk cw0..cw1 | 2 m | stop line ... lanes ...
 
 Lanes of a direction lie on the drive side of the centre line (``drive_side``
-left: Japan); lane 0 is next to the centre line. A connector joins the end of an
+left: Japan); lane 0 is next to the centre line. Two-arm corners of the grid are
+curves (``corner_radius``): the roads end where the curve starts and the connectors
+are arcs concentric with it. A connector joins the end of an
 incoming lane (its stop line) to the start of an outgoing one through the
 junction: straight, or straight - arc - straight (a near turn concentric with the
 kerb's corner, a far turn as wide as the junction allows). Movements per incoming lane: straight from every
@@ -110,10 +112,24 @@ class Junction:
     y: float
     arms: Dict[str, int] = field(default_factory=dict)       # arm -> road id
     mouth: Dict[str, Tuple[float, float, float]] = field(default_factory=dict)   # arm -> (cw0, cw1, stop)
+    corner: Optional[Tuple[float, float]] = None     # a curved corner: the centre of its arcs (else None)
+    radius: float = 0.0                              # [m] the curve's centre line radius
 
     @property
     def signalised(self) -> bool:
         return len(self.arms) >= 3
+
+    def corner_arc(self, radius: float, step: float = SAMPLE) -> np.ndarray:
+        """Points of the corner's arc of ``radius`` about its centre, from its first arm's
+        mouth side to the other's (sorted arms)."""
+        a, b = sorted(self.arms)
+        da, db = np.array(ARMS[a]), np.array(ARMS[b])
+        c = np.array(self.corner)
+        th0, th1 = math.atan2(-db[1], -db[0]), math.atan2(-da[1], -da[0])
+        dth = (th1 - th0 + math.pi) % (2 * math.pi) - math.pi
+        k = max(int(abs(dth) * radius / step), 8)
+        return np.stack([c + radius * np.array([math.cos(th0 + dth * i / k), math.sin(th0 + dth * i / k)])
+                         for i in range(k + 1)])
 
 
 @dataclass
@@ -231,6 +247,13 @@ def build_network(p: TownParams) -> Network:
             junctions[r.a].arms["n"] = r.id
             junctions[r.b].arms["s"] = r.id
     for jn in junctions:
+        if len(jn.arms) == 2 and p.corner_radius > 0.0 and len({axis_of(a) for a in jn.arms}) == 2:
+            da, db = (np.array(ARMS[a]) for a in sorted(jn.arms))     # a curve instead of a square corner
+            c = np.array([jn.x, jn.y]) + (da + db) * p.corner_radius
+            jn.corner, jn.radius = (float(c[0]), float(c[1])), p.corner_radius
+            for arm in jn.arms:
+                jn.mouth[arm] = (p.corner_radius,) * 3
+            continue
         for arm in jn.arms:
             cross = max(roads[r].half_width for a, r in jn.arms.items() if axis_of(a) != axis_of(arm))
             if jn.signalised:
@@ -287,7 +310,9 @@ def build_network(p: TownParams) -> Network:
                     else:
                         continue
                     a, b = lanes[lid], lanes[out_ids[tgt]]
-                    if turn == "near":    # around the kerb's corner, concentric with it
+                    if jn.corner is not None:   # a curved corner: concentric with the road's curve
+                        radius = float(np.linalg.norm(a.points[-1] - np.array(jn.corner)))
+                    elif turn == "near":    # around the kerb's corner, concentric with it
                         kerb = (roads[jn.arms[arm_in]].half_width - _offset(roads[jn.arms[arm_in]], k)
                                 + roads[jn.arms[arm_out]].half_width - _offset(roads[jn.arms[arm_out]], tgt)) / 2
                         radius = FILLET + kerb

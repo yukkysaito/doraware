@@ -39,6 +39,8 @@ def test_params_are_validated():
         TownParams.parse({"attribution": ["x"], "drive_side": "middle"})
     with pytest.raises(ValueError, match="60 m apart"):
         TownParams.parse({"attribution": ["x"], "grid_x": [0, 30]})
+    with pytest.raises(ValueError, match="corner_radius"):
+        TownParams.parse({"attribution": ["x"], "corner_radius": 5.0})
 
 
 def test_the_lane_graph_is_closed_and_continuous(town):
@@ -51,6 +53,34 @@ def test_the_lane_graph_is_closed_and_continuous(town):
         if ln.kind == "connector":
             assert len(ln.predecessors) == 1 and len(ln.successors) == 1
             assert all(net.lanes[q].kind == "road" for q in ln.predecessors + ln.successors)
+
+
+def test_the_corners_are_curves_followed_by_arcs_and_paved_and_marked(town):
+    """The grid's two-arm corners are curves: their connectors are arcs about the corner's
+    centre at the lane's offset (both directions), on the carriageway, with the centre and
+    edge lines marked along them; square corners with corner_radius 0."""
+    p, net, layout = town
+    corners = [jn for jn in net.junctions if len(jn.arms) == 2]
+    assert len(corners) == 4 and all(jn.corner is not None and jn.radius == p.corner_radius for jn in corners)
+    paint = markings(net)["white"]
+    for jn in corners:
+        c = np.array(jn.corner)
+        conns = [ln for ln in net.lanes if ln.kind == "connector" and ln.junction == jn.id]
+        assert len(conns) == 2
+        radii = sorted(float(np.mean(np.linalg.norm(ln.points - c, axis=1))) for ln in conns)
+        for ln in conns:
+            d = np.linalg.norm(ln.points - c, axis=1)
+            assert d.max() - d.min() < 0.05                     # a circular arc, no straight pieces
+        offset = net.roads[next(iter(jn.arms.values()))].cls.centre / 2 + \
+            net.roads[next(iter(jn.arms.values()))].cls.lane_width / 2
+        assert np.allclose(radii, [jn.radius - offset, jn.radius + offset], atol=0.05)
+        mid = jn.corner_arc(jn.radius)[len(jn.corner_arc(jn.radius)) // 2]
+        assert layout.carriageway.contains(shapely.Point(mid))
+        hw = net.roads[next(iter(jn.arms.values()))].half_width
+        edge = jn.corner_arc(jn.radius + hw - 0.5 + 0.075 + 0.1)
+        assert paint.distance(shapely.Point(edge[len(edge) // 2])) < 0.05   # the edge line along the curve
+    square = build_network(TownParams.parse({**SMALL, "corner_radius": 0}))
+    assert all(jn.corner is None for jn in square.junctions)
 
 
 @pytest.mark.parametrize("side", ["left", "right"])

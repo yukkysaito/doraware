@@ -32,13 +32,15 @@ class TownParams:
     arterial: RoadClass = field(default_factory=lambda: RoadClass(2, 3.25, 1.0, 4.5, 40 / 3.6))
     local: RoadClass = field(default_factory=lambda: RoadClass(1, 3.0, 0.3, 3.0, 30 / 3.6))
     outer_belt: float = 45.0                               # [m] built-up land outside the perimeter road
+    corner_radius: float = 30.0                            # [m] centre line radius of the curves at the
+                                                           # town's corners (two-arm junctions); 0: square
     attribution: List[str] = field(default_factory=list)
 
     @staticmethod
     def parse(p: Dict[str, Any]) -> "TownParams":
         p = dict(p or {})
         known = {"seed", "drive_side", "grid_x", "grid_y", "arterial_x", "arterial_y", "arterial", "local",
-                 "outer_belt", "attribution"}
+                 "outer_belt", "corner_radius", "attribution"}
         unknown = set(p) - known
         if unknown:
             raise ValueError(f"town world: unknown parameters {sorted(unknown)}")
@@ -66,6 +68,8 @@ class TownParams:
                                             float(q.get("speed_limit_kmh", base.speed_limit * 3.6)) / 3.6))
         if "outer_belt" in p:
             out.outer_belt = float(p["outer_belt"])
+        if "corner_radius" in p:
+            out.corner_radius = float(p["corner_radius"])
         out.attribution = [str(a) for a in p.get("attribution") or []]
         out.validate()
         return out
@@ -84,6 +88,9 @@ class TownParams:
             if not (1 <= rc.lanes <= 3 and 2.5 <= rc.lane_width <= 4.0 and 0.0 <= rc.centre <= 4.0
                     and 1.5 <= rc.sidewalk <= 8.0 and 2.0 <= rc.speed_limit <= 25.0):
                 raise ValueError(f"town world: road class out of range: {rc}")
+        if self.corner_radius != 0.0 and not 15.0 <= self.corner_radius <= 25.0 + min(
+                min(b - a for a, b in zip(g, g[1:])) for g in (self.grid_x, self.grid_y)) / 4.0:
+            raise ValueError("town world: corner_radius must be 0 or in [15, 25 + a quarter of the grid spacing] m")
         if not 20.0 <= self.outer_belt <= 120.0:
             raise ValueError("town world: outer_belt must be in [20, 120] m")
         if not self.attribution:

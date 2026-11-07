@@ -55,7 +55,9 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   with an outer belt), a four-lane arterial avenue and street through the centre, two-lane local
   streets elsewhere; Japanese rules (`drive_side: left`; `right` mirrors everything). Kerbs, 3 to
   4.5 m paved sidewalks, rounded kerb corners. 21 of the 25 junctions are signalised (three or four
-  arms), the four corners are bends.
+  arms); the four corners are curves (`corner_radius`, 30 m on the centre line; 0: square bends):
+  the perimeter road is a ring with rounded corners, its lanes, kerbs, sidewalks and lines follow
+  the arcs.
 * **Markings** (`markings.py`, after 道路標示): white or double yellow centre lines, dashed lane
   lines (solid near stop lines), edge lines, stop lines, zebra crosswalks, diamond marks before
   crosswalks and direction arrows on the arterials' approach lanes, parking bays; tactile paving at
@@ -159,7 +161,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 
 | | CARLA towns | doraware Town |
 |---|---|---|
-| Road network | OpenDRIVE maps, curved roads, highways, roundabouts | a generated grid: two- and four-lane streets, signalised and unsignalised junctions, a parking lot (no curves, highways or roundabouts yet) |
+| Road network | OpenDRIVE maps, curved roads, highways, roundabouts | a generated grid with a ring road curved at the corners: two- and four-lane streets, signalised junctions, curves, a parking lot (no free-form curves, highways or roundabouts yet) |
 | Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, awnings, signboards, vending machines (no hydrants yet) |
@@ -178,7 +180,8 @@ screenshots) shows what the table says: the layout, markings, signals, furniture
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
 ahead. What is left to reach CARLA's level, in order: modelled facade depth and photo textures; skinned
 pedestrians with faces; more props (hydrants); riding cyclists and motorbikes; more camera types (depth, segmentation) and
-lens effects (distortion, motion blur, exposure); curved roads and other junction types.
+lens effects (distortion, motion blur, exposure); free-form curved roads, roundabouts and other
+junction types.
 
 ## Data and licences (read before using a world)
 

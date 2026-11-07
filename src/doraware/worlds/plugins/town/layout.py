@@ -61,18 +61,30 @@ def _strip(net: Network, rid: int, extra: float) -> shapely.Geometry:
     d /= np.linalg.norm(d)
 
     def cross_hw(jn) -> float:
+        if jn.corner is not None:                 # a curved corner: the strip ends where its curve starts
+            return -jn.radius
         return max(net.roads[q].half_width for a, q in jn.arms.items() if axis_of(a) != r.axis)
     p0 = np.array([ja.x, ja.y]) - d * cross_hw(ja)
     p1 = np.array([jb.x, jb.y]) + d * cross_hw(jb)
     return shapely.LineString([p0, p1]).buffer(r.half_width + extra, cap_style="flat")
 
 
+def _curve(net: Network, jn, extra: float) -> shapely.Geometry:
+    """A curved corner's surface: the annulus sector between its arms' mouths, ``extra``
+    wider on each side than the carriageway."""
+    hw = max(net.roads[q].half_width for q in jn.arms.values()) + extra
+    outer, inner = jn.corner_arc(jn.radius + hw), jn.corner_arc(jn.radius - hw)
+    return shapely.Polygon(np.concatenate([outer, inner[::-1]]))
+
+
 def build_layout(net: Network) -> Layout:
     p = net.params
-    car = unary_union([_strip(net, r.id, 0.0) for r in net.roads])
+    curves = [jn for jn in net.junctions if jn.corner is not None]
+    car = unary_union([_strip(net, r.id, 0.0) for r in net.roads] + [_curve(net, jn, 0.0) for jn in curves])
     car = car.buffer(FILLET, join_style="round").buffer(-FILLET, join_style="round")   # kerb returns at corners
     car = car.buffer(-3.0, join_style="round").buffer(3.0, join_style="round")          # rounded outer corners
-    outer = unary_union([_strip(net, r.id, r.cls.sidewalk) for r in net.roads])
+    outer = unary_union([_strip(net, r.id, r.cls.sidewalk) for r in net.roads]
+                        + [_curve(net, jn, max(net.roads[q].cls.sidewalk for q in jn.arms.values())) for jn in curves])
     outer = outer.buffer(FILLET, join_style="round").buffer(-FILLET, join_style="round")
     outer = unary_union([outer, car])
     m = p.outer_belt + max(rr.half_width + rr.cls.sidewalk for rr in net.roads)
