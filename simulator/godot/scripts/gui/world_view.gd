@@ -22,6 +22,7 @@ const OVERLAY := 2                      # visual layer of overlays (markers, gri
 const FACADE = preload("res://scripts/gui/facade.gdshader")
 const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
+const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
 
 var grid: MeshInstance3D
 var failed_layers: Array[String] = []   # world layers that could not be loaded (shown by the HUD)
@@ -190,7 +191,8 @@ func _apply_environment() -> void:
 			var n := m.resource_name
 			if m is ShaderMaterial and n.begins_with("wall_"):
 				(m as ShaderMaterial).set_shader_parameter("lit", night)
-			elif m is ShaderMaterial and (n == "road_sidewalk" or n == "ground_paving"):
+			elif m is ShaderMaterial and (n == "road_sidewalk" or n == "ground_paving" or n == "road_carriageway"
+					or n == "road_parking"):
 				(m as ShaderMaterial).set_shader_parameter("wet", wet)
 			elif m is BaseMaterial3D and wet > 0.0 and (n.begins_with("road_") or n.begins_with("marking_")
 					or n == "kerb" or n == "tactile"):
@@ -294,6 +296,8 @@ static func _load_gltf(path: String) -> Node3D:
 					done[m] = _paint(m)
 				elif mn == "road_sidewalk" or mn == "ground_paving":
 					done[m] = _paving(m)
+				elif mn == "road_carriageway" or mn == "road_parking":
+					done[m] = _asphalt(m)
 				elif mn.begins_with("road_") or mn.begins_with("deck_") or mn == "kerb" or mn == "tactile":
 					done[m] = _surface(m)
 				elif mn.begins_with("ground_"):
@@ -364,6 +368,16 @@ static func _paint(m: BaseMaterial3D) -> Material:
 static func _paving(m: BaseMaterial3D) -> Material:
 	var sm := ShaderMaterial.new()
 	sm.shader = PAVING
+	sm.set_shader_parameter("base_color", m.albedo_color)
+	sm.resource_name = m.resource_name
+	return sm
+
+
+## Carriageways and parking lots: asphalt with patches, cracks, stains and manholes
+## (asphalt.gdshader).
+static func _asphalt(m: BaseMaterial3D) -> Material:
+	var sm := ShaderMaterial.new()
+	sm.shader = ASPHALT_SHADER
 	sm.set_shader_parameter("base_color", m.albedo_color)
 	sm.resource_name = m.resource_name
 	return sm

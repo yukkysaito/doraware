@@ -77,7 +77,12 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   street lights and bus stops, and bus stops (a shelter with a bench on the kerb side of the
   sidewalk, a pole with the stop's sign and timetable) on both sides of every other arterial street;
   the park has benches along its edge with litter bins, and vending machines have a recycling bin
-  beside them. Fences, stops, benches and park bins are collision footprints (the LiDAR sees them).
+  beside them; clipped hedges run between the arterials' street trees. Fences, stops, benches, park
+  bins and hedges are collision footprints (the LiDAR sees them). Rows of parked city bicycles stand
+  in the setback of some mixed and residential buildings (`furniture.json` `bicycles`, drawn by the
+  GUI; display only, like the facade details). Urban buildings have a cornice
+  under the roof line; carriageways are asphalt with grain, older and newer stretches, repair
+  patches, cracks, oil stains and manhole covers (GUI: `asphalt.gdshader`).
 * **Lane graph** (`traffic.json`, manifest `traffic`): road lanes and junction connectors (straight;
   near turns concentric with the kerb corner; far turns as wide as the junction allows), their
   successors, speed limits (40 km/h arterial, 30 km/h local), signal groups, the conflicts between
@@ -157,9 +162,10 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Road network | OpenDRIVE maps, curved roads, highways, roundabouts | a generated grid: two- and four-lane streets, signalised and unsignalised junctions, a parking lot (no curves, highways or roundabouts yet) |
 | Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
-| Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, ... | street trees in pits, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, awnings, signboards, vending machines (no hydrants, bicycles or planters yet) |
-| Buildings | hand-modelled, photo-textured meshes | procedural boxes with a facade shader (storeys; recessed windows with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
-| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses (no two-wheelers) |
+| Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, awnings, signboards, vending machines (no hydrants yet) |
+| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours with a facade shader (storeys; recessed windows with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
+| Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | procedural asphalt with grain, tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
+| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; parked bicycles (no riding two-wheelers) |
 | Pedestrians | rigged, animated human meshes | procedural people (tapered torso, neck, hands; sleeves and clothes by look) jointed at hips, knees, shoulders and elbows, walking with bent knees at their speed (no skinned mesh, no faces) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
@@ -167,8 +173,11 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Determinism | synchronous mode; the Traffic Manager is deterministic with a seed | lockstep simulation, a seeded traffic model and sensors: a run repeats exactly |
 | Footprint | Unreal Engine: a GPU with several GB of memory, tens of GB on disk | Godot 4 (a 140 MB binary) and Python; the town is generated in seconds |
 
-What is left to reach CARLA's level, in order: modelled facade depth and photo textures; skinned
-pedestrians with faces; more props (hydrants, bicycles, planters); two-wheelers; more camera types (depth, segmentation) and
+A side-by-side of the same views (CARLA's published Town10HD images against the town's
+screenshots) shows what the table says: the layout, markings, signals, furniture and traffic are
+there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
+ahead. What is left to reach CARLA's level, in order: modelled facade depth and photo textures; skinned
+pedestrians with faces; more props (hydrants); riding cyclists and motorbikes; more camera types (depth, segmentation) and
 lens effects (distortion, motion blur, exposure); curved roads and other junction types.
 
 ## Data and licences (read before using a world)

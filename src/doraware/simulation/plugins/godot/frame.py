@@ -158,7 +158,7 @@ def world_request(directory, manifest) -> Dict:
     (outer rings and holes) from below their base to their top, and the deck
     barriers; its street furniture (trees ``[X, Z, kind, scale, rot_y]``, lights
     ``[X, Z, rot_y]``, signal heads ``{group, kind, x, y, z, rot_y, pole: [X, Z]}``, utility
-    poles ``[X, Z, rot_y]`` and the wires between them ``[i, j]``);
+    poles ``[X, Z, rot_y]`` and the wires between them ``[i, j]``, parked bicycles ``[X, Z, rot_y]``);
     credits and whether the world contains estimated heights."""
     import json
     from pathlib import Path
@@ -189,7 +189,8 @@ def world_request(directory, manifest) -> Dict:
                          "z": float(-g["y"]), "rot_y": _wrap(g["yaw"]),
                          "pole": [float(g["pole"][0]), float(-g["pole"][1])]} for g in f.get("signals", [])],
             "poles": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("poles", [])],
-            "wires": [[int(a), int(b)] for a, b in f.get("wires", [])]}
+            "wires": [[int(a), int(b)] for a, b in f.get("wires", [])],
+            "bicycles": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("bicycles", [])]}
     return {"name": manifest.name, "title": manifest.title,
             "layers": [{"kind": layer.kind, "file": str((directory / layer.file).resolve())}
                        for layer in manifest.layers],

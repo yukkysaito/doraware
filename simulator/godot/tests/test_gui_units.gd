@@ -485,8 +485,9 @@ func _test_gltf() -> void:
 				kerbs += 1
 				check(m is ShaderMaterial and (m as ShaderMaterial).shader.code.contains("cull_disabled"),
 					"sidewalks are paved (paving.gdshader) and their kerbs stay double sided")
-			elif m is BaseMaterial3D and m.resource_name == "road_carriageway":
-				check((m as BaseMaterial3D).detail_enabled, "road surfaces get their grain")
+			elif m != null and m.resource_name == "road_carriageway":
+				check(m is ShaderMaterial and (m as ShaderMaterial).shader.code.contains("manhole"),
+					"carriageways get the asphalt (asphalt.gdshader: grain, patches, cracks, manholes)")
 	check(kerbs > 0, "the sidewalk layer is loaded")
 	roads.free()
 	var terrain_path := ""

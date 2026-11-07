@@ -8,7 +8,8 @@ and a building on each, by the block's kind (map frame; deterministic per seed).
 * park and parking lot: none.
 
 Facades facing the street get the details of a Japanese street: balconies on
-apartment blocks, awnings over shops, vertical signboards (袖看板) and vending
+apartment blocks, awnings over shops, vertical signboards (袖看板), cornices under
+the roof line of urban buildings, and vending
 machines (自動販売機) against the wall, in the setback between the sidewalk and the
 building (display only, like the other details: not in the collision footprints).
 """
@@ -29,8 +30,10 @@ from doraware.worlds.plugins.town.meshkit import Builder
 STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (0.58, 0.59, 0.60),
           "brick": (0.46, 0.30, 0.22), "dark": (0.30, 0.31, 0.33), "glass": (0.16, 0.22, 0.28),
           "cream": (0.86, 0.80, 0.66), "house_white": (0.88, 0.87, 0.84), "house_beige": (0.80, 0.72, 0.60),
-          "house_grey": (0.62, 0.62, 0.61), "house_brown": (0.52, 0.40, 0.31)}
-URBAN = ("tile", "white", "concrete", "brick", "dark", "cream")
+          "house_grey": (0.62, 0.62, 0.61), "house_brown": (0.52, 0.40, 0.31),
+          "red_brick": (0.45, 0.20, 0.13), "sand": (0.76, 0.64, 0.46), "slate": (0.36, 0.41, 0.47),
+          "terracotta": (0.62, 0.36, 0.24), "sage": (0.55, 0.62, 0.55)}
+URBAN = ("tile", "white", "concrete", "brick", "dark", "cream", "red_brick", "sand", "slate", "terracotta", "sage")
 HOUSES = ("house_white", "house_beige", "house_grey", "house_brown")
 ROOFS = {"flat": (0.42, 0.43, 0.44), "tile_roof": (0.24, 0.26, 0.30), "rooftop": (0.66, 0.67, 0.68)}
 DETAILS = {"balcony": (0.80, 0.80, 0.78), "awning_0": (0.45, 0.06, 0.05), "awning_1": (0.08, 0.25, 0.12),
@@ -38,9 +41,12 @@ DETAILS = {"balcony": (0.80, 0.80, 0.78), "awning_0": (0.45, 0.06, 0.05), "awnin
            "sign_0": (0.85, 0.10, 0.08), "sign_1": (0.08, 0.30, 0.75), "sign_2": (0.95, 0.75, 0.10),
            "sign_3": (0.92, 0.92, 0.90), "sign_4": (0.10, 0.55, 0.30), "sign_5": (0.95, 0.45, 0.10),
            "vending_0": (0.85, 0.85, 0.83), "vending_1": (0.60, 0.05, 0.04), "vending_2": (0.06, 0.18, 0.50),
-           "sign_vending": (0.80, 0.84, 0.86), "recycle_bin": (0.20, 0.32, 0.62)}
+           "sign_vending": (0.80, 0.84, 0.86), "recycle_bin": (0.20, 0.32, 0.62),
+           "cornice": (0.80, 0.79, 0.75)}
+CORNICE = (0.35, 0.55)         # [m] how far a cornice stands out, its height (under the roof line)
 VENDING = (0.95, 0.72, 1.83)   # [m] width, depth, height of a vending machine
 VENDING_SHARE = 0.2            # share of the buildings with some (in front of their street side)
+BIKE_SHARE = 0.3               # share of the mixed and residential buildings with parked bicycles
 STOREY = 3.2              # [m] (the GUI's facade storeys)
 
 
@@ -146,12 +152,16 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
     return out
 
 
-def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> None:
+def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> List[list]:
+    """The buildings' meshes; returns the parked bicycles in front of them (``plan_bicycles``)."""
     rng = random.Random(seed * 31337)
     vrng = random.Random(seed * 52361)         # its own stream: the other details stay as they were
+    brng = random.Random(seed * 71993)
+    bikes: List[list] = []
     z = KERB_HEIGHT
     for bd in buildings:
-        _vending(mesh, bd, z, vrng)
+        taken = _vending(mesh, bd, z, vrng)
+        bikes += _bicycles(bd, brng, taken)
         wall = f"wall_{bd.style}"
         if bd.podium is not None:
             pod, ph = bd.podium
@@ -164,6 +174,10 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> None
             continue
         mesh.prism(wall, "roof_flat", bd.footprint, base, top)
         _street_details(mesh, bd, z, rng)
+        if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and bd.style != "glass":
+            band = bd.footprint.buffer(CORNICE[0], join_style="mitre").difference(bd.footprint)
+            for g in getattr(band, "geoms", [band]):                 # a cornice under the parapet
+                mesh.prism("cornice", "cornice", g, top - CORNICE[1], top)
         rim = bd.footprint.difference(bd.footprint.buffer(-0.35, join_style="mitre"))
         if not rim.is_empty:                                     # parapet
             for g in getattr(rim, "geoms", [rim]):
@@ -178,6 +192,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> None
                 if c.contains(shapely.Point(px, py)):
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
+    return bikes
 
 
 def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
@@ -215,20 +230,20 @@ def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -
                      z + 3.6, z + 3.6 + h)
 
 
-def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
+def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> Optional[Tuple[float, float]]:
     """One to three vending machines side by side against the street side of a building and
     a recycling bin beside them
     (the setback is at least 1 m: they stay off the sidewalk), a lit display in the
     upper half of each front."""
     if rng.random() >= VENDING_SHARE or bd.street is None or bd.kind not in ("mixed", "residential", "outer"):
-        return
+        return None
     a, b = bd.street
     e = b - a
     length = float(np.linalg.norm(e))
     n = rng.randint(1, 3)
     w, d, h = VENDING
     if length < n * w + 2.6:
-        return
+        return None
     u = e / length
     out = np.array([u[1], -u[0]])
     yaw = math.atan2(u[1], u[0])
@@ -241,6 +256,37 @@ def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
         mesh.box("sign_vending", float(f[0]), float(f[1]), yaw, w - 0.2, 0.02, z + 0.95, z + 1.6)
     c = a + u * (s0 + n * w + 0.3) + out * 0.27                 # the recycling bin beside them
     mesh.box("recycle_bin", float(c[0]), float(c[1]), yaw, 0.45, 0.45, z, z + 0.9)
+    return (s0, s0 + n * w + 0.6)
+
+
+def _bicycles(bd: Building, rng: random.Random, taken: Optional[Tuple[float, float]]) -> List[list]:
+    """A row of 2-6 parked bicycles against the street side of some mixed and residential
+    buildings, clear of their vending machines: across the wall where the setback is deep
+    enough (houses: 2 m), else along it. Rows of [x, y, yaw] (map frame; yaw: the
+    bicycle's front)."""
+    if rng.random() >= BIKE_SHARE or bd.street is None or bd.kind not in ("mixed", "residential"):
+        return []
+    a, b = bd.street
+    e = b - a
+    length = float(np.linalg.norm(e))
+    n = rng.randint(2, 6)
+    across = bd.kind == "residential"
+    pitch = 0.6 if across else 1.85
+    if length < n * pitch + 2.0:
+        return []
+    u = e / length
+    out = np.array([u[1], -u[0]])
+    s0 = rng.uniform(1.0, length - 1.0 - n * pitch)
+    if taken is not None and s0 < taken[1] and s0 + n * pitch > taken[0]:
+        return []                                            # where the vending machines stand
+    yaw_wall = math.atan2(-out[1], -out[0])                  # front towards the wall
+    yaw_along = math.atan2(u[1], u[0])
+    rows = []
+    for k in range(n):
+        c = a + u * (s0 + (k + 0.5) * pitch) + out * (0.9 if across else 0.4)
+        yaw = (yaw_wall if across else yaw_along) + rng.uniform(-0.12, 0.12)
+        rows.append([round(float(c[0]), 3), round(float(c[1]), 3), round(yaw, 3)])
+    return rows
 
 
 def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: str) -> bool:

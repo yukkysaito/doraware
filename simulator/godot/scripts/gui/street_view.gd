@@ -1,6 +1,6 @@
 ## Street furniture of a world (its `furniture`, worlds/plugins/town/furniture.py),
 ## display only: street trees (instanced, swaying crowns), tree pits, street lights,
-## utility poles with their wires,
+## utility poles with their wires, parked bicycles,
 ## and the signal heads of the junctions, whose lamps show the simulated signal
 ## states (`update_signals`: group -> [vehicle state, pedestrian state];
 ## src/doraware/simulation/traffic/network.py codes). Japanese style: horizontal
@@ -63,6 +63,7 @@ func build(furniture: Dictionary, night := false) -> void:
 	_build_poles(furniture.get("poles", []), furniture.get("wires", []))
 	for s in furniture.get("signals", []):
 		_build_signal(s)
+	_build_bicycles(furniture.get("bicycles", []))
 
 
 func _process(delta: float) -> void:
@@ -363,6 +364,81 @@ static func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
 
 static func _append(st: SurfaceTool, mesh: Mesh, xf: Transform3D) -> void:
 	st.append_from(mesh, 0, xf)
+
+
+## --------------------------------------------------------------- bicycles
+## Parked city bicycles (ママチャリ): wheels, a frame in one of a few colours, saddle,
+## handlebar and a front basket; instanced. Local +X is the bicycle's front.
+const BIKE_COLOURS := [Color(0.85, 0.85, 0.83), Color(0.06, 0.06, 0.07), Color(0.55, 0.56, 0.58),
+	Color(0.55, 0.08, 0.07), Color(0.12, 0.22, 0.45), Color(0.75, 0.62, 0.40)]
+
+
+func _build_bicycles(bikes: Array) -> void:
+	if bikes.is_empty():
+		return
+	var wheel := TorusMesh.new()
+	wheel.inner_radius = 0.30
+	wheel.outer_radius = 0.335
+	wheel.rings = 20
+	wheel.ring_segments = 6
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var side := Basis(Vector3.RIGHT, PI / 2.0)              # the torus axis across the bicycle
+	for x in [-0.55, 0.55]:
+		_append(st, wheel, Transform3D(side, Vector3(x, 0.335 + KERB, 0)))
+	var tyres := st.commit()
+	var fr := SurfaceTool.new()
+	fr.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var tube := func(a: Vector3, b: Vector3, r: float) -> void:
+		var c := _cyl(r, r, a.distance_to(b))
+		var y := (b - a).normalized()
+		var x := y.cross(Vector3.BACK).normalized() if absf(y.z) < 0.99 else Vector3.RIGHT
+		_append(fr, c, Transform3D(Basis(x, y, x.cross(y)), (a + b) / 2.0 + Vector3(0, KERB, 0)))
+	var rear := Vector3(-0.55, 0.335, 0)
+	var front := Vector3(0.55, 0.335, 0)
+	var crank := Vector3(-0.05, 0.3, 0)
+	var seat := Vector3(-0.22, 0.85, 0)
+	var head := Vector3(0.42, 0.8, 0)
+	tube.call(crank, seat, 0.018)                           # seat tube
+	tube.call(crank, head, 0.02)                            # step-through down tube
+	tube.call(rear, crank, 0.012)                           # chain stay
+	tube.call(rear, seat - Vector3(0, 0.08, 0), 0.012)      # seat stay
+	tube.call(front, head, 0.016)                           # fork
+	tube.call(head, head + Vector3(-0.06, 0.22, 0), 0.016)  # stem
+	tube.call(head + Vector3(-0.1, 0.22, -0.28), head + Vector3(-0.1, 0.22, 0.28), 0.012)   # handlebar
+	var saddle := BoxMesh.new()
+	saddle.size = Vector3(0.26, 0.06, 0.16)
+	_append(fr, saddle, Transform3D(Basis(), seat + Vector3(0, 0.05 + KERB, 0)))
+	var basket := BoxMesh.new()
+	basket.size = Vector3(0.3, 0.24, 0.36)
+	_append(fr, basket, Transform3D(Basis(), head + Vector3(0.2, 0.08 + KERB, 0)))
+	var frame := fr.commit()
+	var mm_t := MultiMesh.new()
+	mm_t.transform_format = MultiMesh.TRANSFORM_3D
+	mm_t.mesh = tyres
+	mm_t.instance_count = bikes.size()
+	var mm_f := MultiMesh.new()
+	mm_f.transform_format = MultiMesh.TRANSFORM_3D
+	mm_f.use_colors = true
+	mm_f.mesh = frame
+	mm_f.instance_count = bikes.size()
+	for i in bikes.size():
+		var b: Array = bikes[i]
+		var xf := Transform3D(Basis(Vector3.UP, float(b[2])), Vector3(float(b[0]), 0, float(b[1])))
+		mm_t.set_instance_transform(i, xf)
+		mm_f.set_instance_transform(i, xf)
+		var k := int(absf(float(b[0]) * 7.3 + float(b[1]) * 3.1)) % BIKE_COLOURS.size()
+		mm_f.set_instance_color(i, BIKE_COLOURS[k])
+	var mt := MultiMeshInstance3D.new()
+	mt.multimesh = mm_t
+	mt.material_override = _mat(Color(0.04, 0.04, 0.045), 0.9)
+	add_child(mt)
+	var mf := MultiMeshInstance3D.new()
+	mf.multimesh = mm_f
+	var paint := _mat(Color.WHITE, 0.35, 0.5)
+	paint.vertex_color_use_as_albedo = true
+	mf.material_override = paint
+	add_child(mf)
 
 
 ## --------------------------------------------------------------- signals

@@ -10,7 +10,11 @@ poles are collision footprints like the buildings'.
     {"frame": "map", "trees": [[x, y, kind, scale, yaw]], "lights": [[x, y, yaw]],
      "signals": [{"group", "kind": "vehicle" | "pedestrian", "x", "y", "z", "yaw", "pole": [x, y]}],
      "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...],
-     "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]]}
+     "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
+     "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]]}
+
+``hedges`` are low clipped hedges in the arterials' tree strips, between neighbouring
+street trees (not across crosswalks, driveways or bus stops).
 
 A bus stop's (x, y) is the shelter's centre on the sidewalk's kerb side (clear of the
 pedestrians' walking lines), its yaw along the road, ``side`` +1 when the road is to the
@@ -50,6 +54,8 @@ STOP_KERB = 1.2           # [m] a bus stop shelter's centre from the carriageway
 STOP_CLEAR = 5.0          # [m] trees, lights and fences keep this far from a bus stop
 SHELTER = (3.2, 1.3, 2.4) # [m] length along the road, depth, roof height
 BENCH = (1.6, 0.45)       # [m] length, depth
+HEDGE_GAP = 1.0           # [m] a hedge between street trees ends this far from each trunk
+HEDGE = (0.7, 0.65)       # [m] width, height above the sidewalk
 
 
 def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
@@ -59,6 +65,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     lights: List[list] = []
     poles: List[list] = []
     wires: List[list] = []
+    hedges: List[list] = []
     keep_clear = shapely.union_all([layout.driveways.buffer(2.0)] + [
         shapely.Polygon(cw.polygon).buffer(3.0) for cw in net.crosswalks])
     bus_stops = _bus_stops(net)
@@ -83,13 +90,21 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
         for sgn in (1.0, -1.0):
             n = int((s1 - s0) // spacing)
             first = s0 + (s1 - s0 - n * spacing) / 2.0
+            prev = None
             for k in range(n + 1 if lined else 0):
                 s = first + k * spacing
                 p = ca + d * s + nl * sgn * (hw + min(1.0, sw / 2.0))
                 if keep_clear.contains(shapely.Point(p)) or (not r.arterial and rng.random() < 0.25):
+                    prev = None
                     continue
                 trees.append([float(p[0]), float(p[1]), kind, round(rng.uniform(*scale), 3),
                               round(rng.uniform(-math.pi, math.pi), 3)])
+                if r.arterial and prev is not None:          # a hedge between neighbouring street trees
+                    a, b = prev + d * HEDGE_GAP, p - d * HEDGE_GAP
+                    if not keep_clear.intersects(shapely.LineString([a, b])):
+                        hedges.append([round(float(a[0]), 3), round(float(a[1]), 3),
+                                       round(float(b[0]), 3), round(float(b[1]), 3)])
+                prev = p
             lspacing = 27.0
             if r.arterial or sgn > 0:
                 n = int((s1 - s0) // lspacing)
@@ -130,7 +145,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
             trees.append([float(p[0]), float(p[1]), rng.choice(["zelkova", "cherry", "pine"]),
                           round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3)])
     return {"frame": "map", "trees": trees, "lights": lights, "signals": _signals(net, side), "poles": poles,
-            "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins}
+            "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins,
+            "hedges": hedges}
 
 
 def _bus_stops(net: Network) -> List[list]:
@@ -274,6 +290,11 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
     for k, (x, y) in enumerate(f.get("bins", [])):
         square(x, y, 0.45, "bin", k)
         out[-1]["top"] = KERB_HEIGHT + 0.9
+    for k, (x0, y0, x1, y1) in enumerate(f.get("hedges", [])):
+        c = ((x0 + x1) / 2, (y0 + y1) / 2)
+        out.append({"id": f"hedge_{k}", "kind": "hedge",
+                    "points": _rect(c, math.atan2(y1 - y0, x1 - x0), math.hypot(x1 - x0, y1 - y0), HEDGE[0]),
+                    "base": 0.0, "top": KERB_HEIGHT + HEDGE[1]})
     return out
 
 
@@ -310,7 +331,7 @@ def _stop_parts(x: float, y: float, yaw: float, side: float, solid: bool = False
 
 
 def furniture_meshes(f: Dict[str, list], mesh) -> None:
-    """The guard fences, bus stops, benches and bins (into a ``meshkit.Builder``)."""
+    """The guard fences, bus stops, benches, bins and hedges (into a ``meshkit.Builder``)."""
     fence_meshes(f.get("fences", []), mesh)
     z = KERB_HEIGHT
     for x, y, yaw, side in f.get("bus_stops", []):
@@ -326,6 +347,9 @@ def furniture_meshes(f: Dict[str, list], mesh) -> None:
         for e in (-1.0, 1.0):
             leg = c + np.array([math.cos(along), math.sin(along)]) * e * (BENCH[0] / 2 - 0.12)
             mesh.box("bench_frame", float(leg[0]), float(leg[1]), along, 0.06, BENCH[1], z, z + 0.40)
+    for x0, y0, x1, y1 in f.get("hedges", []):
+        mesh.box("ground_hedge", (x0 + x1) / 2, (y0 + y1) / 2, math.atan2(y1 - y0, x1 - x0),
+                 math.hypot(x1 - x0, y1 - y0), HEDGE[0], z, z + HEDGE[1])
     for x, y in f.get("bins", []):
         mesh.box("bin", x, y, 0.0, 0.42, 0.42, z, z + 0.85)
         mesh.box("bench_frame", x, y, 0.0, 0.46, 0.46, z + 0.85, z + 0.9)

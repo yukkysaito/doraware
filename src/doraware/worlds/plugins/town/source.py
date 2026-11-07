@@ -61,6 +61,7 @@ MATERIALS = {
     "ground_paving": Material("ground_paving", (0.30, 0.29, 0.27, 1.0), 0.9),
     "ground_grass": Material("ground_grass", (0.10, 0.20, 0.05, 1.0), 0.95),
     "ground_garden": Material("ground_garden", (0.14, 0.20, 0.08, 1.0), 0.95),
+    "ground_hedge": Material("ground_hedge", (0.06, 0.16, 0.04, 1.0), 0.95),
     **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
     **{f"roof_{k}": Material(f"roof_{k}", (*v, 1.0), 0.9) for k, v in ROOFS.items()},
     **{k: Material(k, (*v, 1.0), 0.6 if k.startswith("sign") else 0.85) for k, v in DETAILS.items()},
@@ -105,8 +106,9 @@ class TownSource:
             ground.flat(mat, b.lot, KERB_HEIGHT)
         buildings = plan_buildings(layout.blocks, p.seed)
         bmesh = Builder()
-        building_meshes(buildings, bmesh, p.seed)
+        bicycles = building_meshes(buildings, bmesh, p.seed)
         furniture = plan_furniture(net, layout, p.seed)
+        furniture["bicycles"] = bicycles          # parked in front of buildings (drawn by the GUI)
         furniture_meshes(furniture, roads)
         log(f"  {len(buildings)} buildings, {len(furniture['trees'])} trees, {len(furniture['lights'])} street "
             f"lights, {len(furniture['signals'])} signal heads, {len(furniture['fences'])} guard fence runs, "
