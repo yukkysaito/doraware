@@ -215,6 +215,7 @@ func _lot_look() -> void:
 	e.glow_hdr_threshold = 1.2
 	e.adjustment_enabled = false
 	e.ssil_enabled = false
+	e.sdfgi_enabled = false
 	e.ssao_radius = 1.2
 	e.ssao_intensity = 1.6
 	e.ssao_detail = 0.5
@@ -255,6 +256,11 @@ func _city_look() -> void:
 	e.ssao_intensity = 2.2
 	e.ssao_detail = 0.6
 	e.ssil_enabled = true            # Forward+ only
+	e.sdfgi_enabled = true           # light bounced off streets and walls into the shade (Forward+ only)
+	e.sdfgi_use_occlusion = true
+	e.sdfgi_cascades = 4
+	e.sdfgi_min_cell_size = 0.4
+	e.sdfgi_energy = 0.9
 	e.ssil_radius = 6.0
 	e.ssil_intensity = 0.6
 	e.ambient_light_energy = 0.8

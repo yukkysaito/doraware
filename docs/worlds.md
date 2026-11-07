@@ -143,9 +143,13 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   plaster, brick, concrete or tiles (colour and roughness, tinted to the generated colours; windows,
   shop fronts, patches and manholes stay procedural on top). Without them it draws its procedural
   surfaces. The camera sensor renders the same. Hedges have a leafy shader (`hedge.gdshader`).
+* **Trees** (GUI): a dense darker core and leaf cards round it, the leaves cut out by a shader
+  (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
+  bounced off streets and walls) to SSAO, SSIL and SSR.
 * **Display** (GUI only): passenger cars (the ego and the traffic's sedans, kei cars, minivans and
   taxis) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
-  narrower than the body, wheel arches, glass with pillars and roof panel, trim band); trucks and buses
+  narrower than the body, wheel arches, glass with pillars and roof panel, trim band; paint with door,
+  bonnet and boot gaps and a character line (`car_paint.gdshader`); five-spoke rims); trucks and buses
   are boxes with cabs. The lane map overlay (every lane's edges, also those of the connectors crossing
   the junctions) is off over a world, which paints its own markings; `[M]` toggles it. The chase camera
   moves in front of buildings and of buses and trucks (not of cars and people passing between).
@@ -201,7 +205,9 @@ layout, markings, signals, sidewalks, street trees and hedges, fences, props and
 traffic and people are of the same kind (Japanese where CARLA's are American); CARLA is ahead in
 its vehicle and building models (modelled, photo-textured cars and ornate facades against the
 town's lofted bodies and boxes with a facade shader), its trees (palms and broadleaf trees with
-leaves against shaded crowns) and its lighting. A side-by-side of CARLA's published images showed
+leaves against shaded crowns) and its lighting. Since then the town's crowns have leaf cards (leaves
+cut out by a shader), its lighting global illumination (SDFGI) and its cars panel gaps and spoked
+rims: the gaps are narrower, not closed. A side-by-side of CARLA's published images showed
 the same: the layout, markings, signals, furniture and traffic are
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
 ahead. What is left to reach CARLA's level, in order: modelled facade ornaments; sculpted

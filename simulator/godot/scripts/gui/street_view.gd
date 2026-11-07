@@ -46,6 +46,45 @@ void fragment() {
 }
 """
 
+const LEAF_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform float sway = 0.05;
+varying vec3 wpos;
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float h = max(VERTEX.y - 2.0, 0.0);
+	float ph = MODEL_MATRIX[3].x * 0.31 + MODEL_MATRIX[3].z * 0.17;
+	VERTEX.x += sin(TIME * 1.3 + ph) * sway * h * 0.12 + sin(TIME * 3.1 + VERTEX.y * 2.0) * 0.01;
+	VERTEX.z += cos(TIME * 1.1 + ph * 1.3) * sway * h * 0.08;
+}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void fragment() {
+	// leaves: one per cell of the card, an ellipse at a random angle, a midrib
+	vec2 q = UV * 6.0;
+	vec2 c = floor(q);
+	float best = 1e3;
+	float shade = 1.0;
+	for (int dx = -1; dx <= 1; dx++) {
+		for (int dy = -1; dy <= 1; dy++) {
+			vec2 cc = c + vec2(float(dx), float(dy));
+			vec2 o = vec2(hash(cc), hash(cc + 7.3)) * 0.8 + 0.1;
+			float a = hash(cc + 3.1) * 6.2832;
+			vec2 d = q - cc - o;
+			d = vec2(cos(a) * d.x + sin(a) * d.y, -sin(a) * d.x + cos(a) * d.y);
+			float e = length(d / vec2(0.55, 0.27));
+			if (e < best) { best = e; shade = 0.8 + 0.4 * hash(cc + 11.0) - 0.15 * smoothstep(0.06, 0.0, abs(d.y)); }
+		}
+	}
+	float edge = length(UV - 0.5) * 2.0;                 // thinner towards the card's edge
+	if (best > 1.0 - 0.35 * edge * edge) { discard; }
+	ALBEDO = COLOR.rgb * shade * (0.62 + 0.25 * UV.y);
+	ROUGHNESS = 0.8;
+	SPECULAR = 0.15;
+	BACKLIGHT = COLOR.rgb * 0.25;
+}
+"""
+
 var _lamps := {}            # group -> [{"kind", "lamps": [MeshInstance3D...]}]
 var _flashing: Array = []   # pedestrian green lamps flashing now
 var _blink := 0.0
@@ -139,6 +178,10 @@ func _build_trees(trees: Array) -> void:
 	var sh := Shader.new()
 	sh.code = TREE_SHADER
 	crown_mat.shader = sh
+	var leaf_mat := ShaderMaterial.new()
+	var lsh := Shader.new()
+	lsh.code = LEAF_SHADER
+	leaf_mat.shader = lsh
 	var pits := []
 	for kind in by_kind:
 		var list: Array = by_kind[kind]
@@ -151,7 +194,9 @@ func _build_trees(trees: Array) -> void:
 		trunk.rings = 1
 		_multi(trunk, bark, list, Vector3(0, (spec.trunk_h + 1.0) / 2.0 + KERB, 0), false)
 		var crown := _crown(kind, spec)
-		_multi(crown, crown_mat, list, Vector3(0, KERB, 0), true, spec.colors)
+		crown.surface_set_material(0, crown_mat)        # the dense inside
+		crown.surface_set_material(1, leaf_mat)         # leaf cards round it
+		_multi(crown, null, list, Vector3(0, KERB, 0), true, spec.colors)
 		pits.append_array(list)
 	var pit_mesh := BoxMesh.new()
 	pit_mesh.size = Vector3(1.3, 0.02, 1.3)
@@ -177,7 +222,8 @@ func _tree_spec(kind: String) -> Dictionary:
 					[-0.7, 4.9, 1.7, 1.8], [0.2, 7.4, 0.3, 1.8]]}
 
 
-## A crown: noisy spheres merged into one mesh (vertex colours varied per vertex).
+## A crown: noisy spheres merged into one mesh (the dense, darker inside; vertex colours
+## varied per vertex) and leaf cards round them (surface 1: LEAF_SHADER cuts the leaves out).
 func _crown(kind: String, spec: Dictionary) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -216,7 +262,30 @@ func _crown(kind: String, spec: Dictionary) -> ArrayMesh:
 				st.set_color(Color(shade, shade, shade))
 				st.set_normal(((p - c).normalized() * 0.85 + n * 0.15).normalized())
 				st.add_vertex(p)
-	return st.commit()
+	var mesh := st.commit()
+	var lt := SurfaceTool.new()                         # leaf cards
+	lt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for b in spec.blobs:
+		var c := Vector3(b[0], b[1], b[2])
+		var r := float(b[3])
+		for i in int(26 * r * r):
+			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 1), rng.randf_range(-1, 1)).normalized()
+			var p := c + Vector3(dir.x, dir.y * 0.85, dir.z) * r * rng.randf_range(0.8, 1.12)
+			var size := rng.randf_range(0.9, 1.5)
+			var nrm := (dir + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.3, 0.6), rng.randf_range(-0.5, 0.5))).normalized()
+			var t1 := nrm.cross(Vector3.UP if absf(nrm.y) < 0.9 else Vector3.RIGHT).normalized().rotated(nrm, rng.randf() * TAU)
+			var t2 := nrm.cross(t1)
+			var q := [p - t1 * size * 0.5 - t2 * size * 0.5, p + t1 * size * 0.5 - t2 * size * 0.5,
+				p + t1 * size * 0.5 + t2 * size * 0.5, p - t1 * size * 0.5 + t2 * size * 0.5]
+			var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+			var shade := 0.8 + 0.25 * clampf((p.y - c.y) / r, -1.0, 1.0)
+			for k in [0, 1, 2, 0, 2, 3]:
+				lt.set_color(Color(shade, shade, shade))
+				lt.set_normal((dir * 0.6 + nrm * 0.4).normalized())
+				lt.set_uv(uv[k])
+				lt.add_vertex(q[k])
+	lt.commit(mesh)
+	return mesh
 
 
 func _multi(mesh: Mesh, mat: Material, items: Array, offset: Vector3, colored: bool,

@@ -8,6 +8,7 @@ extends Node
 
 const CarBody = preload("res://scripts/gui/car_body.gd")
 const Human = preload("res://scripts/gui/human.gd")
+const CAR_PAINT = preload("res://scripts/gui/car_paint.gdshader")
 
 const PALETTE := [   # car paint (linear-ish albedo) and weight
 	[Color(0.86, 0.86, 0.84), 30], [Color(0.03, 0.03, 0.035), 15], [Color(0.55, 0.56, 0.58), 18],
@@ -271,7 +272,8 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	if loft:
 		var mi := MeshInstance3D.new()
 		mi.mesh = m.loft
-		for s in [[CarBody.PAINT, paint], [CarBody.GLASS, glass], [CarBody.TRIM, trim]]:
+		var body_paint := _car_paint(kind, paint_c, L)
+		for s in [[CarBody.PAINT, body_paint], [CarBody.GLASS, glass], [CarBody.TRIM, trim]]:
 			mi.set_surface_override_material(int(s[0]), s[1])
 		root.add_child(mi)
 	else:
@@ -353,6 +355,33 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	return {"wheels": wheels, "brake": brake, "ind_l": ind_l, "ind_r": ind_r, "r": r, "spin": 0.0}
 
 
+## Paint with panel gaps (car_paint.gdshader) for a passenger car of `kind` and length L.
+func _car_paint(kind: String, c: Color, L: float) -> Material:
+	var key := "carpaint_%s_%s_%.2f" % [kind, c.to_html(), L]
+	if _mats.has(key):
+		return _mats[key]
+	var x0 := -L / 2.0
+	var x1 := L / 2.0
+	var sm := ShaderMaterial.new()
+	sm.shader = CAR_PAINT
+	sm.set_shader_parameter("paint", c)
+	match kind:
+		"kei":
+			sm.set_shader_parameter("doors", Vector4(x0 + 0.75, x0 + 1.75, x1 - 0.85, 0))
+			sm.set_shader_parameter("ends", Vector2(x0 + 0.05, x1 - 0.42))
+			sm.set_shader_parameter("heights", Vector2(0.32, 0.9))
+		"minivan":
+			sm.set_shader_parameter("doors", Vector4(x0 + 1.0, x0 + 2.55, x1 - 1.35, 0))
+			sm.set_shader_parameter("ends", Vector2(x0 + 0.05, x1 - 0.65))
+			sm.set_shader_parameter("heights", Vector2(0.34, 1.0))
+		_:
+			sm.set_shader_parameter("doors", Vector4(x0 + 1.05, x0 + 2.2, x1 - 1.25, 0))
+			sm.set_shader_parameter("ends", Vector2(x0 + 0.85, x1 - 1.15))
+			sm.set_shader_parameter("heights", Vector2(0.32, 0.92))
+	_mats[key] = sm
+	return sm
+
+
 func _wheel_mesh(r: float) -> Mesh:
 	var key := "wheel_%.2f" % r
 	if _meshes.has(key):
@@ -370,18 +399,31 @@ func _wheel_mesh(r: float) -> Mesh:
 	return m
 
 
+## A rim: a recessed disc, five spokes and a hub on both faces of the wheel.
 func _rim_mesh(r: float) -> Mesh:
 	var key := "rim_%.2f" % r
 	if _meshes.has(key):
 		return _meshes[key]
-	var c := CylinderMesh.new()
-	c.top_radius = r * 0.62
-	c.bottom_radius = r * 0.62
-	c.height = 0.2
-	c.radial_segments = 12
-	c.rings = 1
 	var st := SurfaceTool.new()
+	var c := CylinderMesh.new()
+	c.top_radius = r * 0.64
+	c.bottom_radius = r * 0.64
+	c.height = 0.18
+	c.radial_segments = 16
+	c.rings = 1
 	st.append_from(c, 0, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO))
+	for face in [1.0, -1.0]:
+		for k in 5:
+			var spoke := BoxMesh.new()
+			spoke.size = Vector3(r * 0.58, 0.05, 0.03)
+			var b := Basis(Vector3.BACK, TAU * k / 5.0)
+			st.append_from(spoke, 0, Transform3D(b, b * Vector3(r * 0.3, 0, 0) + Vector3(0, 0, face * 0.1)))
+		var hub := CylinderMesh.new()
+		hub.top_radius = r * 0.16
+		hub.bottom_radius = r * 0.18
+		hub.height = 0.04
+		hub.radial_segments = 10
+		st.append_from(hub, 0, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0, 0, face * 0.11)))
 	var m := st.commit()
 	_meshes[key] = m
 	return m

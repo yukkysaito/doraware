@@ -6,6 +6,7 @@ extends Node3D
 
 const D = preload("res://scripts/gui/draw3d.gd")
 const CarBody = preload("res://scripts/gui/car_body.gd")
+const CAR_PAINT = preload("res://scripts/gui/car_paint.gdshader")
 
 const PAINT := Color(0.16, 0.42, 0.86)
 const GLASS := Color(0.06, 0.08, 0.12)        # tinted and opaque: the body has no interior
@@ -56,7 +57,13 @@ func build(vp: Dictionary, paint_color: Color = PAINT) -> void:
 	var spec := CarBody.spec("sedan", x_rear, x_front, W - 0.02, H, [0.0, L], WHEEL_RADIUS, zc)
 	var body := MeshInstance3D.new()
 	body.mesh = CarBody.build(spec)
-	body.set_surface_override_material(CarBody.PAINT, paint)
+	var body_paint := ShaderMaterial.new()             # the same paint with panel gaps (car_paint.gdshader)
+	body_paint.shader = CAR_PAINT
+	body_paint.set_shader_parameter("paint", paint_color)
+	body_paint.set_shader_parameter("doors", Vector4(x_rear + 1.05, x_rear + 2.25, x_front - 1.25, 0))
+	body_paint.set_shader_parameter("ends", Vector2(x_rear + 0.85, x_front - 1.15))
+	body_paint.set_shader_parameter("heights", Vector2(0.32, float(spec.belt)))
+	body.set_surface_override_material(CarBody.PAINT, body_paint)
 	body.set_surface_override_material(CarBody.GLASS, glass)
 	body.set_surface_override_material(CarBody.TRIM, trim)
 	add_child(body)
@@ -79,8 +86,10 @@ func build(vp: Dictionary, paint_color: Color = PAINT) -> void:
 		spinner.add_child(t)
 		var r := _cylinder(WHEEL_RADIUS * 0.58, 0.245, rim)
 		spinner.add_child(r)
-		var spoke := D.box(Vector3(WHEEL_RADIUS * 1.0, 0.08, 0.25), rim)
-		spinner.add_child(spoke)
+		for k in 5:                                       # five spokes
+			var spoke := D.box(Vector3(WHEEL_RADIUS * 0.58, 0.05, 0.25), rim)
+			spoke.transform = Transform3D(Basis(Vector3.BACK, TAU * k / 5.0), Basis(Vector3.BACK, TAU * k / 5.0) * Vector3(WHEEL_RADIUS * 0.3, 0, 0))
+			spinner.add_child(spoke)
 		_spinners.append(spinner)
 		if i >= 2:
 			_front_pivots.append(pivot)
