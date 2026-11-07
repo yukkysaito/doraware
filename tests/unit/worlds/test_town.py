@@ -246,7 +246,7 @@ def test_random_town_routes_are_seeded_and_drivable(tmp_path, monkeypatch):
     src = TownScenarios()
     ids = src.suite("random", 12)
     assert ids == [f"TR-{k:03d}" for k in range(12)] and src.suite("all", 2)[-1] == "TR-001"
-    for sid in ids:
+    for sid in ids + ["TR-021", "TR-064"]:      # these went round a block to their start lane (goal behind it)
         a, b = src.build(sid, 0, cfg), src.build(sid, 5, cfg)
         assert list(a.request.route.lane_ids) == list(b.request.route.lane_ids)     # the id fixes the route
         r = a.request

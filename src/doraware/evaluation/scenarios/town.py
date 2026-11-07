@@ -84,7 +84,9 @@ def plan_route(traffic: dict, lanes: LaneMap, start_xy, moves: List[str]):
 
 def random_route(traffic: dict, k: int) -> Tuple[str, Tuple[float, float], List[str]]:
     """Route ``TR-<k>``: a seeded road lane (long enough to start in) and 2-4 seeded
-    movements that exist from the lanes reached (title, a point on the first lane, moves)."""
+    movements that exist from the lanes reached, not ending on the first lane (four near
+    turns round a block: the goal would be behind the start) (title, a point on the first
+    lane, moves)."""
     rng = random.Random(1_000_003 * (k + 1))
     by_id = {int(ln["id"]): ln for ln in traffic["lanes"]}
     roads = sorted((ln for ln in traffic["lanes"] if ln["kind"] == "road" and len(ln["points"]) > 50),
@@ -100,7 +102,7 @@ def random_route(traffic: dict, k: int) -> Tuple[str, Tuple[float, float], List[
             moves.append(mv)
             conn = next(by_id[s] for s in lane["successors"] if by_id[s]["turn"] == mv)
             lane = by_id[conn["successors"][0]]
-        if len(moves) >= 2 and len(lane["points"]) > 70:
+        if len(moves) >= 2 and len(lane["points"]) > 70 and lane is not first:   # not round a block to the start
             p = first["points"][len(first["points"]) // 2]
             return f"Random route {k}: " + ", ".join(moves), (float(p[0]), float(p[1])), moves
     raise ValueError(f"no random route {k}")
