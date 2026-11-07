@@ -121,12 +121,49 @@ from pieces of at least 0.25 m (a route point 0.1 m beside the standing vehicle 
 its yaw by 80 degrees; the controller crept into a pedestrian), and the policy has not
 been run on the random suite.
 
+## DAgger: the expert labels the policy's states
+
+A cloned policy reaches states its expert never was in (distribution shift). DAgger
+runs the policy, lets the expert label the states it visited and trains again on both:
+
+```bash
+doraware run --config configs/town_e2e.yaml --suite random --random 10 --workers 5 --out results/runs/policy
+doraware dataset export results/runs/policy/TR-* --relabel lane_follow --out results/datasets/dagger
+doraware dataset train --policy knn results/datasets/expert/TR-* results/datasets/dagger/TR-* \
+    --out results/models/knn_dagger.npz
+```
+
+`--relabel` replays each recorded tick (vehicle state, ground truth objects, light
+states) through the expert planner (with the run's configuration) and takes its plan
+from that state over the horizon as the label (`future`; the driven one stays as
+`future_driven`). The expert re-plans from the measured state, so the label is what it
+would do from there, also where the policy failed (`train` uses relabelled runs
+whatever their outcome). On a run the expert drove itself the labels match the driven
+future within 0.02 m at 1 s (median); at 5 s the median is 0.25 m and the 95th
+percentile 6.6 m, where events after the tick (a light change, a pedestrian stepping
+out) changed what was driven.
+
+One iteration with the knn baseline (the policy above on TR-000..TR-009: 9 of 10 reached
+the goal; TR-009 stopped with its nose on a crosswalk and waited for ever for the people on it,
+who waited for it: since then they step round a standing vehicle, and run again it touched one
+starting off; that run was relabelled; 15,755 relabelled
+samples added to the 37,223 expert ones), evaluated on T1-T4 and TR-020..TR-029 (not in
+either set):
+
+| policy | goal reached | failure |
+|---|---|---|
+| knn (expert data) | 14 / 14 | (T2 timed out once under load with 5 runs in parallel, passed alone) |
+| knn + DAgger | 13 / 14 | TR-024: a right turn across an oncoming taxi (collision) |
+
+No measurable gain: the baseline's features cannot represent what went wrong (traffic
+crossing its route before it enters the corridor, people about to cross), so the new
+labels change little (TR-024's turn met the taxi with one policy and not with the other: a
+matter of timing, not of a feature either has). The loop is the point: a learned planner with richer inputs uses the same
+commands.
+
 ## Limitations and next steps
 
 * The baseline's inputs are hand-made features of the LiDAR; a learned planner would
   take the point cloud or the camera image itself (`needs`), and its output through
   the same `Policy` contract.
-* Distribution shift: a cloned policy reaches states its expert never was in. DAgger
-  (the expert labelling the policy's own states) needs the expert to run offline on
-  recorded observations; lane_follow can (it is plain Python), but it is not wired yet.
 * The light states are ground truth; a perception component (camera) would replace them.
