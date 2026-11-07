@@ -8,7 +8,9 @@ and a building on each, by the block's kind (map frame; deterministic per seed).
 * park and parking lot: none.
 
 Facades facing the street get the details of a Japanese street: balconies on
-apartment blocks, awnings over shops and vertical signboards (袖看板).
+apartment blocks, awnings over shops, vertical signboards (袖看板) and vending
+machines (自動販売機) against the wall, in the setback between the sidewalk and the
+building (display only, like the other details: not in the collision footprints).
 """
 from __future__ import annotations
 
@@ -34,7 +36,11 @@ ROOFS = {"flat": (0.42, 0.43, 0.44), "tile_roof": (0.24, 0.26, 0.30), "rooftop":
 DETAILS = {"balcony": (0.80, 0.80, 0.78), "awning_0": (0.45, 0.06, 0.05), "awning_1": (0.08, 0.25, 0.12),
            "awning_2": (0.06, 0.10, 0.28), "awning_3": (0.70, 0.62, 0.45), "awning_4": (0.30, 0.30, 0.30),
            "sign_0": (0.85, 0.10, 0.08), "sign_1": (0.08, 0.30, 0.75), "sign_2": (0.95, 0.75, 0.10),
-           "sign_3": (0.92, 0.92, 0.90), "sign_4": (0.10, 0.55, 0.30), "sign_5": (0.95, 0.45, 0.10)}
+           "sign_3": (0.92, 0.92, 0.90), "sign_4": (0.10, 0.55, 0.30), "sign_5": (0.95, 0.45, 0.10),
+           "vending_0": (0.85, 0.85, 0.83), "vending_1": (0.60, 0.05, 0.04), "vending_2": (0.06, 0.18, 0.50),
+           "sign_vending": (0.80, 0.84, 0.86)}
+VENDING = (0.95, 0.72, 1.83)   # [m] width, depth, height of a vending machine
+VENDING_SHARE = 0.2            # share of the buildings with some (in front of their street side)
 STOREY = 3.2              # [m] (the GUI's facade storeys)
 
 
@@ -142,8 +148,10 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
 
 def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> None:
     rng = random.Random(seed * 31337)
+    vrng = random.Random(seed * 52361)         # its own stream: the other details stay as they were
     z = KERB_HEIGHT
     for bd in buildings:
+        _vending(mesh, bd, z, vrng)
         wall = f"wall_{bd.style}"
         if bd.podium is not None:
             pod, ph = bd.podium
@@ -205,6 +213,31 @@ def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -
             h = rng.uniform(2.5, min(7.0, max(bd.height - 5.0, 2.6)))
             mesh.box(f"sign_{rng.randrange(6)}", float(c[0]), float(c[1]), yaw + math.pi / 2, 0.85, 0.25,
                      z + 3.6, z + 3.6 + h)
+
+
+def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
+    """One to three vending machines side by side against the street side of a building
+    (the setback is at least 1 m: they stay off the sidewalk), a lit display in the
+    upper half of each front."""
+    if rng.random() >= VENDING_SHARE or bd.street is None or bd.kind not in ("mixed", "residential", "outer"):
+        return
+    a, b = bd.street
+    e = b - a
+    length = float(np.linalg.norm(e))
+    n = rng.randint(1, 3)
+    w, d, h = VENDING
+    if length < n * w + 2.0:
+        return
+    u = e / length
+    out = np.array([u[1], -u[0]])
+    yaw = math.atan2(u[1], u[0])
+    s0 = rng.uniform(1.0, length - 1.0 - n * w)
+    colour = f"vending_{rng.randrange(3)}"
+    for k in range(n):
+        c = a + u * (s0 + (k + 0.5) * w) + out * (d / 2 + 0.02)
+        mesh.box(colour, float(c[0]), float(c[1]), yaw, w - 0.04, d, z, z + h)
+        f = c + out * (d / 2 + 0.01)
+        mesh.box("sign_vending", float(f[0]), float(f[1]), yaw, w - 0.2, 0.02, z + 0.95, z + 1.6)
 
 
 def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: str) -> bool:

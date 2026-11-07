@@ -31,7 +31,7 @@ from shapely.ops import unary_union
 from doraware.worlds.gltf import Material
 from doraware.worlds.manifest import WorldManifest
 from doraware.worlds.plugins.town.buildings import DETAILS, ROOFS, STYLES, building_meshes, plan_buildings
-from doraware.worlds.plugins.town.furniture import furniture_footprints, plan_furniture
+from doraware.worlds.plugins.town.furniture import fence_meshes, furniture_footprints, plan_furniture
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_layout
 from doraware.worlds.plugins.town.markings import markings
 from doraware.worlds.plugins.town.meshkit import Builder, polygons, ring_points
@@ -50,6 +50,7 @@ MATERIALS = {
     "tactile": Material("tactile", (0.80, 0.58, 0.04, 1.0), 0.7),
     "marking_white": Material("marking_white", (0.80, 0.80, 0.78, 1.0), 0.6),
     "marking_yellow": Material("marking_yellow", (0.80, 0.50, 0.04, 1.0), 0.6),
+    "fence": Material("fence", (0.78, 0.79, 0.77, 1.0), 0.5),
     "ground_paving": Material("ground_paving", (0.30, 0.29, 0.27, 1.0), 0.9),
     "ground_grass": Material("ground_grass", (0.10, 0.20, 0.05, 1.0), 0.95),
     "ground_garden": Material("ground_garden", (0.14, 0.20, 0.08, 1.0), 0.95),
@@ -99,8 +100,9 @@ class TownSource:
         bmesh = Builder()
         building_meshes(buildings, bmesh, p.seed)
         furniture = plan_furniture(net, layout, p.seed)
+        fence_meshes(furniture["fences"], roads)
         log(f"  {len(buildings)} buildings, {len(furniture['trees'])} trees, {len(furniture['lights'])} street "
-            f"lights, {len(furniture['signals'])} signal heads")
+            f"lights, {len(furniture['signals'])} signal heads, {len(furniture['fences'])} guard fence runs")
         layers = [roads.write(out_dir / "roads.glb", "roads", "roads", MATERIALS),
                   ground.write(out_dir / "ground.glb", "blocks", "other", MATERIALS),
                   bmesh.write(out_dir / "buildings.glb", "buildings", "buildings", MATERIALS)]

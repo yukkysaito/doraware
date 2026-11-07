@@ -155,9 +155,10 @@ class GodotSimulator:
         """Map-frame (x, y) polylines, HUD values, perceived objects and lanes; no reply."""
         self._send(gf.viz_request(planned, predicted, path, info, path_gear, objects, lanes, route_lane_ids))
 
-    def screenshot(self, path: str, camera: int = 0) -> None:
-        """GUI only: save an upcoming rendered frame (camera 0 top, 1 chase, 2 free); no reply."""
-        self._send({"type": "screenshot", "path": str(path), "camera": int(camera)})
+    def screenshot(self, path: str, camera: int = 0, hud: bool = True) -> None:
+        """GUI only: save an upcoming rendered frame (camera 0 top, 1 chase, 2 free; ``hud``:
+        with the HUD and the overlays); no reply."""
+        self._send({"type": "screenshot", "path": str(path), "camera": int(camera), "hud": bool(hud)})
 
     def close(self, timeout: float = 5.0) -> None:
         if self._sock is not None:

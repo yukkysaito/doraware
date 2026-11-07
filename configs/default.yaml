@@ -167,6 +167,7 @@ simulation:
   backend: godot                 # a name in simulation/registry.py or a `doraware.simulators` entry point
   screenshot_times: []           # [s, sim] GUI only: save PNGs into the run directory at these times
   screenshot_cameras: [top, chase]   # cameras per screenshot time (names of the backend; godot: top, chase, free, overview)
+  screenshot_hud: true           # with the HUD and the overlays (false: the scene alone, e.g. to compare looks)
   keyboard_operator: false       # GUI only: report the keyboard's driving controls (OperatorInput; configs/drive.yaml)
   environment:                   # how a city world looks (GUI and camera only; physics unchanged)
     time_of_day: day             # day | evening | night (street lights and windows lit)

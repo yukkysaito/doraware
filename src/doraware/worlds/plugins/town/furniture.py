@@ -1,12 +1,17 @@
 """Street furniture of a ``town`` world (map frame): street trees, street lights,
-vehicle and pedestrian signal heads with their poles, and the park's trees.
+vehicle and pedestrian signal heads with their poles, the park's trees, and the
+pedestrian guard fences (横断防止柵) along the arterials' kerbs.
 Written to ``furniture.json`` for the GUI, which builds and instances the models
 (and lights the signal lamps from the simulated signal states); their trunks and
 poles are collision footprints like the buildings'.
 
     {"frame": "map", "trees": [[x, y, kind, scale, yaw]], "lights": [[x, y, yaw]],
      "signals": [{"group", "kind": "vehicle" | "pedestrian", "x", "y", "z", "yaw", "pole": [x, y]}],
-     "poles": [[x, y, yaw]], "wires": [[i, j], ...]}
+     "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...]}
+
+``fences`` are straight runs on the sidewalk along the kerb, open at the crosswalks,
+driveways and street lights; the source builds their mesh (the roads layer) and
+their collision footprints (the LiDAR sees them).
 
 ``poles`` are utility poles (電柱) along the local streets, ``wires`` the spans between
 them (indices into ``poles``).
@@ -22,7 +27,7 @@ from typing import Dict, List
 import numpy as np
 import shapely
 
-from doraware.worlds.plugins.town.layout import Layout
+from doraware.worlds.plugins.town.layout import KERB_HEIGHT, Layout
 from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, OPPOSITE, Network, axis_of
 
 TRUNK = 0.4               # [m] collision footprint of a tree trunk
@@ -31,6 +36,9 @@ POLE_SPACING = 30.0       # [m] utility poles
 LINED_LOCAL = 0.35        # share of the local streets with street trees
 SIGNAL_HEIGHT = 5.2       # [m] vehicle signal heads (bottom of the head above the road)
 PED_SIGNAL_HEIGHT = 2.4   # [m]
+FENCE_OFFSET = 0.45       # [m] guard fence from the carriageway edge (behind the kerb stone)
+FENCE_MIN = 4.0           # [m] shorter runs are left out
+FENCE_HEIGHT = 0.8        # [m] above the sidewalk
 
 
 def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
@@ -91,6 +99,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                     if prev >= 0:
                         wires.append([prev, len(poles) - 1])
                     prev = len(poles) - 1
+    fences = _fences(net, keep_clear, lights)
     for b in layout.blocks:                                  # the park: scattered trees
         if b.kind != "park":
             continue
@@ -105,7 +114,33 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
             trees.append([float(p[0]), float(p[1]), rng.choice(["zelkova", "cherry", "pine"]),
                           round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3)])
     return {"frame": "map", "trees": trees, "lights": lights, "signals": _signals(net, side), "poles": poles,
-            "wires": wires}
+            "wires": wires, "fences": fences}
+
+
+def _fences(net: Network, keep_clear: shapely.Geometry, lights: List[list]) -> List[list]:
+    """Guard fence runs along both kerbs of the arterials, between the junction mouths,
+    open at the crosswalks and driveways (``keep_clear``) and around the street lights
+    (which stand at the kerb)."""
+    gaps = shapely.union_all([keep_clear] + [shapely.Point(lt[0], lt[1]).buffer(0.7) for lt in lights])
+    out: List[list] = []
+    for r in net.roads:
+        if not r.arterial:
+            continue
+        ja, jb = net.junctions[r.a], net.junctions[r.b]
+        arm_a, arm_b = ("e", "w") if r.axis == "x" else ("n", "s")
+        d = np.array(ARMS[arm_a])
+        nl = np.array([-d[1], d[0]])
+        ca = np.array([ja.x, ja.y])
+        s0 = ja.mouth[arm_a][1]
+        s1 = math.dist((ja.x, ja.y), (jb.x, jb.y)) - jb.mouth[arm_b][1]
+        for sgn in (1.0, -1.0):
+            off = nl * sgn * (r.half_width + FENCE_OFFSET)
+            run = shapely.LineString([ca + d * s0 + off, ca + d * s1 + off]).difference(gaps)
+            for g in getattr(run, "geoms", [run]):
+                if g.geom_type == "LineString" and g.length >= FENCE_MIN:
+                    (x0, y0), (x1, y1) = g.coords[0], g.coords[-1]
+                    out.append([round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3)])
+    return out
 
 
 def _signals(net: Network, side: float) -> List[dict]:
@@ -160,4 +195,25 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
         square(x, y, POLE + 0.05, "signal", k)
     for k, pl in enumerate(f.get("poles", [])):
         square(pl[0], pl[1], 0.35, "utility_pole", k)
+    for k, (x0, y0, x1, y1) in enumerate(f.get("fences", [])):
+        a, b = np.array([x0, y0]), np.array([x1, y1])
+        n = np.array([-(b - a)[1], (b - a)[0]]) / np.linalg.norm(b - a) * 0.03
+        out.append({"id": f"fence_{k}", "kind": "fence", "points": [list(a - n), list(b - n), list(b + n), list(a + n)],
+                    "base": 0.0, "top": KERB_HEIGHT + FENCE_HEIGHT})
     return out
+
+
+def fence_meshes(fences: List[list], mesh) -> None:
+    """Guard fences (into a ``meshkit.Builder``): posts at most 2 m apart, a top and a mid rail."""
+    z = KERB_HEIGHT
+    for x0, y0, x1, y1 in fences:
+        a, b = np.array([x0, y0]), np.array([x1, y1])
+        length = float(np.linalg.norm(b - a))
+        yaw = math.atan2(b[1] - a[1], b[0] - a[0])
+        n = max(1, int(math.ceil(length / 2.0)))
+        for k in range(n + 1):
+            p = a + (b - a) * k / n
+            mesh.box("fence", float(p[0]), float(p[1]), yaw, 0.06, 0.06, z, z + FENCE_HEIGHT)
+        c = (a + b) / 2
+        mesh.box("fence", float(c[0]), float(c[1]), yaw, length, 0.05, z + FENCE_HEIGHT - 0.06, z + FENCE_HEIGHT)
+        mesh.box("fence", float(c[0]), float(c[1]), yaw, length, 0.04, z + 0.38, z + 0.43)

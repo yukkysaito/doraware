@@ -76,6 +76,7 @@ class Bridge:
         self.lanes_sent = False
         self.shots = sorted(float(x) for x in (cfg["simulation"].get("screenshot_times") or []))
         self.shot_cameras = list(cfg["simulation"].get("screenshot_cameras") or [])   # checked by the backend
+        self.shot_hud = bool(cfg["simulation"].get("screenshot_hud", True))
 
     # ---------------------------------------------------------- events
     def handle(self, ev) -> None:
@@ -262,7 +263,7 @@ class Bridge:
             ts = self.shots.pop(0)
             for name in self.shot_cameras:
                 path = os.path.join(self.rt.run_dir or ".", f"screenshot_{ts:05.1f}s_{name}.png")
-                self.sim.screenshot(path, name)
+                self.sim.screenshot(path, name, self.shot_hud)
 
     def stopped_by_user(self) -> None:
         """The user closed the GUI window (the simulator exited normally): report

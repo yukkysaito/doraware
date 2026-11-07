@@ -83,11 +83,11 @@ class GodotBackend:
                               path_gear=viz.path_gear, objects=viz.objects, lanes=viz.lanes,
                               route_lane_ids=viz.route_lane_ids)
 
-    def screenshot(self, path: str, camera: str) -> None:
+    def screenshot(self, path: str, camera: str, hud: bool = True) -> None:
         if camera not in CAMERAS:
             raise ValueError(f"unknown camera {camera!r}; available: {list(CAMERAS)}")
         if not self.headless:
-            self.sim.screenshot(path, CAMERAS[camera])
+            self.sim.screenshot(path, CAMERAS[camera], hud)
 
     def closed_by_user(self, timeout: float = 5.0) -> bool:
         """After a disconnect: Godot exited normally (exit code 0) with its window,

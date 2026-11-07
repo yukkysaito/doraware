@@ -105,8 +105,9 @@ class SimulatorBackend(Protocol):
     def send_viz(self, viz: VizFrame) -> None:
         """Update the GUI overlay (no-op when headless)."""
 
-    def screenshot(self, path: str, camera: str) -> None:
-        """GUI only: save a rendered frame of the named camera."""
+    def screenshot(self, path: str, camera: str, hud: bool = True) -> None:
+        """GUI only: save a rendered frame of the named camera (``hud``: with the HUD
+        and the overlays; False: the scene alone)."""
 
     def closed_by_user(self, timeout: float = 5.0) -> bool:
         """After ``SimulatorDisconnected``: True only if the simulator ended normally

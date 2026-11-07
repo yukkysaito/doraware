@@ -57,6 +57,7 @@ var _overlay_mat := D.vertex_color_mat()
 var _shots: Array = []        # pending screenshots: [path, camera]
 var _shot_frames := 0
 var _shot_restore := -1
+var _shot_hud := true          # the HUD's visibility before a shot without it
 var _menu_files := []         # [catalog, choice] when the app gave the run a menu (Esc)
 var _menu: CanvasLayer = null
 
@@ -308,10 +309,11 @@ func update_vehicle(vehicle: Node, s: Dictionary) -> void:
 	hud.update_from(vehicle, s, info, dt, operator.snapshot() if operator.enabled else {})
 
 
-## Save the next rendered frame(s) from `camera` (-1 = current) to `path`.
-func queue_screenshot(path: String, camera: int) -> void:
+## Save the next rendered frame(s) from `camera` (-1 = current) to `path`; `with_hud`
+## false: the scene alone (no HUD, no overlays: paths, markers, labels).
+func queue_screenshot(path: String, camera: int, with_hud := true) -> void:
 	if path != "":
-		_shots.append([path, camera])
+		_shots.append([path, camera, with_hud])
 
 
 func _process(_delta: float) -> void:
@@ -330,6 +332,10 @@ func _process(_delta: float) -> void:
 		_shot_restore = rig.mode
 		if int(shot[1]) >= 0:
 			rig.set_mode(int(shot[1]))
+		_shot_hud = hud.visible
+		if not bool(shot[2]):
+			hud.visible = false
+			rig.cam.cull_mask &= ~WorldView.OVERLAY
 		_shot_frames = 3          # let the camera, lights and HUD settle
 		return
 	_shot_frames -= 1
@@ -338,6 +344,8 @@ func _process(_delta: float) -> void:
 		_shots.pop_front()
 		if _shot_restore >= 0:
 			rig.set_mode(_shot_restore)
+		hud.visible = _shot_hud
+		rig.cam.cull_mask |= WorldView.OVERLAY
 
 
 ## Lane map: road surface per lane (route lanes slightly lighter), white

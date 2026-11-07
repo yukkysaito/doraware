@@ -176,7 +176,8 @@ The chase camera stays in front of a building or the ground that would hide the 
 Lanes are drawn as road surface (route lanes lighter) with boundary and centre lines, scripted traffic
 participants as cars or pedestrians, and the output of a perception node as class-coloured boxes.
 
-Screenshots for documentation: `--set "simulation.screenshot_times=[5.0]" "simulation.screenshot_cameras=[overview]"`.
+Screenshots for documentation: `--set "simulation.screenshot_times=[5.0]" "simulation.screenshot_cameras=[overview]"`
+(add `simulation.screenshot_hud=false` for the scene alone, without the HUD and the overlays).
 
 ## Extending doraware
 
