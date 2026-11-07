@@ -509,12 +509,15 @@ class LaneFollow:
                 nx, ny = -math.sin(yaw_i), math.cos(yaw_i)
                 if abs((ox - path.x[i]) * nx + (oy - path.y[i]) * ny) > half + across + self.p["corridor_margin"]:
                     continue
-                s_back = float(path.s[i]) - along
+                s_obj = float(path.s[i])
+                if i == len(path.s) - 1:     # past the route's end: along its end direction (not clamped to it)
+                    s_obj += max((ox - path.x[i]) * math.cos(yaw_i) + (oy - path.y[i]) * math.sin(yaw_i), 0.0)
+                s_back = s_obj - along
                 if s_back < s0:                                  # behind the rear axle: not ahead
                     continue
                 v_along = o.velocity_x[k] * math.cos(yaw_i) + o.velocity_y[k] * math.sin(yaw_i)
                 if best is None or s_back < best["s_back"]:
-                    best = {"s_back": s_back, "s_front": float(path.s[i]) + along,
+                    best = {"s_back": s_back, "s_front": s_obj + along,
                             "v_along": max(float(v_along), 0.0), "cls": ObjectClass(int(o.classification[k])),
                             "k": k}
             if best is not None:

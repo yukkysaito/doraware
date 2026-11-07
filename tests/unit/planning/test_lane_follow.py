@@ -80,6 +80,21 @@ def test_lane_follow_drives_to_the_goal_and_stops_there():
     assert near.longitudinal_velocity[-1] == 0.0 and near.x[-1] == pytest.approx(38.0, abs=2e-3)   # at the goal
 
 
+def test_an_object_beyond_the_goal_stops_the_vehicle_only_if_its_front_would_reach_it():
+    """Objects ahead of the route's end project onto its last point; measured along the
+    route's end direction, one 10 m past where the front stands at the goal does not keep
+    the vehicle short of the goal (TR-007 stopped 0.28 m short), one in the front's way does."""
+    lf, vp = _planner()
+    front = vp.wheel_base + vp.front_overhang
+    lf.on_input("objects", _obj(38.0 + front + 2.0 + 10.0, 0.0))
+    near = lf.trajectory_at(_state(36.0, 0.0, 0.0, 30.0, 1.0), to_ns(30.0))
+    assert near.longitudinal_velocity[-1] == 0.0 and near.x[-1] == pytest.approx(38.0, abs=2e-3)
+    lf, vp = _planner()
+    lf.on_input("objects", _obj(38.0 + front + 1.0, 0.0))                  # in the front's way at the goal
+    near = lf.trajectory_at(_state(36.0, 0.0, 0.0, 30.0, 1.0), to_ns(30.0))
+    assert near.x[-1] < 38.0 - 0.5
+
+
 def test_lane_follow_stops_before_an_object_and_continues_when_clear():
     lf, vp = _planner()
     lf.on_input("objects", _obj(20.0, 0.0))
