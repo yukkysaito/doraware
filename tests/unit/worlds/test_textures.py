@@ -32,3 +32,25 @@ def test_fetch_downloads_each_map_once_and_available_lists_complete_roles(tmp_pa
         assert av[role]["albedo"].endswith("albedo.jpg") and av[role]["scale"] > 0
     (textures.texture_dir(roles["brick"]["id"], tmp_path) / "rough.jpg").unlink()
     assert "brick" not in textures.available(tmp_path)                 # incomplete: not offered
+
+
+def test_models_are_fetched_with_their_files_and_offered_with_variant_filters(tmp_path):
+    def get(url):
+        if url.startswith(textures.API + "/files/"):
+            mid = url.rsplit("/", 1)[1]
+            return json.dumps({"gltf": {"1k": {"gltf": {"url": f"https://dl.example/{mid}.gltf", "include": {
+                f"{mid}.bin": {"url": "https://dl.example/b"}, "textures/a.jpg": {"url": "https://dl.example/t"}}}}}}).encode()
+        if url.startswith(textures.API + "/info/"):
+            return json.dumps({"name": "N", "authors": {"Someone": "All"}}).encode()
+        return b"data"
+    spec = textures.definition()["models"]
+    assert textures.models(tmp_path) == {}
+    assert textures.fetch_models(tmp_path, log=lambda s: None, get=get) == len(spec)
+    assert textures.fetch_models(tmp_path, log=lambda s: None, get=get) == 0
+    m = textures.models(tmp_path)
+    assert set(m) == set(spec)
+    for role, s in spec.items():
+        d = textures.model_dir(s["id"], tmp_path)
+        assert (d / "model.gltf").is_file() and (d / f"{s['id']}.bin").is_file() and (d / "textures" / "a.jpg").is_file()
+        assert json.loads((d / "info.json").read_text())["license"] == "CC0"
+        assert m[role]["centre"] == s["centre"] and m[role]["exclude"] == s["exclude"]

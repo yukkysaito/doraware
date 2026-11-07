@@ -11,7 +11,11 @@ poles are collision footprints like the buildings'.
      "signals": [{"group", "kind": "vehicle" | "pedestrian", "x", "y", "z", "yaw", "pole": [x, y]}],
      "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...],
      "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
-     "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]]}
+     "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]], "hydrants": [[x, y, yaw]],
+     "aircons": [[x, y, z, yaw]]}
+
+The GUI draws bicycles, hydrants, air conditioner units and the park's bins (as the CC0
+models of `doraware world assets` when downloaded, else simple shapes).
 
 ``hedges`` are low clipped hedges in the arterials' tree strips, between neighbouring
 street trees (not across crosswalks, driveways or bus stops).
@@ -54,6 +58,8 @@ STOP_KERB = 1.2           # [m] a bus stop shelter's centre from the carriageway
 STOP_CLEAR = 5.0          # [m] trees, lights and fences keep this far from a bus stop
 SHELTER = (3.2, 1.3, 2.4) # [m] length along the road, depth, roof height
 BENCH = (1.6, 0.45)       # [m] length, depth
+HYDRANT_SPACING = 60.0    # [m] fire hydrants along a street
+HYDRANT_KERB = 0.6        # [m] a hydrant from the carriageway edge
 HEDGE_GAP = 1.0           # [m] a hedge between street trees ends this far from each trunk
 HEDGE = (0.7, 0.65)       # [m] width, height above the sidewalk
 
@@ -132,6 +138,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     for isl in layout.islands:                          # a tree in the middle of each roundabout
         c = isl.centroid
         trees.append([round(c.x, 3), round(c.y, 3), "zelkova", 1.2, 0.0])
+    hydrants = _hydrants(net, keep_clear, trees, lights)
     fences = _fences(net, keep_clear, lights)
     benches, bins = _park_benches(layout)
     for b in layout.blocks:                                  # the park: scattered trees
@@ -149,7 +156,37 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                           round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3)])
     return {"frame": "map", "trees": trees, "lights": lights, "signals": _signals(net, side), "poles": poles,
             "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins,
-            "hedges": hedges}
+            "hedges": hedges, "hydrants": hydrants}
+
+
+def _hydrants(net: Network, keep_clear: shapely.Geometry, trees: List[list], lights: List[list]) -> List[list]:
+    """A fire hydrant (消火栓) at the kerb about every HYDRANT_SPACING along one side of every
+    street, clear of crosswalks, driveways, bus stops, trees and lights: [x, y, yaw] (it
+    faces the road)."""
+    taken = shapely.union_all([shapely.Point(t[0], t[1]).buffer(1.5) for t in trees + lights]) \
+        if trees or lights else shapely.Polygon()
+    out: List[list] = []
+    for r in net.roads:
+        ja, jb = net.junctions[r.a], net.junctions[r.b]
+        arm_a, arm_b = ("e", "w") if r.axis == "x" else ("n", "s")
+        d = np.array(ARMS[arm_a])
+        nl = np.array([-d[1], d[0]])
+        ca = np.array([ja.x, ja.y])
+        s0 = ja.mouth[arm_a][1] + 6.0
+        s1 = math.dist((ja.x, ja.y), (jb.x, jb.y)) - jb.mouth[arm_b][1] - 6.0
+        sgn = 1.0 if r.id % 2 else -1.0
+        for k in range(int((s1 - s0) // HYDRANT_SPACING) + 1):
+            for nudge in (0.0, 4.0, -4.0, 8.0):
+                s = s0 + (k + 0.5) * HYDRANT_SPACING + nudge
+                if not s0 <= s <= s1:
+                    continue
+                p = ca + d * s + nl * sgn * (r.half_width + HYDRANT_KERB)
+                if keep_clear.contains(shapely.Point(p)) or taken.contains(shapely.Point(p)):
+                    continue
+                yaw = math.atan2(-sgn * nl[1], -sgn * nl[0])
+                out.append([round(float(p[0]), 3), round(float(p[1]), 3), round(yaw, 4)])
+                break
+    return out
 
 
 def _bus_stops(net: Network) -> List[list]:
@@ -293,6 +330,9 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
     for k, (x, y) in enumerate(f.get("bins", [])):
         square(x, y, 0.45, "bin", k)
         out[-1]["top"] = KERB_HEIGHT + 0.9
+    for k, h in enumerate(f.get("hydrants", [])):
+        square(h[0], h[1], 0.3, "hydrant", k)
+        out[-1]["top"] = KERB_HEIGHT + 0.8
     for k, (x0, y0, x1, y1) in enumerate(f.get("hedges", [])):
         c = ((x0 + x1) / 2, (y0 + y1) / 2)
         out.append({"id": f"hedge_{k}", "kind": "hedge",
@@ -334,7 +374,7 @@ def _stop_parts(x: float, y: float, yaw: float, side: float, solid: bool = False
 
 
 def furniture_meshes(f: Dict[str, list], mesh) -> None:
-    """The guard fences, bus stops, benches, bins and hedges (into a ``meshkit.Builder``)."""
+    """The guard fences, bus stops, benches and hedges (into a ``meshkit.Builder``)."""
     fence_meshes(f.get("fences", []), mesh)
     z = KERB_HEIGHT
     for x, y, yaw, side in f.get("bus_stops", []):
@@ -353,9 +393,6 @@ def furniture_meshes(f: Dict[str, list], mesh) -> None:
     for x0, y0, x1, y1 in f.get("hedges", []):
         mesh.box("ground_hedge", (x0 + x1) / 2, (y0 + y1) / 2, math.atan2(y1 - y0, x1 - x0),
                  math.hypot(x1 - x0, y1 - y0), HEDGE[0], z, z + HEDGE[1])
-    for x, y in f.get("bins", []):
-        mesh.box("bin", x, y, 0.0, 0.42, 0.42, z, z + 0.85)
-        mesh.box("bench_frame", x, y, 0.0, 0.46, 0.46, z + 0.85, z + 0.9)
 
 
 def fence_meshes(fences: List[list], mesh) -> None:

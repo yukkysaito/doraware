@@ -190,7 +190,10 @@ def world_request(directory, manifest) -> Dict:
                          "pole": [float(g["pole"][0]), float(-g["pole"][1])]} for g in f.get("signals", [])],
             "poles": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("poles", [])],
             "wires": [[int(a), int(b)] for a, b in f.get("wires", [])],
-            "bicycles": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("bicycles", [])]}
+            "bicycles": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("bicycles", [])],
+            "hydrants": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("hydrants", [])],
+            "bins": [[float(t[0]), float(-t[1]), 0.0] for t in f.get("bins", [])],
+            "aircons": [[float(t[0]), float(-t[1]), float(t[2]), _wrap(t[3])] for t in f.get("aircons", [])]}
     return {"name": manifest.name, "title": manifest.title,
             "layers": [{"kind": layer.kind, "file": str((directory / layer.file).resolve())}
                        for layer in manifest.layers],
@@ -198,16 +201,17 @@ def world_request(directory, manifest) -> Dict:
             "ground": str((directory / manifest.ground).resolve()) if manifest.ground else "",
             "walls": walls, "attribution": list(manifest.attribution),
             "estimated": bool(manifest.estimated_heights),
-            "textures": _textures()}
+            "textures": _assets()[0], "models": _assets()[1]}
 
 
-def _textures() -> Dict:
-    """The downloaded photo textures by role (worlds/textures.py; {} without them)."""
-    from doraware.worlds.textures import available
+def _assets():
+    """The downloaded photo textures and prop models by role (worlds/textures.py; empty
+    without them)."""
+    from doraware.worlds.textures import available, models
     try:
-        return available()
+        return available(), models()
     except OSError:
-        return {}
+        return {}, {}
 
 
 def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, seed: int,

@@ -111,9 +111,10 @@ class TownSource:
             ground.flat("ground_grass", island, KERB_HEIGHT)
         buildings = plan_buildings(layout.blocks, p.seed)
         bmesh = Builder()
-        bicycles = building_meshes(buildings, bmesh, p.seed)
+        bicycles, aircons = building_meshes(buildings, bmesh, p.seed)
         furniture = plan_furniture(net, layout, p.seed)
         furniture["bicycles"] = bicycles          # parked in front of buildings (drawn by the GUI)
+        furniture["aircons"] = aircons            # on the buildings' walls (drawn by the GUI)
         furniture_meshes(furniture, roads)
         log(f"  {len(buildings)} buildings, {len(furniture['trees'])} trees, {len(furniture['lights'])} street "
             f"lights, {len(furniture['signals'])} signal heads, {len(furniture['fences'])} guard fence runs, "

@@ -65,12 +65,15 @@ def main(argv=None) -> int:
     p.add_argument("--force", action="store_true", help="rebuild even if prepared (downloads stay cached)")
     for c in ("info", "path"):
         sub.add_parser(c).add_argument("name")
-    sub.add_parser("textures", help="download the photo textures of generated worlds (CC0, data/textures.yaml)")
+    sub.add_parser("assets", help="download the photo textures and prop models of generated worlds "
+                                  "(CC0, data/textures.yaml)")
     a = ap.parse_args(argv)
-    if a.cmd == "textures":
-        from doraware.worlds.textures import available, definition, fetch
-        n = fetch()
-        print(f"{n} downloaded; {len(available())} of {len(definition()['textures'])} available")
+    if a.cmd == "assets":
+        from doraware.worlds.textures import available, definition, fetch, fetch_models, models
+        n = fetch() + fetch_models()
+        d = definition()
+        print(f"{n} downloaded; {len(available())} of {len(d['textures'])} textures and "
+              f"{len(models())} of {len(d.get('models') or {})} models available")
         return 0
     if a.cmd == "list":
         for n in available_worlds():

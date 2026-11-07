@@ -1,9 +1,10 @@
-"""Photo textures for generated worlds (``data/textures.yaml``): CC0 PBR maps from Poly
-Haven, downloaded on request (``doraware world textures``) into
+"""Photo textures and street prop models for generated worlds (``data/textures.yaml``): CC0
+assets from Poly Haven, downloaded on request (``doraware world assets``) into
 ``$DORAWARE_CACHE_DIR/textures/<id>/`` (``albedo.jpg``, ``normal.jpg`` (OpenGL convention),
-``rough.jpg``) and offered to the GUI with the world (``frame.world_request``). Nothing is
+``rough.jpg``) and ``$DORAWARE_CACHE_DIR/models/<id>/`` (a glTF with its buffers and 1k
+textures), and offered to the GUI with the world (``frame.world_request``). Nothing is
 downloaded otherwise, and nothing goes into the repository; without them the GUI draws
-its procedural surfaces.
+its procedural surfaces and simple props.
 """
 from __future__ import annotations
 
@@ -59,6 +60,56 @@ def fetch(root: Optional[Path] = None, log: Callable[[str], None] = print,
         log(f"  {role}: {spec['id']} ({', '.join(sorted(info.get('authors', {})))}, CC0)")
         n += 1
     return n
+
+
+def model_dir(model_id: str, root: Optional[Path] = None) -> Path:
+    return Path(root or cache_dir()) / "models" / model_id
+
+
+def fetch_models(root: Optional[Path] = None, log: Callable[[str], None] = print,
+                 get: Callable[[str], bytes] = _get) -> int:
+    """Download the listed models not in the cache yet (the glTF and every file it
+    includes); returns how many were downloaded."""
+    d = definition()
+    res = str(d.get("resolution", "1k"))
+    n = 0
+    for role, spec in (d.get("models") or {}).items():
+        mid = spec["id"]
+        out = model_dir(mid, root)
+        if (out / "info.json").is_file():
+            continue
+        files = json.loads(get(f"{API}/files/{mid}"))
+        info = json.loads(get(f"{API}/info/{mid}"))
+        g = files["gltf"][res]["gltf"]
+        tmp = out.with_name(out.name + ".part")
+        tmp.mkdir(parents=True, exist_ok=True)
+        (tmp / "model.gltf").write_bytes(get(g["url"]))
+        for rel, f in (g.get("include") or {}).items():
+            p = tmp / rel
+            if ".." in Path(rel).parts:
+                raise ValueError(f"model {mid}: unexpected path {rel!r}")
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(get(f["url"]))
+        (tmp / "info.json").write_text(json.dumps({"id": mid, "name": info.get("name", mid),
+                                                   "authors": sorted(info.get("authors", {})), "license": "CC0",
+                                                   "source": f"https://polyhaven.com/a/{mid}"}, indent=1),
+                                       encoding="utf-8")
+        tmp.rename(out)
+        log(f"  {role}: {mid} ({', '.join(sorted(info.get('authors', {})))}, CC0)")
+        n += 1
+    return n
+
+
+def models(root: Optional[Path] = None) -> Dict[str, dict]:
+    """The downloaded models by role: {role: {"path": the glTF (absolute), "centre": the node
+    put at the origin, "exclude": name parts of nodes left out}}."""
+    out = {}
+    for role, spec in (definition().get("models") or {}).items():
+        d = model_dir(spec["id"], root)
+        if (d / "info.json").is_file() and (d / "model.gltf").is_file():
+            out[role] = {"path": str((d / "model.gltf").resolve()), "centre": str(spec.get("centre", "")),
+                         "exclude": [str(x) for x in spec.get("exclude", [])]}
+    return out
 
 
 def available(root: Optional[Path] = None) -> Dict[str, dict]:

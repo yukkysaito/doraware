@@ -1,6 +1,7 @@
 ## Street furniture of a world (its `furniture`, worlds/plugins/town/furniture.py),
 ## display only: street trees (instanced, swaying crowns), tree pits, street lights,
-## utility poles with their wires, parked bicycles,
+## utility poles with their wires, parked bicycles, fire hydrants, litter bins, air conditioner
+## units (CC0 models when downloaded),
 ## and the signal heads of the junctions, whose lamps show the simulated signal
 ## states (`update_signals`: group -> [vehicle state, pedestrian state];
 ## src/doraware/simulation/traffic/network.py codes). Japanese style: horizontal
@@ -51,7 +52,7 @@ var _blink := 0.0
 var _mats := {}
 
 
-func build(furniture: Dictionary, night := false) -> void:
+func build(furniture: Dictionary, night := false, models: Dictionary = {}) -> void:
 	for c in get_children():
 		c.free()
 	_lamps.clear()
@@ -64,6 +65,7 @@ func build(furniture: Dictionary, night := false) -> void:
 	for s in furniture.get("signals", []):
 		_build_signal(s)
 	_build_bicycles(furniture.get("bicycles", []))
+	_build_props(furniture, models)
 
 
 func _process(delta: float) -> void:
@@ -364,6 +366,95 @@ static func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
 
 static func _append(st: SurfaceTool, mesh: Mesh, xf: Transform3D) -> void:
 	st.append_from(mesh, 0, xf)
+
+
+## --------------------------------------------------------------- props
+## Fire hydrants, the park's litter bins and air conditioner units on walls: the CC0 models
+## of `doraware world assets` (models: role -> glTF) instanced, else simple shapes.
+func _build_props(f: Dictionary, models: Dictionary) -> void:
+	var kerb := func(rows: Array, extra_rot := 0.0) -> Array:
+		var out := []
+		for r in rows:
+			out.append(Transform3D(Basis(Vector3.UP, float(r[2]) + extra_rot), Vector3(float(r[0]), KERB, float(r[1]))))
+		return out
+	var hydrants: Array = kerb.call(f.get("hydrants", []), PI / 2.0)
+	var bins: Array = kerb.call(f.get("bins", []))
+	var aircons := []
+	for r in f.get("aircons", []):
+		aircons.append(Transform3D(Basis(Vector3.UP, float(r[3]) + PI / 2.0), Vector3(float(r[0]), float(r[2]), float(r[1]))))
+	for item in [["hydrant", hydrants], ["trash_can", bins], ["aircon", aircons]]:
+		var xfs: Array = item[1]
+		if xfs.is_empty():
+			continue
+		if models.has(item[0]) and _instance_model(models[item[0]], xfs):
+			continue
+		match str(item[0]):                                 # fallbacks
+			"hydrant":
+				_instance_mesh(_cyl(0.11, 0.13, 0.75), _mat(Color(0.7, 0.08, 0.06), 0.5), xfs, Vector3(0, 0.375, 0))
+			"trash_can":
+				var bx := BoxMesh.new()
+				bx.size = Vector3(0.42, 0.85, 0.42)
+				_instance_mesh(bx, _mat(Color(0.1, 0.28, 0.18), 0.6), xfs, Vector3(0, 0.425, 0))
+			"aircon":
+				var ac := BoxMesh.new()
+				ac.size = Vector3(0.8, 0.6, 0.3)
+				_instance_mesh(ac, _mat(Color(0.82, 0.82, 0.8), 0.6), xfs, Vector3(0, 0.3, 0))
+
+
+func _instance_mesh(mesh: Mesh, mat: Material, xfs: Array, offset: Vector3) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for i in xfs.size():
+		var xf: Transform3D = xfs[i]
+		mm.set_instance_transform(i, xf * Transform3D(Basis(), offset))
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	add_child(mi)
+
+
+## A glTF model ({path, centre, exclude}) at every transform (one MultiMesh per mesh of it,
+## its own materials): nodes whose names contain an `exclude` part left out (the file's
+## other variants), the node `centre` at the origin; false if it cannot be loaded.
+func _instance_model(spec: Dictionary, xfs: Array) -> bool:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(str(spec.get("path", "")), state) != OK:
+		push_error("street: cannot load model %s" % str(spec.get("path", "")))
+		return false
+	var scene: Node3D = doc.generate_scene(state)
+	var shift := Vector3.ZERO
+	var c := scene.find_child(str(spec.get("centre", "")), true, false)
+	if c is Node3D:
+		shift = -(c as Node3D).position
+	for mi in scene.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		var skip := false
+		for part in spec.get("exclude", []):
+			if String(m.name).contains(str(part)) or String(m.get_parent().name).contains(str(part)):
+				skip = true
+		if skip:
+			continue
+		var local := Transform3D()
+		var n: Node = m
+		while n != null and n != scene:
+			local = (n as Node3D).transform * local
+			n = n.get_parent()
+		local = Transform3D(Basis(), shift) * local
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = m.mesh
+		mm.instance_count = xfs.size()
+		for i in xfs.size():
+			var xf: Transform3D = xfs[i]
+			mm.set_instance_transform(i, xf * local)
+		var inst := MultiMeshInstance3D.new()
+		inst.multimesh = mm
+		add_child(inst)
+	scene.free()
+	return true
 
 
 ## --------------------------------------------------------------- bicycles

@@ -159,7 +159,8 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	_lanes_mi.visible = scene.get("world", {}).is_empty()
 	var env: Dictionary = scene.get("environment", {})
 	var night: bool = str(env.get("time_of_day", "day")) == "night" and not scene.get("world", {}).is_empty()
-	street.build(scene.get("world", {}).get("furniture", {}), night or str(env.get("time_of_day", "")) == "evening")
+	street.build(scene.get("world", {}).get("furniture", {}), night or str(env.get("time_of_day", "")) == "evening",
+		scene.get("world", {}).get("models", {}))
 	traffic_view.build(traffic, night)
 	_set_rain(str(env.get("weather", "clear")) == "rain" and not scene.get("world", {}).is_empty())
 	if traffic != null:

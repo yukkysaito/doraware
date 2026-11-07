@@ -47,6 +47,7 @@ CORNICE = (0.35, 0.55)         # [m] how far a cornice stands out, its height (u
 VENDING = (0.95, 0.72, 1.83)   # [m] width, depth, height of a vending machine
 VENDING_SHARE = 0.2            # share of the buildings with some (in front of their street side)
 BIKE_SHARE = 0.3               # share of the mixed and residential buildings with parked bicycles
+AIRCON_SHARE = 0.5             # share of the buildings with air conditioner units on the street side
 STOREY = 3.2              # [m] (the GUI's facade storeys)
 
 
@@ -152,16 +153,20 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
     return out
 
 
-def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> List[list]:
-    """The buildings' meshes; returns the parked bicycles in front of them (``plan_bicycles``)."""
+def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], List[list]]:
+    """The buildings' meshes; returns the parked bicycles in front of them and the air
+    conditioner units on their walls (drawn by the GUI)."""
     rng = random.Random(seed * 31337)
     vrng = random.Random(seed * 52361)         # its own stream: the other details stay as they were
     brng = random.Random(seed * 71993)
+    arng = random.Random(seed * 81131)
     bikes: List[list] = []
+    aircons: List[list] = []
     z = KERB_HEIGHT
     for bd in buildings:
         taken = _vending(mesh, bd, z, vrng)
         bikes += _bicycles(bd, brng, taken)
+        aircons += _aircons(bd, KERB_HEIGHT, arng)
         wall = f"wall_{bd.style}"
         if bd.podium is not None:
             pod, ph = bd.podium
@@ -192,7 +197,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> List
                 if c.contains(shapely.Point(px, py)):
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
-    return bikes
+    return bikes, aircons
 
 
 def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
@@ -257,6 +262,35 @@ def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> Optio
     c = a + u * (s0 + n * w + 0.3) + out * 0.27                 # the recycling bin beside them
     mesh.box("recycle_bin", float(c[0]), float(c[1]), yaw, 0.45, 0.45, z, z + 0.9)
     return (s0, s0 + n * w + 0.6)
+
+
+def _aircons(bd: Building, z: float, rng: random.Random) -> List[list]:
+    """Air conditioner outdoor units (室外機) on the street side of some buildings: on
+    brackets at storey height on mixed and outer-belt buildings, on the ground against the
+    wall of houses. Rows of [x, y, z (the unit's bottom), yaw (it faces outwards)]."""
+    if rng.random() >= AIRCON_SHARE or bd.street is None or bd.kind not in ("mixed", "outer", "residential"):
+        return []
+    a, b = bd.street
+    e = b - a
+    length = float(np.linalg.norm(e))
+    if length < 4.0:
+        return []
+    u = e / length
+    out = np.array([u[1], -u[0]])
+    yaw = math.atan2(out[1], out[0])
+    rows = []
+    if bd.kind == "residential":
+        s = rng.uniform(1.0, length - 1.0)
+        c = a + u * s + out * 0.3
+        return [[round(float(c[0]), 3), round(float(c[1]), 3), round(z, 3), round(yaw, 4)]]
+    storeys = max(int(bd.height / STOREY), 1)
+    for k in range(1, min(storeys, 8)):
+        if rng.random() < 0.5:
+            continue
+        s = rng.uniform(1.0, length - 1.0)
+        c = a + u * s + out * 0.3
+        rows.append([round(float(c[0]), 3), round(float(c[1]), 3), round(z + k * STOREY + 0.1, 3), round(yaw, 4)])
+    return rows
 
 
 def _bicycles(bd: Building, rng: random.Random, taken: Optional[Tuple[float, float]]) -> List[list]:

@@ -1,8 +1,9 @@
-# Photo textures (PBR: colour, normal, roughness at 1k) the GUI uses on generated worlds when
-# they are downloaded (`doraware world textures`, into $DORAWARE_CACHE_DIR/textures; never into
-# the repository). Without them the GUI draws its procedural surfaces. All are CC0 (public
-# domain) from Poly Haven (https://polyhaven.com); the authors are credited in
-# THIRD_PARTY_NOTICES.md.
+# Photo textures (PBR: colour, normal, roughness at 1k) and street prop models (glTF, 1k
+# textures) the GUI uses on generated worlds when they are downloaded (`doraware world assets`,
+# into $DORAWARE_CACHE_DIR/textures and /models; never into the repository). Without them the
+# GUI draws its procedural surfaces and simple props. All are CC0 (public domain) from Poly
+# Haven (https://polyhaven.com); the authors are credited in THIRD_PARTY_NOTICES.md. Only CC0
+# assets may be listed here.
 source: polyhaven
 resolution: 1k
 textures:
@@ -12,3 +13,8 @@ textures:
   brick: {id: brick_wall_02, scale: 2.5}                # brick walls (brick, red brick, terracotta)
   concrete: {id: concrete_wall_008, scale: 4.0}         # concrete walls (concrete, dark, slate)
   tiles: {id: rectangular_facade_tiles, scale: 2.0}     # tiled facades (tile)
+models:     # role: Poly Haven model id; its file holds variants side by side: leave out the nodes
+            # whose names contain `exclude`, and put the node `centre` at the origin
+  aircon: {id: exterior_aircon_unit, centre: exterior_aircon_unit, exclude: [rusted]}    # on facades
+  hydrant: {id: fire_hydrant, centre: fire_hydrant, exclude: [aged]}                     # at the kerb
+  trash_can: {id: metal_trash_can, centre: metal_trash_can, exclude: [rust]}             # the park's bins

@@ -96,7 +96,7 @@ judged as on the command line below.
 
 ```bash
 doraware world prepare town          # generate the town (~1 s, no download)
-doraware world textures              # optional: CC0 photo textures for its roads and walls (11 MB, into the cache)
+doraware world assets                # optional: CC0 photo textures and prop models (29 MB, into the cache)
 doraware drive town                  # drive among 100 cars, trucks and buses and 500 pedestrians
 doraware drive town --spawn downtown --set simulation.traffic.vehicles=120
 doraware drive town --set simulation.environment.time_of_day=night simulation.environment.weather=rain
