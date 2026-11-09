@@ -338,7 +338,7 @@ def wheel(name, k, x, y, mats):
 def make(kind, out):
     clear_scene()
     k = KINDS[kind]
-    mats = {"paint": material("paint", (0.6, 0.6, 0.6), 0.5, 0.3), "glass": material("glass", (0.02, 0.03, 0.035), 0.3, 0.04, alpha=0.5),
+    mats = {"paint": material("paint", (0.6, 0.6, 0.6), 0.5, 0.3), "glass": material("glass", (0.02, 0.03, 0.035), 0.3, 0.04, alpha=0.72),
             "interior": material("interior", (0.045, 0.045, 0.05), 0.0, 0.85),
             "trim": material("trim", (0.04, 0.04, 0.045), 0.0, 0.6), "chrome": material("chrome", (0.8, 0.8, 0.82), 1.0, 0.15),
             "tyre": material("tyre", (0.03, 0.03, 0.03), 0.0, 0.9), "rim": material("rim", (0.7, 0.71, 0.73), 0.9, 0.25),
