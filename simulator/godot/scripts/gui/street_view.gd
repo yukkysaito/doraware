@@ -42,7 +42,14 @@ void fragment() {
 	NORMAL = normalize(NORMAL + (vec3(vnoise(wpos * 5.0), vnoise(wpos * 5.0 + 7.1), vnoise(wpos * 5.0 + 3.3)) - 0.5) * 0.9);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.25;
-	BACKLIGHT = COLOR.rgb * 0.3;
+}
+void light() {
+	// leaves pass light on: the far side of a leaf glows, and a crown's own shadow is not black
+	// (light scattered between the leaves); street lamps keep their falloff
+	float ndl = dot(NORMAL, LIGHT);
+	float wrap = max(ndl, 0.0) + max(-ndl, 0.0) * 0.3;
+	float att = LIGHT_IS_DIRECTIONAL ? mix(0.18, 1.0, ATTENUATION) : ATTENUATION;
+	DIFFUSE_LIGHT += wrap * att * LIGHT_COLOR / PI;
 }
 """
 
@@ -81,7 +88,14 @@ void fragment() {
 	ALBEDO = COLOR.rgb * shade * (0.62 + 0.25 * UV.y);
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.15;
-	BACKLIGHT = COLOR.rgb * 0.25;
+}
+void light() {
+	// leaves pass light on: the far side of a leaf glows, and a crown's own shadow is not black
+	// (light scattered between the leaves); street lamps keep their falloff
+	float ndl = dot(NORMAL, LIGHT);
+	float wrap = max(ndl, 0.0) + max(-ndl, 0.0) * 0.3;
+	float att = LIGHT_IS_DIRECTIONAL ? mix(0.18, 1.0, ATTENUATION) : ATTENUATION;
+	DIFFUSE_LIGHT += wrap * att * LIGHT_COLOR / PI;
 }
 """
 
