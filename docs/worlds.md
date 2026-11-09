@@ -146,7 +146,9 @@ and contacts with them are collisions. The ground truth objects include it (ids 
 * **Car models** (optional, built by `doraware world assets` when Blender is installed): the
   in-house script `tools/blender/make_vehicles.py` builds the sedan, taxi, kei car and minivan
   (body smoothed from a cage of sections, windows set in behind frames with blacked-out B pillars,
-  lamp lenses and grille cut from the body's surface, mirrors, handles, five-spoke wheels) into
+  lamp lenses and grille cut from the body's surface, see-through glass over a simple cabin with
+  seats, dashboard and steering wheel, mirrors, handles, five-spoke wheels; all surfaces single-sided,
+  so the front camera sees out from inside the ego's roof, with its bonnet in the image's bottom) into
   `$DORAWARE_CACHE_DIR/models/vehicles` (rebuilt when the script changes). The GUI draws the NPC cars
   and the ego vehicle (scaled to its size, front wheels steered) with them in the car's paint with
   panel gaps, its lamps and indicators lit as before; without them it keeps the lofted bodies.

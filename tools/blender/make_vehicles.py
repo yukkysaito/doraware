@@ -2,22 +2,23 @@
 
     blender --background --python tools/blender/make_vehicles.py -- OUT_DIR
 
-writes OUT_DIR/<kind>.glb for sedan, kei, minivan and taxi (doraware world models runs it
+writes OUT_DIR/<kind>.glb for sedan, kei, minivan and taxi (`doraware world assets` runs it
 when Blender is installed). Each body is a cage of cross-sections along the car smoothed by
-subdivision, its wheel arches cut out; then the smooth surface is painted by region (the
-windows set in behind frames, the lamp clusters and grille flush with the body, the sills and
-bumpers' lower parts trim) and the lamps split off as nodes. Mirrors, door handles and plates
-are parts of their own. Axes (glTF): +X
-forward, +Y up, the origin on the ground under the middle of the car. Node names the GUI
-uses: body (materials paint, glass, trim, chrome), wheel_fl / wheel_fr / wheel_rl / wheel_rr
-(spinning about their axle), lamp_head, lamp_brake, ind_left, ind_right (lamps it lights).
+subdivision, its wheel arches cut out; then the smooth surface is painted by region (windows
+set in behind frames, sills and the bumpers' lower parts trim), lamp lenses, grille and intake
+are cut from it (boolean intersections lifted off the surface), and a simple cabin sits behind
+the see-through glass. Mirrors, door handles and plates are parts of their own. All surfaces
+are single-sided, so a camera inside the roof sees out. Axes (glTF): +X forward, +Y up, the
+origin on the ground under the middle of the car. Node names the GUI uses: body (materials
+paint, glass, trim), wheel_fl / wheel_fr / wheel_rl / wheel_rr (spinning about their axle),
+lamp_head, lamp_brake, ind_left, ind_right (lamps it lights).
 """
 import math
 import sys
 
 import bmesh
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Vector
 
 # kind: length, width, height, wheel base, wheel radius, profile (x fraction of the length
 # from the rear -> top height), the greenhouse (x fractions: rear window base, roof start,
@@ -47,10 +48,14 @@ def clear_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
 
 
-def material(name, color, metallic=0.0, rough=0.5, emission=None):
+def material(name, color, metallic=0.0, rough=0.5, emission=None, alpha=1.0):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     b = m.node_tree.nodes["Principled BSDF"]
+    m.use_backface_culling = True                                 # single-sided (a camera inside sees out)
+    if alpha < 1.0:                                               # see-through (glTF BLEND)
+        b.inputs["Alpha"].default_value = alpha
+        m.surface_render_method = "BLENDED"
     b.inputs["Base Color"].default_value = (*color, 1.0)
     b.inputs["Metallic"].default_value = metallic
     b.inputs["Roughness"].default_value = rough
@@ -98,7 +103,7 @@ def body(k, mats):
         ring = [bm.verts.new((x, z, y)) for y, z in pts]          # Blender: x forward, y across, z up
         rings.append((ring, cabin, f))
     n = len(rings[0][0])
-    for (ra, cab_a, fa), (rb, cab_b, fb) in zip(rings, rings[1:]):
+    for (ra, _, _), (rb, _, _) in zip(rings, rings[1:]):
         for j in range(n):
             bm.faces.new([ra[j], rb[j], rb[(j + 1) % n], ra[(j + 1) % n]]).material_index = 0
     for ring, _, _ in (rings[0], rings[-1]):                      # caps
@@ -231,6 +236,44 @@ def lamps(ob, k, mats):
 
 
 
+def interior(k, mats):
+    """A cabin seen through the glass: the tub (floor and door panels, facing in), a headliner,
+    dashboard, steering wheel (right-hand drive), two front seats and a rear bench."""
+    L, W, belt, clear = k["L"], k["W"], k["belt"], k["clear"]
+    rw0, roof0, roof1, ws0 = k["glass"]
+    x0 = -L / 2
+    xa, xb = x0 + (rw0 + 0.03) * L, x0 + (ws0 - 0.01) * L
+    yh = W / 2 * 0.86 - 0.04
+    m = mats["interior"]
+    tub = box("interior", (xb - xa, 2 * yh, belt - clear - 0.2), ((xa + xb) / 2, 0, (belt + clear + 0.2) / 2 - 0.01), m, 0.0)
+    bm = bmesh.new()
+    bm.from_mesh(tub.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.z > 0.5], context="FACES")
+    bmesh.ops.reverse_faces(bm, faces=list(bm.faces))             # seen from inside
+    bm.to_mesh(tub.data)
+    bm.free()
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(x0 + (roof0 + roof1) / 2 * L, 0,
+                                     interp(k["top"], (roof0 + roof1) / 2) - 0.07), rotation=(math.pi, 0, 0))
+    liner = bpy.context.active_object                             # headliner: seen from below only (a roof
+    liner.name = "interior"                                       # camera above it sees the road)
+    liner.scale = ((roof1 - roof0) * L + 0.3, W * 0.86 * 0.7, 1)
+    liner.data.materials.append(m)
+    xd = x0 + ws0 * L - 0.28
+    box("interior", (0.36, 2 * yh, 0.18), (xd, 0, belt - 0.07), m, 0.04)                        # dashboard
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.18, minor_radius=0.02, location=(xd - 0.3, -yh * 0.5, belt + 0.06),
+                                     rotation=(0, math.radians(65), 0), major_segments=24, minor_segments=6)
+    bpy.context.active_object.data.materials.append(m)
+    xf = x0 + ws0 * L - 0.95                                      # front seats, rear bench
+    for xs, ys, w in ((xf, yh * 0.5, 0.5), (xf, -yh * 0.5, 0.5), (xf - 0.85, 0, 2 * yh - 0.1)):
+        if xs - 0.3 < xa:
+            continue
+        zs = clear + 0.36
+        box("seat", (0.5, w, 0.12), (xs, ys, zs), m, 0.03)
+        box("seat", (0.12, w, 0.6), (xs - 0.27, ys, zs + 0.32), m, 0.04, rot=(0, -0.2, 0))
+        if w < 1.0:
+            box("seat", (0.1, 0.26, 0.16), (xs - 0.34, ys, zs + 0.7), m, 0.03)
+
+
 def box(name, size, loc, mat, bevel=0.01, rot=(0, 0, 0)):
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=loc, rotation=rot)
     ob = bpy.context.active_object
@@ -295,7 +338,8 @@ def wheel(name, k, x, y, mats):
 def make(kind, out):
     clear_scene()
     k = KINDS[kind]
-    mats = {"paint": material("paint", (0.6, 0.6, 0.6), 0.5, 0.3), "glass": material("glass", (0.03, 0.04, 0.05), 0.4, 0.05),
+    mats = {"paint": material("paint", (0.6, 0.6, 0.6), 0.5, 0.3), "glass": material("glass", (0.02, 0.03, 0.035), 0.3, 0.04, alpha=0.5),
+            "interior": material("interior", (0.045, 0.045, 0.05), 0.0, 0.85),
             "trim": material("trim", (0.04, 0.04, 0.045), 0.0, 0.6), "chrome": material("chrome", (0.8, 0.8, 0.82), 1.0, 0.15),
             "tyre": material("tyre", (0.03, 0.03, 0.03), 0.0, 0.9), "rim": material("rim", (0.7, 0.71, 0.73), 0.9, 0.25),
             "rim_dark": material("rim_dark", (0.12, 0.12, 0.13), 0.6, 0.4),
@@ -307,6 +351,7 @@ def make(kind, out):
     cut_arches(ob, k)
     regions(ob, k, mats)
     lamps(ob, k, mats)
+    interior(k, mats)
     L, W = k["L"], k["W"]
     x0, x1 = -L / 2, L / 2
     for s in (1, -1):
