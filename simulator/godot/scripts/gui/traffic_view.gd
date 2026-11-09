@@ -33,8 +33,13 @@ var night := false                 # brighter headlights
 const ANIMATE_DIST := 50.0         # [m] pedestrians farther from the viewing camera are not re-posed
 
 
-func build(t: Node, at_night := false) -> void:
+var _models := {}                 # role -> {path, ...}: car_<kind> glTF models (tools/blender)
+var _scenes := {}                 # kind -> the loaded model (duplicated per car)
+
+
+func build(t: Node, at_night := false, models: Dictionary = {}) -> void:
 	traffic = t
+	_models = models
 	if at_night != night:
 		night = at_night
 		_mats.erase("head")
@@ -251,6 +256,10 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	var kind := str(spec.get("kind", "sedan"))
 	if kind == "scooter":
 		return _scooter(body, spec)
+	if _models.has("car_" + kind):
+		var r := _car_model(body, spec)
+		if not r.is_empty():
+			return r
 	var L := float(spec.length)
 	var W := float(spec.width)
 	var H := float(spec.height)
@@ -353,6 +362,53 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 			else:
 				ind_r.append(ind)
 	return {"wheels": wheels, "brake": brake, "ind_l": ind_l, "ind_r": ind_r, "r": r, "spin": 0.0}
+
+
+## A passenger car from its Blender model (tools/blender/make_vehicles.py): the paint (with
+## panel gaps) in the car's colour, lamps and indicators driven like the generated bodies',
+## the wheels spinning; {} if the model cannot be loaded.
+func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
+	var kind := str(spec.get("kind", "sedan"))
+	if not _scenes.has(kind):
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_file(str(_models["car_" + kind].get("path", "")), state) != OK:
+			push_error("traffic: cannot load the %s model" % kind)
+			_scenes[kind] = null
+		else:
+			_scenes[kind] = doc.generate_scene(state)
+	var proto: Node3D = _scenes[kind]
+	if proto == null:
+		return {}
+	var root := proto.duplicate() as Node3D
+	body.add_child(root)
+	var k := int(spec.get("color", 0))
+	var paint_c := _pick(PALETTE, k)
+	if kind == "taxi":
+		paint_c = [Color(0.03, 0.03, 0.035), Color(0.80, 0.62, 0.06), Color(0.10, 0.30, 0.18)][k % 3]
+	var paint := _car_paint(kind, paint_c, float(spec.length))
+	var out := {"wheels": [], "brake": [], "ind_l": [], "ind_r": [], "r": 0.3, "spin": 0.0}
+	for n in root.find_children("*", "", true, false):
+		var name := String(n.name)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			for i in mi.mesh.get_surface_count():
+				var mat := mi.mesh.surface_get_material(i)
+				if mat != null and mat.resource_name == "paint":
+					mi.set_surface_override_material(i, paint)
+			if name.begins_with("lamp_brake"):
+				mi.material_override = _light("brake_off")
+				out.brake.append(mi)
+			elif name.begins_with("lamp_head"):
+				mi.material_override = _light("head")
+			elif name.begins_with("ind_left"):
+				out.ind_l.append(mi)
+			elif name.begins_with("ind_right"):
+				out.ind_r.append(mi)
+		if name.begins_with("wheel_") and n is Node3D:
+			out.wheels.append(n)
+			out.r = (n as Node3D).position.y
+	return out
 
 
 ## Paint with panel gaps (car_paint.gdshader) for a passenger car of `kind` and length L.

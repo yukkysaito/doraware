@@ -47,7 +47,7 @@ simulation uses.
 
 ```bash
 doraware world prepare town          # generate it (~1 s)
-doraware world assets                # optional: CC0 photo textures and prop models (29 MB, into the cache), used by the GUI
+doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models if Blender is installed (into the cache), used by the GUI
 doraware drive town                  # drive among its traffic (spawn points: avenue, downtown, side_street, parking_lot)
 doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.pedestrians=600
 ```
@@ -143,6 +143,13 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   plaster, brick, concrete or tiles (colour and roughness, tinted to the generated colours; windows,
   shop fronts, patches and manholes stay procedural on top). Without them it draws its procedural
   surfaces. The camera sensor renders the same. Hedges have a leafy shader (`hedge.gdshader`).
+* **Car models** (optional, built by `doraware world assets` when Blender is installed): the
+  in-house script `tools/blender/make_vehicles.py` builds the sedan, taxi, kei car and minivan
+  (body smoothed from a cage of sections, windows set in behind frames with blacked-out B pillars,
+  lamp lenses and grille cut from the body's surface, mirrors, handles, five-spoke wheels) into
+  `$DORAWARE_CACHE_DIR/models/vehicles` (rebuilt when the script changes). The GUI draws the NPC cars
+  and the ego vehicle (scaled to its size, front wheels steered) with them in the car's paint with
+  panel gaps, its lamps and indicators lit as before; without them it keeps the lofted bodies.
 * **Trees** (GUI): a dense darker core and leaf cards round it, the leaves cut out by a shader
   (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
   bounced off streets and walls) to SSAO, SSIL and SSR.

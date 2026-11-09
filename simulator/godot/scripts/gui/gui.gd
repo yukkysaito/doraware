@@ -161,7 +161,7 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	var night: bool = str(env.get("time_of_day", "day")) == "night" and not scene.get("world", {}).is_empty()
 	street.build(scene.get("world", {}).get("furniture", {}), night or str(env.get("time_of_day", "")) == "evening",
 		scene.get("world", {}).get("models", {}))
-	traffic_view.build(traffic, night)
+	traffic_view.build(traffic, night, scene.get("world", {}).get("models", {}))
 	_set_rain(str(env.get("weather", "clear")) == "rain" and not scene.get("world", {}).is_empty())
 	if traffic != null:
 		street.update_signals(traffic.signals)
@@ -182,7 +182,7 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	# build a new one for the new body
 	car = VehicleView.new()
 	vehicle.add_child(car)
-	car.build(vp)
+	car.build(vp, VehicleView.PAINT, scene.get("world", {}).get("models", {}))
 	for a in actors:
 		_build_actor_visual(a)
 	_trail.clear()

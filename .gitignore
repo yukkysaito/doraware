@@ -6,8 +6,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
-# local tools (Godot binary symlink) and run outputs
-tools/
+# local tools (Godot binary symlink) and run outputs; tools/blender/ holds committed scripts
+tools/*
+!tools/blender/
 results/
 out/
 *.mcap

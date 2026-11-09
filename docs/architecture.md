@@ -109,7 +109,8 @@ src/doraware/
   teleop/                manual driving: teleop node (OperatorInput -> commands), scripted/ operator node
   worlds/                world sources (city models -> simulator worlds) + registry.py, manifest,
                          projection (geo.py), meshing, texture atlases, glTF writer, spawn point checks,
-                         photo textures and prop models (textures.py: CC0 downloads into the cache, data/textures.yaml),
+                         photo textures and prop models (textures.py: CC0 downloads into the cache, data/textures.yaml;
+                         car models built by tools/blender/make_vehicles.py),
                          `doraware world`; plugins/plateau (PLATEAU CityGML, terrain, road heights, decks),
                          plugins/town (a generated city: lane graph, signals, markings, furniture, buildings)
   evaluation/            evaluator node, metrics, judge

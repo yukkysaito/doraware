@@ -1,6 +1,7 @@
 """Photo textures (worlds/textures.py): fetched into the cache from the listed CC0
 sources (here a fake getter: no network in tests), offered by role when complete."""
 import json
+from pathlib import Path
 
 from doraware.worlds import textures
 
@@ -54,3 +55,26 @@ def test_models_are_fetched_with_their_files_and_offered_with_variant_filters(tm
         assert (d / "model.gltf").is_file() and (d / f"{s['id']}.bin").is_file() and (d / "textures" / "a.jpg").is_file()
         assert json.loads((d / "info.json").read_text())["license"] == "CC0"
         assert m[role]["centre"] == s["centre"] and m[role]["exclude"] == s["exclude"]
+
+
+def test_car_models_are_built_with_blender_once_per_script_version(tmp_path, monkeypatch):
+    runs = []
+
+    def run(cmd, **kw):
+        runs.append(cmd)
+        out = cmd[cmd.index("--") + 1]
+        for kind in cmd[cmd.index("--") + 2:]:
+            (Path(out) / f"{kind}.glb").write_bytes(b"glb")
+    log = []
+    monkeypatch.setattr("shutil.which", lambda exe: None)
+    assert textures.build_vehicles(tmp_path, log=log.append, run=run) == 0 and not runs
+    assert "Blender not found" in log[-1]                              # no Blender: generated bodies stay
+    monkeypatch.setattr("shutil.which", lambda exe: "/usr/bin/blender")
+    assert textures.build_vehicles(tmp_path, log=log.append, run=run) == len(textures.VEHICLE_KINDS)
+    assert runs[0][:4] == ["/usr/bin/blender", "--background", "--python", str(textures.VEHICLE_SCRIPT)]
+    assert textures.build_vehicles(tmp_path, log=log.append, run=run) == 0 and len(runs) == 1     # cached
+    cars = {r: m for r, m in textures.models(tmp_path).items() if r.startswith("car_")}
+    assert set(cars) == {f"car_{k}" for k in textures.VEHICLE_KINDS}
+    assert all(m["path"].endswith(".glb") for m in cars.values())
+    (textures.vehicles_dir(tmp_path) / "script.sha").write_text("older\n")
+    assert textures.build_vehicles(tmp_path, log=log.append, run=run) == len(textures.VEHICLE_KINDS)  # rebuilt

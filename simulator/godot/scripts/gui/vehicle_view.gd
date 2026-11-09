@@ -25,11 +25,15 @@ var _brake_mat: StandardMaterial3D
 var _reverse_mat: StandardMaterial3D
 
 
-func build(vp: Dictionary, paint_color: Color = PAINT) -> void:
+var _model_wheels := []          # with the Blender model: [node, front] per wheel
+
+
+func build(vp: Dictionary, paint_color: Color = PAINT, models: Dictionary = {}) -> void:
 	for c in get_children():
 		c.free()
 	_front_pivots.clear()
 	_spinners.clear()
+	_model_wheels.clear()
 	var L: float = vp.wheel_base
 	var T: float = vp.wheel_tread
 	var fo: float = vp.front_overhang
@@ -52,6 +56,12 @@ func build(vp: Dictionary, paint_color: Color = PAINT) -> void:
 	glass.metallic = 0.3
 	glass.roughness = 0.08
 	var trim := D.mat(TRIM)
+	_brake_mat = D.mat(RED, false, 0.6)
+	_reverse_mat = D.mat(WHITE, false, 0.0)
+	_left_mat = D.mat(AMBER, false, 0.0)
+	_right_mat = D.mat(AMBER, false, 0.0)
+	if models.has("car_sedan") and _build_model(str(models["car_sedan"].get("path", "")), paint_color, L, length, W, H, ro, zc):
+		return
 
 	# body: a lofted sedan (car_body.gd) over the wheel base and overhangs
 	var spec := CarBody.spec("sedan", x_rear, x_front, W - 0.02, H, [0.0, L], WHEEL_RADIUS, zc)
@@ -115,6 +125,51 @@ func build(vp: Dictionary, paint_color: Color = PAINT) -> void:
 		_part(Vector3(0.14, 0.05, 0.02), Vector3(L * 0.86, y_front + 0.06, zc + s * (W / 2.0 - 0.01)), ind)   # side repeater
 
 
+## The Blender sedan (tools/blender/make_vehicles.py) scaled to the vehicle's size, its rear
+## axle on the origin: paint with panel gaps, the lamps on the materials update_from drives,
+## the wheels steered and spinning; false if it cannot be loaded.
+func _build_model(path: String, paint_color: Color, L: float, length: float, W: float, H: float, ro: float,
+		zc: float) -> bool:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(path, state) != OK:
+		push_error("vehicle: cannot load %s" % path)
+		return false
+	var model: Node3D = doc.generate_scene(state)
+	var sx := length / 4.5                                # the sedan's length, height, width, wheel base
+	var sy := H / 1.45
+	var sz := W / 1.76
+	model.scale = Vector3(sx, sy, sz)
+	model.position = Vector3(1.35 * sx, 0, zc)            # its rear axle (x = -1.35) on the origin
+	add_child(model)
+	var paint := ShaderMaterial.new()
+	paint.shader = CAR_PAINT
+	paint.set_shader_parameter("paint", paint_color)
+	paint.set_shader_parameter("doors", Vector4(-2.25 + 1.05, -2.25 + 2.2, 2.25 - 1.25, 0))
+	paint.set_shader_parameter("ends", Vector2(-2.25 + 0.85, 2.25 - 1.15))
+	paint.set_shader_parameter("heights", Vector2(0.32, 0.92))
+	var head := D.mat(WHITE, false, 2.5)
+	for n in model.find_children("*", "", true, false):
+		var name := String(n.name)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			for i in mi.mesh.get_surface_count():
+				var mat := mi.mesh.surface_get_material(i)
+				if mat != null and mat.resource_name == "paint":
+					mi.set_surface_override_material(i, paint)
+			if name.begins_with("lamp_brake"):
+				mi.material_override = _brake_mat
+			elif name.begins_with("lamp_head"):
+				mi.material_override = head
+			elif name.begins_with("ind_left"):
+				mi.material_override = _left_mat
+			elif name.begins_with("ind_right"):
+				mi.material_override = _right_mat
+		if name.begins_with("wheel_") and n is Node3D:
+			_model_wheels.append([n, name.begins_with("wheel_f")])
+	return true
+
+
 ## Called every rendered frame with the latest state reply.
 func update_from(vehicle: Node, s: Dictionary, delta: float) -> void:
 	rotation.z = float(s.get("pitch", 0.0))     # nose up on a grade (the body itself stays level)
@@ -125,6 +180,11 @@ func update_from(vehicle: Node, s: Dictionary, delta: float) -> void:
 	_spin = fmod(_spin - v * delta / WHEEL_RADIUS, TAU)
 	for sp in _spinners:
 		sp.rotation.z = _spin
+	for w in _model_wheels:                              # the model's wheels: steered (front) and spinning
+		var steer: float = 0.0
+		if w[1]:
+			steer = vehicle.wheel_angles[0] if (w[0] as Node3D).position.z < 0.0 else vehicle.wheel_angles[1]
+		(w[0] as Node3D).rotation = Vector3(0, steer, _spin)
 	_left_mat.emission_energy_multiplier = 4.0 if vehicle.left_lamp_on else 0.0
 	_left_mat.albedo_color = AMBER if vehicle.left_lamp_on else AMBER.darkened(0.55)
 	_right_mat.emission_energy_multiplier = 4.0 if vehicle.right_lamp_on else 0.0
