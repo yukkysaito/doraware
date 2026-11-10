@@ -14,7 +14,7 @@ traffic:                              # simulated traffic of a drive (simulation
   vehicles: 100
   pedestrians: 500
 spawn_points:                         # map frame [m, rad]; checked to be on a carriageway / parking by prepare and drive
-  - {name: avenue, x: -165.0, y: 5.375, yaw: 0.0}           # central avenue, kerb lane, heading east
-  - {name: downtown, x: -42.0, y: 5.375, yaw: 0.0}          # central avenue before the central junction
+  - {name: avenue, x: -165.0, y: 6.5, yaw: 0.0}             # central avenue, kerb lane, heading east
+  - {name: downtown, x: -42.0, y: 6.5, yaw: 0.0}            # central avenue before the central junction
   - {name: side_street, x: -101.65, y: -160.0, yaw: 1.5708}  # local street, heading north
   - {name: parking_lot, x: -150.0, y: -48.1, yaw: 0.0}       # the parking lot, in an aisle

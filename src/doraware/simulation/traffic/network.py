@@ -44,6 +44,7 @@ class Lane:
     predecessors: List[int]
     road: int = -1
     index: int = 0
+    junction: int = -1                 # connectors: their junction
     adjacent: Dict[int, float] = field(default_factory=dict)   # lanes beside it (same road and direction) -> offset, + left
     conflicts: List[Tuple[int, float, float, float, float, bool]] = field(default_factory=list)
     crossings: List[Tuple[int, float, float, np.ndarray]] = field(default_factory=list)  # crosswalk, s0, s1, point
@@ -132,6 +133,7 @@ class TrafficNetwork:
     signals: Signals
     crosswalks: Dict[int, dict]        # id -> group, points, polygon (4, 2)
     walkways: Walkways
+    ring_capacity: Dict[int, int] = field(default_factory=dict)   # roundabout junction -> vehicles on it at most
 
     @property
     def road_lanes(self) -> List[Lane]:
@@ -167,7 +169,7 @@ def parse_network(d: dict) -> TrafficNetwork:
         lanes.append(Lane(int(x["id"]), p, s, h, _curve_speed(p, s, h, float(x["speed_limit"])), float(x["width"]),
                           float(x["speed_limit"]), str(x["kind"]), str(x.get("group", "")), str(x.get("turn", "")),
                           [int(v) for v in x["successors"]], [int(v) for v in x["predecessors"]],
-                          int(x.get("road", -1)), int(x.get("index", 0))))
+                          int(x.get("road", -1)), int(x.get("index", 0)), int(x.get("junction", -1))))
         if lanes[-1].id != len(lanes) - 1:
             raise ValueError("traffic network: lane ids must be 0..n-1 in order")
     by_road: Dict[int, List[Lane]] = {}
@@ -177,8 +179,8 @@ def parse_network(d: dict) -> TrafficNetwork:
     for group in by_road.values():
         for a in group:
             for b in group:
-                if a is b or abs(a.index - b.index) != 1:
-                    continue
+                if a is b or abs(a.index - b.index) != 1 or min(a.index, b.index) < 0:
+                    continue                           # (index -1: a right-turn pocket, not to change into)
                 da = a.points[-1] - a.points[0]
                 if np.dot(da, b.points[-1] - b.points[0]) <= 0.0 or abs(a.length - b.length) > 0.5:
                     continue
@@ -208,4 +210,5 @@ def parse_network(d: dict) -> TrafficNetwork:
         at_node.setdefault(int(e["a"]), []).append(k)
         at_node.setdefault(int(e["b"]), []).append(k)
     walk = Walkways(np.asarray(w["nodes"], float).reshape(-1, 2), edges, at_node, float(w.get("kerb", 0.0)))
-    return TrafficNetwork(str(d.get("drive_side", "left")), lanes, Signals(groups), crosswalks, walk)
+    return TrafficNetwork(str(d.get("drive_side", "left")), lanes, Signals(groups), crosswalks, walk,
+                          {int(r["junction"]): int(r["capacity"]) for r in d.get("roundabouts", [])})

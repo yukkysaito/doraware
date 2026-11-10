@@ -119,7 +119,7 @@ def test_lanes_keep_to_the_drive_side_and_turns_leave_the_right_lanes(side):
     net = build_network(TownParams.parse(dict(SMALL, drive_side=side)))
     sign = 1.0 if side == "left" else -1.0
     for ln in net.lanes:
-        if ln.kind != "road":
+        if ln.kind != "road" or ln.index < 0:
             continue
         r = net.roads[ln.road]
         a, b = net.junctions[r.a], net.junctions[r.b]
@@ -134,13 +134,43 @@ def test_lanes_keep_to_the_drive_side_and_turns_leave_the_right_lanes(side):
         n = net.roads[src.road].cls.lanes
         if c.turn == "near":
             assert src.index == n - 1          # from the kerb lane
-        elif c.turn == "far":
-            assert src.index == 0              # from the lane next to the centre line
+        elif c.turn == "far":                  # from its right-turn pocket if it has one, else lane 0
+            assert src.index == (-1 if any(net.lanes[q].index < 0 for q in net.lanes[src.predecessors[0]].successors)
+                                 else 0)
         # the near turn bends to the drive side
         if c.turn in ("near", "far"):
             h0, h1 = c.points[1] - c.points[0], c.points[-1] - c.points[-2]
             cz = h0[0] * h1[1] - h0[1] * h1[0]
             assert (cz > 0) == ((c.turn == "near") == (side == "left"))
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_arterials_have_right_turn_pockets_in_their_median(side):
+    net = build_network(TownParams.parse(dict(SMALL, drive_side=side)))
+    pockets = [ln for ln in net.lanes if ln.kind == "road" and ln.index < 0]
+    assert pockets, "no right-turn pockets"
+    for pk in pockets:
+        r = net.roads[pk.road]
+        assert r.arterial and pk.turn == "far" and pk.group
+        a = net.lanes[pk.predecessors[0]]
+        assert a.index == 0 and len(a.successors) == 2         # lane 0 splits: on, or into the pocket
+        through = next(net.lanes[q] for q in a.successors if q != pk.id)
+        assert {net.lanes[q].turn for q in through.successors} == {"straight"}   # lane 0 then goes straight only
+        assert {net.lanes[q].turn for q in pk.successors} == {"far"}
+        ja = net.junctions[r.a]
+        ax = (1.0, 0.0) if r.axis == "x" else (0.0, 1.0)
+
+        def lat(p):                                           # left of the road's axis
+            return ax[0] * (p[1] - ja.y) - ax[1] * (p[0] - ja.x)
+        assert abs(lat(pk.points[-1])) <= r.cls.centre / 2 - pk.width / 2 + 1e-6     # it ends inside the median
+        assert abs(lat(pk.points[0]) - lat(a.points[-1])) < 1e-6                      # out of lane 0
+        gap = pk.points[-1] - through.points[-1]               # its stop line beside lane 0's
+        assert abs(ax[0] * gap[0] + ax[1] * gap[1]) < 1e-6 and abs(lat(gap + [ja.x, ja.y])) > 0.0
+    for r in net.roads:                                       # the two directions' pockets do not overlap
+        mine = [pk for pk in pockets if pk.road == r.id]
+        if len(mine) == 2:
+            a, b = (shapely.LineString(pk.points).buffer(pk.width / 2 - 0.05, cap_style="flat") for pk in mine)
+            assert a.intersection(b).area < 1e-6
 
 
 def test_crossing_connectors_conflict_and_ranks_order_the_movements(town):

@@ -2,7 +2,11 @@
 marking standard (道路標示), simplified:
 
 * centre line: white (local roads; dashed 5 m / 5 m, solid within 30 m of a stop
-  line) or a double yellow line (arterials: no crossing of the centre);
+  line) or a double yellow line (arterials with a narrow centre: no crossing); a
+  lane-wide median is a hatched zebra zone (導流帯) outlined in white, giving way to the
+  right-turn pockets near the junctions: a yellow line between a pocket and the
+  oncoming lanes, a white line between it and lane 0, turn arrows in it and lane 0's
+  arrows straight only;
 * lane lines between lanes of one direction: white dashed, solid near stop lines;
 * edge lines (車道外側線) along the carriageway edges between the junctions, and all
   of these as arcs round the curved corners; a roundabout's ring edges (the outer
@@ -20,7 +24,8 @@ import shapely
 import shapely.ops
 from shapely.ops import unary_union
 
-from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, RB_ISLAND, RB_WIDTH, SHOULDER, Network
+from doraware.worlds.plugins.town.network import (ARMS, CROSSWALK, POCKET_TAPER, RB_ISLAND, RB_WIDTH, SHOULDER,
+                                                  Network)
 
 LINE = 0.15               # [m] line width
 STOP_LINE = 0.45          # [m]
@@ -29,6 +34,7 @@ DASH = (5.0, 5.0)         # [m] line, gap
 SOLID_NEAR_STOP = 30.0    # [m]
 BAY = (2.5, 5.0)          # [m] parking bay width, depth
 AISLE = 6.5               # [m]
+HATCH = 2.0               # [m] spacing of a hatched zone's stripes (45 degrees)
 
 
 def _line(p0, p1, width: float) -> shapely.Polygon:
@@ -108,6 +114,11 @@ def _arrow(pos, d, kinds: Tuple[str, ...], side: float) -> shapely.Geometry:
     return unary_union(parts)
 
 
+def _perp(d) -> np.ndarray:
+    """``d`` turned left by 90 degrees."""
+    return np.array([-d[1], d[0]], float)
+
+
 def _diamond(pos, d) -> shapely.Geometry:
     d = np.asarray(d, float)
     n = np.array([-d[1], d[0]])
@@ -115,11 +126,36 @@ def _diamond(pos, d) -> shapely.Geometry:
     return outer.difference(outer.buffer(-0.2, join_style="mitre"))
 
 
+def _hatched(zone: shapely.Geometry, d) -> List[shapely.Geometry]:
+    """A hatched zone (導流帯): its outline and stripes at 45 degrees to ``d`` inside it."""
+    if zone.is_empty or zone.area < 1.0:
+        return []
+    out = [zone.boundary.buffer(LINE / 2, cap_style="flat")]
+    d = np.asarray(d, float)
+    n = np.array([-d[1], d[0]])
+    u = (d + n) / np.linalg.norm(d + n)
+    v = np.array([-u[1], u[0]])
+    c = np.asarray(zone.centroid.coords[0])
+    r = float(np.sqrt(zone.envelope.area)) + float(zone.length)
+    inner = zone.buffer(-0.15)
+    for k in range(-int(r / HATCH) - 1, int(r / HATCH) + 2):
+        mid = c + v * k * HATCH
+        out.append(shapely.LineString([mid - u * r, mid + u * r]).buffer(LINE, cap_style="flat").intersection(inner))
+    return out
+
+
 def markings(net: Network, parking_lot: shapely.Polygon = None) -> Dict[str, shapely.Geometry]:
     """Marking polygons by colour (``white``, ``yellow``)."""
     side = 1.0 if net.params.drive_side == "left" else -1.0
     white: List[shapely.Geometry] = []
     yellow: List[shapely.Geometry] = []
+    pockets: Dict[Tuple[int, int], object] = {}                   # (road, junction ahead) -> its pocket lane
+    for ln in net.lanes:
+        if ln.kind == "road" and ln.index < 0:
+            r = net.roads[ln.road]
+            end = ln.points[-1]
+            near_b = min((r.a, r.b), key=lambda j: np.hypot(net.junctions[j].x - end[0], net.junctions[j].y - end[1]))
+            pockets[(r.id, near_b)] = ln
     for r in net.roads:
         ja, jb = net.junctions[r.a], net.junctions[r.b]
         arm_a, arm_b = ("e", "w") if r.axis == "x" else ("n", "s")
@@ -132,7 +168,34 @@ def markings(net: Network, parking_lot: shapely.Polygon = None) -> Dict[str, sha
         stop_b = jb.mouth[arm_b][2] - jb.mouth[arm_b][1]
         p0, p1 = ca + d * s0, ca + d * s1
         lw, n, cen = r.cls.lane_width, r.cls.lanes, r.cls.centre
-        if r.arterial:
+        median = r.arterial and cen >= 0.8 * lw
+        if median:                                                # hatched, but where the pockets are
+            zone = shapely.Polygon([p0 - nl * cen / 2, p1 - nl * cen / 2, p1 + nl * cen / 2, p0 + nl * cen / 2])
+            for jid, toward in ((r.b, 1.0), (r.a, -1.0)):
+                pk = pockets.get((r.id, jid))
+                if pk is None:
+                    continue
+                dd = d * toward
+                tip = (p1 if toward > 0 else p0)                  # the crosswalk's outer edge
+                e = pk.points[-1]                                 # its stop line, then on to the crosswalk
+                e2 = e + dd * float(np.dot(tip - e, dd))
+                w2 = _perp(dd) * pk.width / 2
+                body = shapely.LineString(pk.points).buffer(pk.width / 2, cap_style="flat").union(
+                    shapely.Polygon([e - w2, e2 - w2, e2 + w2, e + w2]))
+                zone = zone.difference(body.buffer(0.05))
+                along = float(np.dot(pk.points[-1] - pk.points[0], dd))
+                q0 = pk.points[-1] - dd * (along - POCKET_TAPER)  # where the pocket is full width
+                far = -_perp(dd) * side * (pk.width / 2)          # its edge toward the oncoming lanes
+                yellow.append(_line(q0 + far, pk.points[-1] + far, LINE))
+                near = _perp(dd) * side * (pk.width / 2)          # its edge toward lane 0
+                white.append(_line(q0 + near, pk.points[-1] + near, LINE))
+                kind = ("right",) if side > 0 else ("left",)
+                for dist in (6.0, 6.0 + 9.0):
+                    if dist + 3.0 < along - POCKET_TAPER:
+                        white.append(_arrow(pk.points[-1] - dd * dist, dd, kind, side))
+                white.append(_line(e + dd * (STOP_LINE / 2) - w2, e + dd * (STOP_LINE / 2) + w2, STOP_LINE))
+            white.extend(_hatched(zone, d))
+        elif r.arterial:
             for off in (-cen / 2 + 0.2, cen / 2 - 0.2):
                 yellow.append(_line(p0 + nl * off, p1 + nl * off, LINE))
         else:
@@ -161,8 +224,8 @@ def markings(net: Network, parking_lot: shapely.Polygon = None) -> Dict[str, sha
                             white.append(_diamond(cw_edge - dd * dist + nn * centre, dd))
                     if r.arterial:
                         kinds = ("straight", "left") if (k == n - 1) == (side > 0) else ("straight", "right")
-                        if k not in (0, n - 1):
-                            kinds = ("straight",)
+                        if k not in (0, n - 1) or (k == 0 and (r.id, jn_end.id) in pockets):
+                            kinds = ("straight",)             # (lane 0 beside a right-turn pocket)
                         for dist in (stop_d + 8.0, stop_d + 22.0):
                             white.append(_arrow(cw_edge - dd * dist + nn * centre, dd, kinds, side))
     for jn in net.junctions:                                     # the curved corners: the same lines as arcs

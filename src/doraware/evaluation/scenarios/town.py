@@ -4,7 +4,7 @@ graph as the planner's ``LaneMap`` (maps loader ``traffic``) and a route of lane
 
     T1  along the avenue through three signalised junctions
     T2  the avenue, then the near turn (left, driving on the left) into the centre street
-    T3  the avenue's inner lane, then the far turn (right) across the oncoming traffic
+    T3  the avenue's inner lane, its right-turn pocket, then the far turn (right) across the oncoming traffic
     T4  a local street north, straight through two junctions
 
     TR-000 ...  random routes (``--suite random --random N``): a seeded road lane to start
@@ -35,9 +35,10 @@ GOAL_INTO = 30.0          # [m] the goal: this far into the last road lane
 START_BACK = 12.0         # [m] the start: this far (rear axle) from the first lane's start
 # id: (title, (x, y) on the first lane, movements at the junctions)
 ROUTES: Dict[str, Tuple[str, Tuple[float, float], List[str]]] = {
-    "T1": ("Avenue through three signalised junctions", (-180.0, 5.375), ["straight", "straight", "straight"]),
-    "T2": ("Avenue, then a near (left) turn into the centre street", (-80.0, 5.375), ["near"]),
-    "T3": ("Avenue inner lane, then a far (right) turn across oncoming traffic", (-80.0, 2.125), ["far"]),
+    "T1": ("Avenue through three signalised junctions", (-180.0, 6.5), ["straight", "straight", "straight"]),
+    "T2": ("Avenue, then a near (left) turn into the centre street", (-80.0, 6.5), ["near"]),
+    "T3": ("Avenue inner lane, then a far (right) turn from its pocket across oncoming traffic", (-80.0, 3.25),
+           ["far"]),
     "T4": ("Local street north through two junctions", (-101.65, -180.0), ["straight", "straight"]),
 }
 
@@ -51,11 +52,25 @@ def _lanes(lanes: LaneMap):
     return succ
 
 
+def movements(by_id: dict, lane: dict) -> Dict[str, List[int]]:
+    """The movements at the junction ahead of a road lane: {turn: the lanes from its
+    successors to the connector} (through a road's split, e.g. into a right-turn pocket)."""
+    out: Dict[str, List[int]] = {}
+    for s in lane["successors"]:
+        nxt = by_id[s]
+        if nxt["kind"] == "connector":
+            out.setdefault(nxt["turn"], [s])
+        else:
+            for turn, path in movements(by_id, nxt).items():
+                out.setdefault(turn, [s] + path)
+    return out
+
+
 def plan_route(traffic: dict, lanes: LaneMap, start_xy, moves: List[str]):
     """The lanes from the road lane nearest ``start_xy`` through the given movements, and
     start / goal poses on them."""
     by_id = {int(ln["id"]): ln for ln in traffic["lanes"]}
-    roads = [ln for ln in traffic["lanes"] if ln["kind"] == "road"]
+    roads = [ln for ln in traffic["lanes"] if ln["kind"] == "road" and int(ln.get("index", 0)) >= 0]   # no pocket
 
     def dist(ln):
         p = np.asarray(ln["points"])
@@ -64,10 +79,10 @@ def plan_route(traffic: dict, lanes: LaneMap, start_xy, moves: List[str]):
     route = [int(first["id"])]
     for mv in moves:
         cur = by_id[route[-1]]
-        nxt = [s for s in cur["successors"] if by_id[s]["turn"] == mv]
-        if not nxt:
+        path = movements(by_id, cur).get(mv)
+        if not path:
             raise ValueError(f"no {mv} movement from lane {cur['id']}")
-        route += [nxt[0], by_id[nxt[0]]["successors"][0]]
+        route += path + [by_id[path[-1]]["successors"][0]]
     p0 = np.asarray(first["points"])
     s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(p0, axis=0).T))])
     k = int(np.argmin(np.hypot(p0[:, 0] - start_xy[0], p0[:, 1] - start_xy[1])))
@@ -89,19 +104,19 @@ def random_route(traffic: dict, k: int) -> Tuple[str, Tuple[float, float], List[
     lane, moves)."""
     rng = random.Random(1_000_003 * (k + 1))
     by_id = {int(ln["id"]): ln for ln in traffic["lanes"]}
-    roads = sorted((ln for ln in traffic["lanes"] if ln["kind"] == "road" and len(ln["points"]) > 50),
+    roads = sorted((ln for ln in traffic["lanes"] if ln["kind"] == "road" and len(ln["points"]) > 50
+                    and int(ln.get("index", 0)) >= 0),
                    key=lambda ln: int(ln["id"]))
     for _ in range(100):
         first = rng.choice(roads)
         lane, moves = first, []
         for _ in range(rng.randint(2, 4)):
-            options = sorted({by_id[s]["turn"] for s in lane["successors"]})
-            if not options:
+            opts = movements(by_id, lane)
+            if not opts:
                 break
-            mv = rng.choice(options)
+            mv = rng.choice(sorted(opts))
             moves.append(mv)
-            conn = next(by_id[s] for s in lane["successors"] if by_id[s]["turn"] == mv)
-            lane = by_id[conn["successors"][0]]
+            lane = by_id[by_id[opts[mv][-1]]["successors"][0]]
         if len(moves) >= 2 and len(lane["points"]) > 70 and lane is not first:   # not round a block to the start
             p = first["points"][len(first["points"]) // 2]
             return f"Random route {k}: " + ", ".join(moves), (float(p[0]), float(p[1])), moves

@@ -55,12 +55,15 @@ LOOKAHEAD = 70.0          # [m]
 T_GAP = 4.5               # [s] a priority vehicle this close to a crossing conflict is waited for
 T_GAP_MERGE = 3.0         # [s] ... to a merge
 APPROACH = 45.0           # [m] vehicles farther from a connector are not considered
-DEADLOCK = 25.0           # [s] waiting for a conflict this long: only vehicles inside the zone count
+DEADLOCK = 25.0           # [s] waiting for a conflict this long: only vehicles inside the zone count, and
+                          # standing ones (a ring of waits, e.g. in a roundabout) only where their body is
+                          # in its way
 PED_CLEARANCE = 2.0       # [m] beside a vehicle's half lane on a crosswalk
 BESIDE = 15.0             # [m] vehicles on connectors leaving the same lane are checked this far
 PED_LOOK = 20.0           # [m] pedestrians on the road this far ahead are looked for
 IMMINENT = 2.0            # [s] a vehicle this close to a conflict is always waited for
 LC_BLOCKED = 3.0          # [s] held up by a stopped ego vehicle this long: pass it in the lane beside
+STEP_OUT_LOOK = 2.0       # [s] a pedestrian does not step onto a crosswalk a vehicle would reach this soon
 DETOUR_WAIT = 2.0         # [s] a pedestrian held up on a crosswalk by a standing vehicle this long steps round it
 STANDING = 0.3            # [m/s] a vehicle slower than this stands (pedestrians step round it)
 DETOUR_LOOK = 4.5         # [m] the walking line round it must be clear this far ahead
@@ -160,6 +163,12 @@ class Pedestrian:
     blocked_since: Optional[float] = None   # [s] held up on a crosswalk by a vehicle ahead since
 
 
+def _same_way(a, b) -> bool:
+    """Two road lanes heading the same way."""
+    da, db = a.points[-1] - a.points[0], b.points[-1] - b.points[0]
+    return float(np.dot(da, db)) > 0.0
+
+
 class TrafficModel:
     def __init__(self, net: TrafficNetwork, vehicles: int, pedestrians: int, seed: int,
                  ego: Optional[Ego] = None):
@@ -169,6 +178,9 @@ class TrafficModel:
         self.vehicles: List[Vehicle] = []
         self.pedestrians: List[Pedestrian] = []
         self.deadlock_breaks = 0       # waits for a conflict that hit DEADLOCK (quality metric)
+        self._zone_cache: Dict[Tuple[int, int], float] = {}
+        self._ring_lanes = {j: [ln.id for ln in net.lanes if ln.kind == "connector" and ln.junction == j]
+                            for j in net.ring_capacity}
         self._spawn_vehicles(vehicles, ego)
         self._spawn_pedestrians(pedestrians, ego)
         for v in self.vehicles:
@@ -185,6 +197,7 @@ class TrafficModel:
         weights = [ln.length for ln in lanes]
         shares = [t[5] for t in VEHICLE_TYPES]
         placed: Dict[int, List[Tuple[float, float]]] = {}
+        at: List[Tuple[float, float, float]] = []      # where they stand (any lane)
         tries = 0
         while len(self.vehicles) < n and tries < n * 200:
             tries += 1
@@ -198,12 +211,15 @@ class TrafficModel:
             x, y, _ = ln.pose(s)
             if ego is not None and float(ego.distance(np.array([[x, y]]))[0]) < 15.0 + L / 2:
                 continue
+            if any(math.hypot(x - x2, y - y2) < (L + L2) / 2 + 3.0 for x2, y2, L2 in at):
+                continue                                # e.g. a pocket and the lane it leaves, side by side
             vid = len(self.vehicles)
             rng = random.Random(self.rng.getrandbits(32))
             v0 = min(ln.speed_limit * 0.6, math.sqrt(2 * DECEL * max(ln.length - s - L / 2 - 3.0, 0.0)))
             self.vehicles.append(Vehicle(vid, kind, int(cls), L, W, H, self.rng.randrange(1 << 16), ln.id, s,
                                          v0, rng.uniform(0.85, 1.08), rng))
             placed.setdefault(ln.id, []).append((s, L))
+            at.append((x, y, L))
 
     def _spawn_pedestrians(self, n: int, ego: Optional[Ego]) -> None:
         w = self.net.walkways
@@ -414,6 +430,13 @@ class TrafficModel:
                 if my_rear > s1:
                     continue
                 inside = my_front >= s0
+                if (inside and ln.junction in self._ring_lanes) or v.wait > DEADLOCK:   # round a ring or
+                    # undoing a lock: mind the bodies there (elsewhere the one in the zone goes first)
+                    for w in occ.get(other, []):
+                        if w.s + w.length / 2 >= o0 and w.s - w.length / 2 <= o1:
+                            ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, w.v))
+                            if ob is not None:
+                                obstacles.append(ob)
                 if inside:
                     continue
                 t_v = (s0 - my_front) / max(v.v, 0.5)
@@ -421,8 +444,14 @@ class TrafficModel:
                     w_rear = w_front - w.length
                     if w_rear > o1:
                         continue
-                    if w_front >= o0:
-                        must = True                             # it is in the zone
+                    if w_front >= o0:                           # it is in the zone
+                        if v.wait > DEADLOCK and w.v < 0.1:
+                            ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, w.v))
+                            if ob is not None:                  # stuck both: wait only if it is in the way
+                                obstacles.append(ob)
+                                conflict_wait = True
+                            continue
+                        must = True
                     else:
                         t_w = (o0 - w_front) / max(w.v, 0.5)
                         if v.wait > DEADLOCK and t_w > IMMINENT:
@@ -430,8 +459,10 @@ class TrafficModel:
                         prio = (lanes[other].rank > ln.rank or
                                 (lanes[other].rank == ln.rank and (t_w, w.id) < (t_v, v.id)))
                         must = prio and t_w < (T_GAP_MERGE if merge else T_GAP)
-                    if must:                                    # wait before the zone (corners included)
-                        obstacles.append((off + s0 - front - (2.0 if ln.turn == "far" else 1.0), 0.0, STOP_GAP))
+                    if must:                                    # wait before the zone (corners included),
+                        first = self._first_zone(ln, other)     # of the whole carriageway it comes on
+                        at = first if first > my_front else s0
+                        obstacles.append((off + at - front - (2.0 if ln.turn == "far" else 1.0), 0.0, STOP_GAP))
                         conflict_wait = True
                         break
             for (cw, s0, s1, pt) in ln.crossings:
@@ -453,6 +484,10 @@ class TrafficModel:
                         break
             if idx > 0 and lanes[path[idx - 1][0]].kind == "road" and ln.successors:
                 stop_gap = off - front                          # the stop line: the connector's start
+                ring = self._ring_lanes.get(ln.junction)
+                if stop_gap > 0.3 and ring is not None and sum(
+                        len(occ.get(q, [])) for q in ring) >= net.ring_capacity[ln.junction]:
+                    obstacles.append((stop_gap, 0.0, STOP_GAP))  # a roundabout as full as it may be: wait
                 if stop_gap > 0.3:
                     exit_lane = lanes[ln.successors[0]]
                     room = min([w.s - w.length / 2 for w in occ.get(exit_lane.id, [])], default=exit_lane.length)
@@ -520,6 +555,21 @@ class TrafficModel:
                 return (off - front - 0.5, 0.0, STOP_GAP)
         return None
 
+    def _first_zone(self, ln, other: int) -> float:
+        """Where on connector ``ln`` its first conflict zone with traffic from the same road
+        (and direction) as connector ``other`` starts: a vehicle waiting for one lane of a
+        carriageway waits clear of all its lanes, not standing in the nearer ones."""
+        key = (ln.id, other)
+        if key not in self._zone_cache:
+            lanes = self.net.lanes
+            src = lanes[other].predecessors[0] if lanes[other].predecessors else -1
+            road = lanes[src].road if src >= 0 else -1
+            starts = [c[1] for c in ln.conflicts if lanes[c[0]].predecessors and
+                      lanes[lanes[c[0]].predecessors[0]].road == road and road >= 0 and
+                      _same_way(lanes[lanes[c[0]].predecessors[0]], lanes[src])]
+            self._zone_cache[key] = min(starts) if starts else next(c[1] for c in ln.conflicts if c[0] == other)
+        return self._zone_cache[key]
+
     def _approaching(self, lid: int, occ, t: float):
         """Vehicles on connector ``lid`` or about to take it, with their front's s on it."""
         lanes = self.net.lanes
@@ -579,7 +629,10 @@ class TrafficModel:
         v_new = max(v.v + a * dt, 0.0)
         v.s += (v.v + v_new) / 2.0 * dt
         v.a = a
-        v.wait = v.wait + dt if v.conflict_wait and v_new < 0.1 else 0.0
+        if v.conflict_wait and v_new < 0.1:
+            v.wait += dt
+        elif v_new > 2.0 or (not v.conflict_wait and v.wait <= DEADLOCK):
+            v.wait = 0.0                      # (past DEADLOCK it holds while creeping out of the lock)
         if v.wait > DEADLOCK and v.wait - dt <= DEADLOCK:
             self.deadlock_breaks += 1
         v.v = v_new
@@ -718,9 +771,15 @@ class TrafficModel:
                  if abs(v.pose[0] - c[0]) < r + 6 and abs(v.pose[1] - c[1]) < r + 6]
         if ego is not None:
             boxes.append(ego)
-        for b in boxes:          # a vehicle on it, or moving close to it (it may sweep across)
+        for b in boxes:          # a vehicle on it, moving close to it (it may sweep across) or onto it
             if _box_hits_quad(b, poly, 0.8) or (b.speed > 0.3 and _box_hits_quad(b, poly, 3.0)):
                 return False
+            if b.speed > 0.3:    # where it is within STEP_OUT_LOOK (it may not stop in time)
+                for tt in (0.5, 1.0, 1.5, STEP_OUT_LOOK):
+                    d = b.speed * tt
+                    ahead = Ego(b.x + math.cos(b.yaw) * d, b.y + math.sin(b.yaw) * d, b.yaw, b.length, b.width, b.speed)
+                    if _box_hits_quad(ahead, poly, 0.8):
+                        return False
         return True
 
     def _walk(self, p: Pedestrian, v: float, dt: float, t: float) -> None:

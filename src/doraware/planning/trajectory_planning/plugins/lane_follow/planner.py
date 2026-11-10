@@ -17,7 +17,18 @@ largest speed that respects, along the path ahead,
   stops before the crossing while it still can (a far turn waits for the oncoming
   traffic, a vehicle does not pull out in front of one); a
   vehicle standing at a stop line whose light is green or yellow counts as moving off
-  (``START_SPEED`` along its heading);
+  (``START_SPEED`` along its heading), and so does one standing with its front over its
+  stop line (at most ``CLEARING_REACH``) when its light is red (in the junction, it clears
+  it: a far turner that waited there for the oncoming traffic), along each movement of its
+  lane (its successors in the lane map: it may turn), as does one standing on a lane through
+  the junction whose light is red; a vehicle moving on a curved lane (a turn) is predicted
+  along that lane (and straight on too where its lane splits); a vehicle moving off counts
+  at least ``START_SPEED``; at its stop point (at most ``CREEP_SPEED``, its footprint not yet
+  touching the line) it stays there, already in the line it goes on through; one
+  approaching a red light that it can stop at (at most ``RED_DECEL``) is not crossing; one
+  following this vehicle (behind it, along its heading) is not, it yields;
+* the junction kept clear: it does not cross a signalised stop line while an object in its
+  corridor would make it stop with its body inside the junction;
 * traffic lights (the ``traffic_lights`` input, when wired; without it no light is
   known): the front stops at the end of a route lane whose light is red, or yellow if a
   comfortable stop was possible when it turned yellow (decided once per yellow: a car
@@ -73,6 +84,14 @@ CROSS_REACH = 40.0    # [m] path ahead (rear axle) checked for crossings
 QUEUE_BEHIND = 30.0   # [m] behind a green light's stop line a standing vehicle counts as moving off
 CROSS_MARGIN = 0.8    # [m] lateral clearance from crossing traffic's swept line
 START_SPEED = 4.0     # [m/s] assumed for a vehicle waiting at a green light (it is about to go)
+ON_LANES = (int(ObjectClass.CAR), int(ObjectClass.TRUCK), int(ObjectClass.BUS), int(ObjectClass.MOTORCYCLE))
+TURN_MATCH = 1.0      # [m] a moving vehicle this close to a lane's centreline (facing along it) is on it
+TURN_ANGLE = 0.35     # [rad] ... and if the lane turns more than this ahead, it is predicted along it
+ALONG_MARGIN = 0.4    # [m] lateral clearance from a predicted lane running against the path
+CREEP_SPEED = 1.5     # [m/s] at most this slow at its stop point for a crossing vehicle, it stays there
+CLEARING_REACH = 6.0  # [m] front over its stop line on red: a standing vehicle there is clearing the junction
+RED_DECEL = 3.0       # [m/s^2] a vehicle approaching a red light that needs no more to stop stops there
+RED_LOOK = 60.0       # [m] ... from this far before its stop line
 QUEUE_DISTANCE = 40.0 # [m] a stopped vehicle this close to a stop line with a light ahead is queuing
 REAR_TIME = 4.0       # [s] a faster vehicle behind in the neighbour lane must be this far away in time
 PASS_LOOKAHEAD = 20.0     # [m] a stopped vehicle to pass is looked for this much further ahead
@@ -120,6 +139,8 @@ class LaneFollow:
         self.stop_lines: List[tuple] = []                  # (lane id, x, y) ends of route lanes
         self.yellow: Dict[int, bool] = {}               # lane id -> go (True) / stop, decided once per yellow
         self._line_cache: Dict[int, Any] = {}           # lane id -> (stop line point, direction) of the map
+        self._move_cache: Dict[int, List[np.ndarray]] = {}   # lane id -> its successors' centrelines
+        self._geo_cache: Optional[tuple] = None      # every lane's centreline points (stacked), see _lane_geometry
 
     # ---------------------------------------------------------------- inputs
     def on_input(self, name: str, msg: Any) -> None:
@@ -137,7 +158,8 @@ class LaneFollow:
             return PlanningResult(request_id=request.request_id, status=PlanningStatus.INVALID_INPUT,
                                   message=str(exc), goal=request.goal)
         self.base, self.lane_change_end, self.lane_changes, self.return_stop = self.path, None, [], None
-        self.stop_lines, self.yellow, self._line_cache = [], {}, {}
+        self.stop_lines, self.yellow, self._line_cache, self._move_cache = [], {}, {}, {}
+        self._geo_cache = None
         for lid in request.route.lane_ids:           # where each route lane ends (a possible stop line)
             c = request.lanes.centerline(request.lanes.index_of(int(lid)))
             self.stop_lines.append((int(lid), float(c[-1, 0]), float(c[-1, 1])))
@@ -381,6 +403,7 @@ class LaneFollow:
             v_lead = v_along if moving else 0.0
             gap = self.p["stop_margin"] + (self.p["time_gap"] * v_lead if moving else 0.0)
             out.append((s_back - front - gap, v_lead))
+        out += self._box_stops(s0, v0)
         out += self._light_stops(s0, v0)
         out += self._crossing_stops(s0, v0)
         if self.return_stop is not None:                 # not back into the own lane yet (_hold_return)
@@ -395,6 +418,32 @@ class LaneFollow:
                 self.hold_s = None
             else:
                 out.append((self.hold_s, 0.0))
+        return out
+
+    def _box_stops(self, s0: float, v0: float) -> List[tuple]:
+        """Keep the junction clear: a stop at a signalised stop line ahead (any light) when an
+        object standing in the corridor would leave this vehicle standing inside the junction
+        beyond it (its rear short of the junction's exit, the end of the next route lane),
+        where it would block the crossing traffic."""
+        if not self.lights or self.objects is None or len(self.objects) == 0:
+            return []
+        vp = self.request.vehicle
+        front = vp.wheel_base + vp.front_overhang
+        out = []
+        for k, (lid, x, y) in enumerate(self.stop_lines[:-1]):
+            if lid not in self.lights:
+                continue
+            s_line = self.path.project_s(x, y)
+            if s_line - (s0 + front) < 0.5:
+                continue                                        # at or past the line: committed
+            _, xe, ye = self.stop_lines[k + 1]
+            s_exit = self.path.project_s(xe, ye)
+            for ob in self._corridor_objects(s0, v0, reach=s_exit + vp.rear_overhang + front + self.p["stop_margin"]):
+                sb = ob["s_back"] - front - self.p["stop_margin"]          # where it would stop behind it
+                if ob["v_along"] < self.p["lead_min_speed"] and s_line - front < sb and sb - vp.rear_overhang < s_exit:
+                    out.append((s_line - front - 0.5, 0.0))
+                    break
+            break                                               # the next signalised junction only
         return out
 
     def _crossing_stops(self, s0: float, v0: float) -> List[tuple]:
@@ -422,15 +471,40 @@ class LaneFollow:
         out = []
         for k in range(len(o)):
             vx, vy = float(o.velocity_x[k]), float(o.velocity_y[k])
+            bx, by = float(o.x[k]) - px[0], float(o.y[k]) - py[0]
+            if bx * c[0] + by * sn[0] < rx - o.length[k] / 2 and math.cos(float(o.yaw[k]) - pyaw[0]) > 0.7 and \
+                    abs(-bx * sn[0] + by * c[0]) < hw + o.width[k] / 2:
+                continue                                    # following this vehicle: it yields, not this one
             if math.hypot(vx, vy) < 1.0:
+                moves = self._clearing_on_red(float(o.x[k]), float(o.y[k]), float(o.yaw[k]), float(o.length[k]))
+                if not moves and self.lights and int(o.classification[k]) in ON_LANES:
+                    moves = self._clearing_inside(float(o.x[k]), float(o.y[k]), float(o.yaw[k]), float(o.length[k]))
+                if moves:
+                    out += self._sweep_stops(px, py, ps, pyaw, s0, v0, v_cap, moves, float(o.width[k]),
+                                             START_SPEED, hi)
+                    continue
                 if not self._waiting_at_green(float(o.x[k]), float(o.y[k]), float(o.yaw[k])):
                     continue
                 vx, vy = START_SPEED * math.cos(float(o.yaw[k])), START_SPEED * math.sin(float(o.yaw[k]))
+            elif self._stopping_at_red(float(o.x[k]), float(o.y[k]), math.atan2(vy, vx), math.hypot(vx, vy),
+                                       float(o.length[k])):
+                continue                                    # it stops at its red light first
             sp = math.hypot(vx, vy)
             ux, uy = vx / sp, vy / sp
+            if math.hypot(float(o.velocity_x[k]), float(o.velocity_y[k])) >= 1.0 and \
+                    int(o.classification[k]) in ON_LANES and \
+                    math.hypot(float(o.x[k]) - px[0], float(o.y[k]) - py[0]) < CROSS_REACH + sp * CROSS_TIME:
+                sp = max(sp, START_SPEED)                   # (moving off, it speeds up)
+                turns, straight = self._turning(float(o.x[k]), float(o.y[k]), math.atan2(vy, vx), sp,
+                                                float(o.length[k]))
+                if turns:                                   # on a curved lane: along it
+                    out += self._sweep_stops(px, py, ps, pyaw, s0, v0, v_cap, turns, float(o.width[k]), sp, hi)
+                    if not straight:                        # (and straight on if a lane there goes on so)
+                        continue
             if np.abs(np.cos(math.atan2(vy, vx) - pyaw[0])) > 0.85 and \
-                    abs(-uy * (px[0] - o.x[k]) + ux * (py[0] - o.y[k])) < hw + o.width[k]:
+                    abs(-uy * (px[0] - o.x[k]) + ux * (py[0] - o.y[k])) < max(hw, o.width[k] / 2):
                 continue                                    # a lead or an oncoming vehicle in this lane
+                # (its line within half a width of this one; mid-turn, the next lane's is not)
             # the object's swept line over CROSS_TIME (its centre +- half its width, its length along)
             ax, ay = cx - o.x[k], cy - o.y[k]
             along = ax * ux + ay * uy
@@ -452,6 +526,124 @@ class LaneFollow:
                 stop = float(ps[j]) - self.p["stop_margin"]
                 if stop > s0 + 0.3:                         # only where it can still stop before it
                     out.append((stop, 0.0))
+                elif j > 0 and v0 <= CREEP_SPEED:           # crept up to it, not in it yet: stay there
+                    out.append((s0, 0.0))
+        return out
+
+    def _lanes_at(self, x: float, y: float, yaw: float) -> Dict[int, int]:
+        """The lanes (index -> nearest stacked point of ``_lane_geometry``) whose centreline
+        passes within TURN_MATCH of this pose, facing along it."""
+        g = self._lane_geometry()
+        if g is None:
+            return {}
+        pts, head = g[0], g[2]
+        best: Dict[int, int] = {}
+        near = np.nonzero((np.abs(pts[:, 0] - x) < TURN_MATCH) & (np.abs(pts[:, 1] - y) < TURN_MATCH))[0]
+        for p in near:
+            d = math.hypot(pts[p, 0] - x, pts[p, 1] - y)
+            if d > TURN_MATCH or math.cos(head[p] - yaw) < 0.9:
+                continue
+            q = best.get(int(g[3][p]))
+            if q is None or d < math.hypot(pts[q, 0] - x, pts[q, 1] - y):
+                best[int(g[3][p])] = int(p)
+        return best
+
+    def _along(self, li: int, p: int, speed: float, length: float) -> tuple:
+        """Lane ``li``'s centreline from a vehicle at its point ``p`` (its rear to CROSS_TIME
+        ahead at ``speed``) with the arc length of the points past its front."""
+        pts, arc, spans = self._geo_cache[0], self._geo_cache[1], self._geo_cache[5]
+        a, b = spans[li]
+        rel = arc[a:b] - arc[p] - length / 2.0
+        keep = (rel >= -length) & (rel <= speed * CROSS_TIME)
+        return pts[a:b][keep], np.maximum(rel[keep], 0.0)
+
+    def _turning(self, x: float, y: float, yaw: float, speed: float, length: float) -> tuple:
+        """A moving vehicle on a curved lane of the map (within TURN_MATCH of its centreline,
+        facing along it, the heading turning by more than TURN_ANGLE over the rest of it): that
+        lane's centreline from its rear to CROSS_TIME ahead, with the arc length of the points
+        past its front (as ``_clearing_on_red``; [] if it is on no curved lane), and whether it
+        is also on a lane that goes on straight (at a lane's split it may take either)."""
+        out, straight = [], False
+        lanes = self._lanes_at(x, y, yaw)
+        for li, p in lanes.items():
+            if abs(math.remainder(float(self._geo_cache[4][li] - self._geo_cache[2][p]), 2 * math.pi)) >= TURN_ANGLE:
+                out.append(self._along(li, p, speed, length))
+            else:
+                straight = True
+        return out, straight or not lanes
+
+    def _clearing_inside(self, x: float, y: float, yaw: float, length: float) -> List[tuple]:
+        """A vehicle standing on a lane through a junction (one succeeding a lane that ends at a
+        stop line) whose light is red: it is in the junction and about to clear it, along that
+        lane (as ``_clearing_on_red``)."""
+        out = []
+        lanes = self.request.lanes
+        for li, p in self._lanes_at(x, y, yaw).items():
+            sel = (np.asarray(lanes.relation_to) == li) & \
+                (np.asarray(lanes.relation_type) == int(LaneRelation.SUCCESSOR))
+            pred = [int(lanes.lane_id[int(i)]) for i in np.asarray(lanes.relation_from)[sel]]
+            if any(self.lights.get(q) == int(TrafficLightState.RED) for q in pred):
+                out.append(self._along(li, p, START_SPEED, length))
+        return out
+
+    def _lane_geometry(self) -> Optional[tuple]:
+        """Every lane of the map's centreline points (stacked): position, arc length, heading,
+        lane index; each lane's end heading and its point span (None for an empty map)."""
+        if self._geo_cache is None:
+            lanes = self.request.lanes
+            pts, arc, head, lane, end_head, spans, n = [], [], [], [], {}, {}, 0
+            for i in range(len(lanes.lane_id)):
+                c = lanes.centerline(i)
+                if len(c) < 2:
+                    continue
+                dc = np.diff(c, axis=0)
+                h = np.unwrap(np.arctan2(dc[:, 1], dc[:, 0]))
+                pts.append(c)
+                arc.append(np.concatenate([[0.0], np.cumsum(np.hypot(*dc.T))]))
+                head.append(np.append(h, h[-1]))
+                lane.append(np.full(len(c), i))
+                end_head[i], spans[i], n = float(h[-1]), (n, n + len(c)), n + len(c)
+            self._geo_cache = (np.concatenate(pts), np.concatenate(arc), np.concatenate(head),
+                               np.concatenate(lane), end_head, spans) if pts else ()
+        return self._geo_cache or None
+
+    def _sweep_stops(self, px, py, ps, pyaw, s0, v0, v_cap, sweeps, width, speed, hi) -> List[tuple]:
+        """Stop points for a vehicle following known centrelines (``_clearing_on_red``,
+        ``_turning``): the swept band of each (its half width plus CROSS_MARGIN round the
+        centreline) against this vehicle's footprint (its rectangle at the path poses ``px``,
+        ``py``, ``pyaw``, stations ``ps``), the vehicle at ``speed`` (the same rule as for
+        crossing traffic)."""
+        vp = self.request.vehicle
+        fx, rx, hw = vp.wheel_base + vp.front_overhang, -vp.rear_overhang, vp.vehicle_width / 2.0
+        cos, sin = np.cos(pyaw)[:, None], np.sin(pyaw)[:, None]
+        out = []
+        for c, sc in sweeps:
+            if len(c) < 2:
+                continue
+            ex, ey = c[:, 0] - px[:, None], c[:, 1] - py[:, None]             # (n, m)
+            lx, ly = ex * cos + ey * sin, -ex * sin + ey * cos                  # in the footprint's frame
+            d = np.hypot(np.maximum(np.maximum(rx - lx, lx - fx), 0.0), np.maximum(np.abs(ly) - hw, 0.0))
+            dc = c[np.minimum(np.arange(len(c)) + 1, len(c) - 1)] - c[np.maximum(np.arange(len(c)) - 1, 0)]
+            hc = np.arctan2(dc[:, 1], dc[:, 0])                 # the centreline's heading at each point
+            cosd = np.cos(hc[None, :] - pyaw[:, None])
+            # running across the path, its band is half its width plus CROSS_MARGIN; against
+            # it (the next lane's traffic beside) only plus ALONG_MARGIN, so the next lane does
+            # not graze it; running along it, it is a lead (followed in the corridor)
+            touch = d < width / 2.0 + np.where(cosd < -0.85, ALONG_MARGIN, CROSS_MARGIN)   # (n, m)
+            hit = touch & (cosd <= 0.85)
+            rows = np.nonzero(hit.any(axis=1))[0]
+            if not len(rows):
+                continue
+            j = int(rows[0])
+            t_obj = float(sc[hit[j]].min()) / speed
+            off = np.nonzero(~touch[j:].any(axis=1))[0]
+            s_clear = float(ps[j + int(off[0])]) if len(off) else float(self.path.s[hi - 1])
+            if t_obj <= self._time_to(s_clear - s0, v0, v_cap) + CROSS_GAP:
+                stop = float(ps[j]) - self.p["stop_margin"]
+                if stop > s0 + 0.3:
+                    out.append((stop, 0.0))
+                elif j > 0 and v0 <= CREEP_SPEED:           # at its stop point, not in the band yet:
+                    out.append((s0, 0.0))            # stay (it is clearing, it goes first)
         return out
 
     def _time_to(self, dist: float, v0: float, v_cap: float) -> float:
@@ -465,11 +657,57 @@ class LaneFollow:
     def _waiting_at_green(self, x: float, y: float, yaw: float) -> bool:
         """A vehicle standing at most QUEUE_BEHIND behind a stop line (any lane's) whose light
         is green or yellow, in that lane and facing along it (the queue is about to go)."""
+        ahead = self._before_line(x, y, yaw, (int(TrafficLightState.GREEN), int(TrafficLightState.YELLOW)))
+        return any(-QUEUE_BEHIND <= a <= 1.0 for _, a in ahead)
+
+    def _clearing_on_red(self, x: float, y: float, yaw: float, length: float) -> List[tuple]:
+        """A vehicle standing with its front over a stop line (any lane's, by at most
+        CLEARING_REACH) whose light is red, in that lane and facing along it: it entered the
+        junction before the light changed and is about to clear it, by any of the movements
+        from that lane. Each movement's centreline with the arc length (from the line) of
+        its points, past the vehicle's front ([] if it is not clearing)."""
+        out = []
+        for lid, a in self._before_line(x, y, yaw, (int(TrafficLightState.RED),)):
+            if not 0.5 < a + length / 2.0 <= CLEARING_REACH:
+                continue
+            for c in self._movements(lid):
+                s = np.concatenate([[0.0], np.cumsum(np.hypot(*np.diff(c, axis=0).T))])
+                keep = s > a + length / 2.0
+                out.append((c[keep], s[keep] - a - length / 2.0))
+        return out
+
+    def _movements(self, lid: int) -> List[np.ndarray]:
+        """Centrelines of the lanes succeeding lane ``lid`` (its movements through the junction)."""
+        if lid not in self._move_cache:
+            lanes = self.request.lanes
+            try:
+                i = lanes.index_of(lid)
+            except KeyError:
+                self._move_cache[lid] = []
+                return []
+            sel = (np.asarray(lanes.relation_from) == i) & \
+                (np.asarray(lanes.relation_type) == int(LaneRelation.SUCCESSOR))
+            self._move_cache[lid] = [lanes.centerline(int(j)) for j in np.asarray(lanes.relation_to)[sel]]
+        return self._move_cache[lid]
+
+    def _stopping_at_red(self, x: float, y: float, yaw: float, speed: float, length: float) -> bool:
+        """A vehicle approaching a stop line whose light is red, in that lane and facing along
+        it, within RED_LOOK and able to stop there at RED_DECEL (it will not cross)."""
+        for _, a in self._before_line(x, y, yaw, (int(TrafficLightState.RED),)):
+            gap = -a - length / 2.0                         # its front to the line
+            if 0.5 < gap <= RED_LOOK and speed * speed / (2.0 * gap) <= RED_DECEL:
+                return True
+        return False
+
+    def _before_line(self, x: float, y: float, yaw: float, states) -> List[tuple]:
+        """For each stop line (any lane's end with a light in ``states``) that this pose is in
+        the lane of and faces along: (lane id, how far the pose is past it; negative: before it)."""
+        out: List[tuple] = []
         if not self.lights:
-            return False
+            return out
         lanes = self.request.lanes
         for lid, state in self.lights.items():
-            if state not in (int(TrafficLightState.GREEN), int(TrafficLightState.YELLOW)):
+            if state not in states:
                 continue
             if lid not in self._line_cache:
                 try:
@@ -484,11 +722,9 @@ class LaneFollow:
                 continue
             p, u = line
             rx, ry = x - float(p[0]), y - float(p[1])
-            ahead = rx * u[0] + ry * u[1]
-            if -QUEUE_BEHIND <= ahead <= 1.0 and abs(-u[1] * rx + u[0] * ry) < 1.5 and \
-                    math.cos(yaw - math.atan2(u[1], u[0])) > 0.9:
-                return True
-        return False
+            if abs(-u[1] * rx + u[0] * ry) < 1.5 and math.cos(yaw - math.atan2(u[1], u[0])) > 0.9:
+                out.append((lid, rx * u[0] + ry * u[1]))
+        return out
 
     def _light_stops(self, s0: float, v0: float) -> List[tuple]:
         """Stop points (rear-axle arc length, 0) before the ends of route lanes whose light

@@ -28,7 +28,7 @@ def write_mcap(path, msgs) -> None:
         w.finish()
 
 
-def town_request(turn: str = "straight", start_y: float = 5.375):
+def town_request(turn: str = "straight", start_y: float = 6.5):
     """A PlanningRequest through a signalised junction of a small generated town (as
     tests/unit/planning/test_lane_follow.py's planner)."""
     from doraware.evaluation.scenarios.road import RoadScenarios

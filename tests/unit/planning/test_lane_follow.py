@@ -6,7 +6,7 @@ import pytest
 
 from doraware.core.config import load_config
 from doraware.evaluation.scenarios.road import RoadScenarios
-from doraware.interfaces import (Header, LaneMap, ObjectClass, PerceivedObjects, PlanningStatus, Pose, Pose2D, Route,
+from doraware.interfaces import (Header, LaneMap, ObjectClass, TrafficLightState, PerceivedObjects, PlanningStatus, Pose, Pose2D, Route,
                                  VehicleState, codec, to_ns)
 from doraware.planning.trajectory_planning.plugins.lane_follow.planner import LaneFollow
 from doraware.planning.trajectory_planning.plugins.lane_follow.route import RouteError, route_centerline
@@ -163,7 +163,7 @@ def _lights(lane_id, state):
     return TrafficLights(lane_id=np.array([lane_id], dtype=np.int64), state=np.array([state], dtype=np.int8))
 
 
-def _town_planner(turn: str = "straight", start_y: float = 5.375):
+def _town_planner(turn: str = "straight", start_y: float = 6.5):
     """lane_follow on a route through a signalised junction of a small generated town."""
     from doraware.evaluation.scenarios.town import plan_route
     from doraware.maps.plugins.traffic_lanes import lane_map_from_traffic
@@ -182,8 +182,10 @@ def _town_planner(turn: str = "straight", start_y: float = 5.375):
                           lanes=lanes, route=Route(lane_ids=np.asarray(route, dtype=np.int64)))
     lf = make_trajectory_planner(ROAD)
     assert lf.plan(req, _state(start.x, start.y, start.yaw, 0.0), 0).status == PlanningStatus.SUCCESS
-    c = lanes.centerline(lanes.index_of(route[0]))
-    return lf, req, route[0], c[-1]
+    kinds = {int(ln["id"]): ln["kind"] for ln in traffic["lanes"]}
+    first = next(a for a, b in zip(route, route[1:]) if kinds[b] == "connector")   # the lane ending at the stop line
+    c = lanes.centerline(lanes.index_of(first))
+    return lf, req, first, c[-1]
 
 
 def test_town_lane_graph_converts_to_a_lane_map():
@@ -383,15 +385,167 @@ def test_lane_follow_turning_across_oncoming_traffic_yields_to_it():
     # left-hand traffic: the far (right) turn crosses the oncoming lane; where the turn
     # starts the ego still heads nearly against the oncoming car, which must not make it
     # count as traffic along the path
-    lf, req, first, line = _town_planner("far", 2.125)          # the inner lane turns far
+    lf, req, first, line = _town_planner("far", 3.25)          # the inner lane turns far, from its pocket
+    onc = -3.25                                                # the inner oncoming lane (beyond the median)
     vp = req.vehicle
     front = vp.wheel_base + vp.front_overhang
     x0 = float(line[0]) - front - 1.0                          # the front 1 m before the stop line
-    lf.on_input("objects", _car(float(line[0]) + 30.0, -line[1], -8.0, 0.0, math.pi))   # inner oncoming lane
+    lf.on_input("objects", _car(float(line[0]) + 30.0, onc, -8.0, 0.0, math.pi))   # inner oncoming lane
     tr = lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 3.0), to_ns(1.0))
-    assert tr.longitudinal_velocity[-1] == 0.0
+    stops = lf._crossing_stops(lf.path.project_s(x0, float(line[1])), 3.0)
+    assert stops and tr.longitudinal_velocity[-1] < 3.0         # it slows for a stop before the crossing
     ys = tr.y + np.sin(tr.yaw) * front                           # its front stays out of the oncoming lane
-    assert np.all(ys - (-line[1]) > 0.9 + 0.4)
-    lf, req, first, line = _town_planner("far", 2.125)
-    lf.on_input("objects", _car(float(line[0]) + 120.0, -line[1], -8.0, 0.0, math.pi))   # far away
+    assert np.all(ys - onc > 0.9 + 0.4)
+    lf, req, first, line = _town_planner("far", 3.25)
+    lf.on_input("objects", _car(float(line[0]) + 120.0, onc, -8.0, 0.0, math.pi))   # far away
     assert lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 3.0), to_ns(1.0)).longitudinal_velocity[-1] > 1.0
+
+
+
+def test_lane_follow_stays_at_its_stop_point_for_crossing_traffic_once_it_crept_up_to_it():
+    # crept slowly up to its stop point for a crossing car: it stays there (the stop is no
+    # longer ahead of it); fast, it is past stopping and goes on
+    lf, req, first, line = _town_planner()
+    vp = req.vehicle
+    front = vp.wheel_base + vp.front_overhang
+    x0 = float(line[0]) - front + 9.0
+    lf.on_input("objects", _car(4.0, -20.0, 0.0, 8.0, math.pi / 2))
+    lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 2.0), to_ns(1.0))
+    stop = min(s for s, _ in lf._crossing_stops(lf.path.project_s(x0, float(line[1])), 2.0))
+    xs = x0 + stop - lf.path.project_s(x0, float(line[1])) + 0.2         # 0.2 m past it
+    tr = lf.trajectory_at(_state(xs, line[1], 0.0, 1.1, 1.0), to_ns(1.1))
+    s0 = lf.path.project_s(xs, float(line[1]))
+    assert any(abs(s - s0) < 1e-6 for s, _ in lf._crossing_stops(s0, 1.0))
+    assert tr.longitudinal_velocity[-1] == 0.0 and tr.x[-1] - xs < 0.5   # stops there, does not creep on
+    assert lf._crossing_stops(s0, 3.0) == []
+    xi = xs + 3.0                                              # already in its way: it goes on through
+    lf.window = None
+    lf.trajectory_at(_state(xi, line[1], 0.0, 1.2, 1.0), to_ns(1.2))
+    assert lf._crossing_stops(lf.path.project_s(xi, float(line[1])), 1.0) == []
+
+
+def test_lane_follow_does_not_yield_to_a_vehicle_following_it():
+    # turning far, 6 m into the turn: a car close behind it may turn the same way (its
+    # predicted lane runs through this vehicle), but it follows and yields
+    lf, req, first, line = _town_planner("far", 3.25)
+    vp = req.vehicle
+    s_line = lf.path.project_s(float(line[0]), float(line[1]))
+    x, y, yaw, _ = lf.path.interp(np.array([s_line + 6.0]))
+    lf.trajectory_at(_state(float(x[0]), float(y[0]), float(yaw[0]), 1.0, 1.0), to_ns(1.0))
+    s0 = lf.path.project_s(float(x[0]), float(y[0]))
+    bx, by, byaw, _ = lf.path.interp(np.array([s_line + 6.0 - vp.rear_overhang - 2.0 - 2.25]))   # 2 m behind
+    lf.on_input("objects", _car(float(bx[0]), float(by[0]), 3.0 * math.cos(byaw[0]), 3.0 * math.sin(byaw[0]),
+                                float(byaw[0])))
+    assert lf._crossing_stops(s0, 1.0) == []
+
+
+def test_lane_follow_does_not_yield_to_a_vehicle_stopping_at_its_red_light():
+    # turning far from its pocket; a car comes up the crossing street towards its stop line:
+    # waited for on green, not on red (it can stop there comfortably, so it will not cross)
+    def run(state):
+        lf, req, first, line = _town_planner("far", 3.25)
+        front = req.vehicle.wheel_base + req.vehicle.front_overhang
+        c = req.lanes
+        ends = [(i, c.centerline(i)) for i in range(len(c.lane_id))]
+        i, cl = next((i, cl) for i, cl in ends if abs(cl[-1][0] + 1.65) < 0.1 and -30.0 < cl[-1][1] < -10.0
+                     and cl[-1][1] > cl[0][1])                  # northbound, ending at its stop line
+        lf.on_input("traffic_lights", _lights(int(c.lane_id[i]), state))
+        lf.on_input("objects", _car(-1.65, float(cl[-1][1]) - 25.0 - 2.25, 0.0, 8.0, math.pi / 2))
+        x0 = float(line[0]) - front - 1.0
+        lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 3.0), to_ns(1.0))
+        return lf._crossing_stops(lf.path.project_s(x0, float(line[1])), 3.0)    # stop points for crossings
+    assert len(run(int(TrafficLightState.GREEN))) == 1
+    assert run(int(TrafficLightState.RED)) == []
+
+
+def test_lane_follow_yields_to_a_vehicle_clearing_the_junction_on_red():
+    # green for this vehicle; a car of the crossing street stands with its front over its
+    # stop line, its light red: it entered before the change (a far turner that waited for
+    # the oncoming traffic) and clears the junction first, by any of its movements (the lane
+    # map's successors of its lane). One standing before its line waits.
+    def run(turn, sign, front_over):
+        lf, req, first, line = _town_planner(turn)
+        front = req.vehicle.wheel_base + req.vehicle.front_overhang
+        c = req.lanes
+        ends = [(i, c.centerline(i)) for i in range(len(c.lane_id))]
+        i, cl = next((i, cl) for i, cl in ends if abs(cl[-1][0] + sign * 1.65) < 0.1
+                     and 10.0 < sign * -cl[-1][1] < 30.0 and sign * (cl[-1][1] - cl[0][1]) > 0)  # ends at its line
+        lf.on_input("traffic_lights", _lights(int(c.lane_id[i]), int(TrafficLightState.RED)))
+        lf.on_input("objects", _car(-sign * 1.65, float(cl[-1][1]) + sign * (front_over - 2.25), 0.0, 0.0,
+                                    sign * math.pi / 2))
+        x0 = float(line[0]) - front - 1.0
+        lf.trajectory_at(_state(x0, line[1], 0.0, 1.0, 3.0), to_ns(1.0))
+        return lf._crossing_stops(lf.path.project_s(x0, float(line[1])), 3.0)    # stop points for crossings
+    assert len(run("straight", 1, 1.5)) == 1                    # northbound, going straight across
+    assert run("straight", 1, -2.0) == []
+
+
+def test_lane_follow_predicts_a_turning_vehicle_along_its_lane():
+    # a car moving on a far turn connector is predicted along it (where it will cross),
+    # not straight on along its heading; one on a straight lane is left to the straight line
+    from doraware.interfaces import LaneRelation
+    lf, req, first, line = _town_planner("near")
+    c = req.lanes
+    ends = [(i, c.centerline(i)) for i in range(len(c.lane_id))]
+    i, cl = next((i, cl) for i, cl in ends if abs(cl[-1][0] - 1.65) < 0.1 and 10.0 < cl[-1][1] < 30.0
+                 and cl[-1][1] < cl[0][1])                      # southbound, ending at its stop line
+    sel = (np.asarray(c.relation_from) == i) & (np.asarray(c.relation_type) == int(LaneRelation.SUCCESSOR))
+    far = None
+    for j in np.asarray(c.relation_to)[sel]:
+        cc = c.centerline(int(j))
+        d = np.diff(cc, axis=0)
+        h = np.arctan2(d[:, 1], d[:, 0])
+        if math.remainder(h[-1] - h[0], 2 * math.pi) < -0.5:
+            far = cc                                            # the right (far) turn, clockwise
+    assert far is not None
+    m = len(far) // 2                                           # into the turn, past the split
+    x, y = far[m]
+    yaw = math.atan2(*(far[m + 1] - far[m])[::-1])
+    lf.trajectory_at(_state(float(line[0]) - 10.0, line[1], 0.0, 1.0, 3.0), to_ns(1.0))
+    sweeps, straight = lf._turning(float(x), float(y), yaw, 3.0, 4.5)
+    assert sweeps and not straight
+    pts = sweeps[0][0]
+    off = np.abs(-math.sin(yaw) * (pts[:, 0] - x) + math.cos(yaw) * (pts[:, 1] - y))
+    assert off.max() > 3.0                                      # it bends away from the heading line
+    assert lf._turning(float(cl[0][0]), float(cl[0][1]) - 1.0, -math.pi / 2, 8.0, 4.5) == ([], True)
+    # at the stop line the lane splits: it may turn or go straight on, so both are predicted
+    yaw0 = math.atan2(*(far[1] - far[0])[::-1])
+    sweeps, straight = lf._turning(float(far[0][0]), float(far[0][1]), yaw0, 3.0, 4.5)
+    assert sweeps and straight
+
+
+def test_lane_follow_counts_a_vehicle_standing_in_the_junction_on_red_as_clearing_it():
+    # a car standing on a lane through the junction (a connector) whose entry light is red is
+    # about to clear the junction (predicted along that lane); on green it is not
+    from doraware.interfaces import LaneRelation
+    lf, req, first, line = _town_planner()
+    c = req.lanes
+    ends = [(i, c.centerline(i)) for i in range(len(c.lane_id))]
+    i, cl = next((i, cl) for i, cl in ends if abs(cl[-1][0] + 1.65) < 0.1 and -30.0 < cl[-1][1] < -10.0
+                 and cl[-1][1] > cl[0][1])                      # northbound, ending at its stop line
+    sel = (np.asarray(c.relation_from) == i) & (np.asarray(c.relation_type) == int(LaneRelation.SUCCESSOR))
+    conn = c.centerline(int(np.asarray(c.relation_to)[sel][0]))
+    x, y = conn[8]
+    yaw = math.atan2(*(conn[9] - conn[8])[::-1])
+    lf.trajectory_at(_state(float(line[0]) - 10.0, line[1], 0.0, 1.0, 3.0), to_ns(1.0))
+    lf.on_input("traffic_lights", _lights(int(c.lane_id[i]), int(TrafficLightState.RED)))
+    assert lf._clearing_inside(float(x), float(y), yaw, 4.5)
+    lf.on_input("traffic_lights", _lights(int(c.lane_id[i]), int(TrafficLightState.GREEN)))
+    assert lf._clearing_inside(float(x), float(y), yaw, 4.5) == []
+
+
+def test_lane_follow_keeps_the_junction_clear():
+    # green light; a car standing on the way through the junction: it waits at its stop line
+    # instead of driving in and standing in the crossing traffic's way; one standing far enough
+    # past the junction leaves room to clear it
+    def furthest_front(car_x):
+        lf, req, first, line = _town_planner()
+        front = req.vehicle.wheel_base + req.vehicle.front_overhang
+        lf.on_input("traffic_lights", _lights(first, int(TrafficLightState.GREEN)))
+        lf.on_input("objects", _car(car_x, float(line[1]), 0.0, 0.0, 0.0))
+        tr = lf.trajectory_at(_state(float(line[0]) - front - 10.0, line[1], 0.0, 1.0, 5.0), to_ns(1.0))
+        return float(np.max(tr.x + np.cos(tr.yaw) * front)), float(line[0])
+    reach, line_x = furthest_front(5.0)                         # in the junction
+    assert reach <= line_x
+    reach, line_x = furthest_front(60.0)                        # well past it
+    assert reach > line_x + 1.0

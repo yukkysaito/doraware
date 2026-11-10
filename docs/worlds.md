@@ -53,8 +53,8 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
 ```
 
 * **Streets** (`network.py`, `layout.py`): a 5 x 5 grid of junctions 100 m apart (a 514 m square
-  with an outer belt), a four-lane arterial avenue and street through the centre, two-lane local
-  streets elsewhere; Japanese rules (`drive_side: left`; `right` mirrors everything). Kerbs, 3 to
+  with an outer belt), a four-lane arterial avenue and street through the centre with a lane-wide
+  median, two-lane local streets elsewhere; Japanese rules (`drive_side: left`; `right` mirrors everything). Kerbs, 3 to
   4.5 m paved sidewalks, rounded kerb corners. 21 of the 25 junctions are signalised (three or four
   arms); the four corners are curves (`corner_radius`, 30 m on the centre line; 0: square bends):
   the perimeter road is a ring with rounded corners, its lanes, kerbs, sidewalks and lines follow
@@ -62,7 +62,18 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   roundabouts: a kerbed island with a tree, a one-lane ring (clockwise when driving on the left), a
   dashed outer edge and give-way lines at the entries, a connector per movement round the ring
   (first exit: near turn, second: straight, third: far turn; no U-turns), unsignalised.
-* **Markings** (`markings.py`, after 道路標示): white or double yellow centre lines, dashed lane
+* **Right-turn pockets** (右折専用レーン; far turns, so left turns when driving on the right): on
+  the arterials, each direction approaching a signalised junction where it can go straight on gets
+  a pocket in the median: lane 0 splits 30 m before the stop line (12 m taper, up to 18 m of
+  storage, shorter where both directions' pockets share a road), far turns leave from the pocket
+  only (on into the junction before they bend, at a 9 m radius, so that waiting for the oncoming
+  traffic they keep clear of its lanes, which run right beside the pocket) and lane 0 goes straight
+  only. In the lane graph the pocket is a road lane with `index` -1
+  and `turn` "far" (never a lane-change neighbour); the road's lanes of that direction are split
+  where its taper starts.
+* **Markings** (`markings.py`, after 道路標示): white or double yellow centre lines (the arterials'
+  median: a hatched zone giving way to the pockets, a yellow line between a pocket and the oncoming
+  lanes, a white one beside lane 0, turn arrows and a stop line in it), dashed lane
   lines (solid near stop lines), edge lines, stop lines, zebra crosswalks, diamond marks before
   crosswalks and direction arrows on the arterials' approach lanes, parking bays; tactile paving at
   every crosswalk.
@@ -94,7 +105,9 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
 * **Lane graph** (`traffic.json`, manifest `traffic`): road lanes and junction connectors (straight;
   near turns concentric with the kerb corner; far turns as wide as the junction allows), their
   successors, speed limits (40 km/h arterial, 30 km/h local), signal groups, the conflicts between
-  connectors with their zones, where connectors cross crosswalks, and the pedestrians' walkways
+  connectors with their zones (centre lines closer than 3.2 m; two turns, which a long vehicle's body
+  sweeps out of, closer than 3.8 m unless they pass side by side in opposite directions), the
+  roundabouts' capacities, where connectors cross crosswalks, and the pedestrians' walkways
   (a loop along every sidewalk, joined by the crosswalks; how busy each block is).
 
 ### Traffic
@@ -110,10 +123,15 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   line with the Intelligent Driver Model: the vehicle ahead, red and yellow signals (a vehicle that
   cannot stop comfortably on yellow goes; a decision holds for one passage), the curve speed,
   junction conflicts (priority straight > near turn > far turn, among equals whoever reaches the
-  conflict first; a vehicle waits before the conflict zone, far turns inside the junction; after
+  conflict first; a vehicle waits before the conflict zone, far turns inside the junction, before the
+  first zone of the carriageway the traffic it waits for comes on (not standing in its nearer lanes); after
   25 s of waiting only vehicles inside the zone or less than 2 s from it are waited for, counted as
   `deadlock_breaks`; a vehicle in a conflict zone always goes first, so round a roundabout those in
-  the ring do, and movements sharing the ring take turns where they overlap), pedestrians on the crosswalks they cross and on the road in their corridor, a
+  the ring do, and movements sharing the ring take turns where they overlap; vehicles stuck that long
+  move on past standing ones inside the zone whose body is not in their way, and round a roundabout's
+  ring (or undoing a lock) they mind the bodies of the vehicles on the conflicting connectors; a roundabout takes at
+  most `capacity` vehicles (`traffic.json` `roundabouts`: ring length / 8 m - 2, 5 in the town), the
+  entries wait while it is that full, so a full ring never closes on itself), pedestrians on the crosswalks they cross and on the road in their corridor, a
   full exit lane (no blocking of the junction), and the ego vehicle: in their corridor, or about to
   cross their path through a junction (its motion extrapolated 4.5 s: a vehicle that has not entered the
   junction waits at its stop line; one already in it does not stop in the ego's way). They choose a movement at every
@@ -122,7 +140,8 @@ and contacts with them are collisions. The ground truth objects include it (ids 
 * **Pedestrians** (a tenth of them cyclists, riding on the sidewalks at 3 to 4.2 m/s as many do in
   Japan, by the same rules; ground truth class BICYCLE with a 1.8 x 0.6 m box; the GUI draws a city
   bicycle and a pedalling rider) walk the sidewalks (keeping to a side, following slower people), cross only on
-  the walk signal with time left and when no vehicle is on or near the crosswalk, hurry when the
+  the walk signal with time left and when no vehicle is on or near the crosswalk nor would reach it
+  within 2 s, hurry when the
   signal flashes, and stop for a vehicle in front of them (on a crosswalk any vehicle; on a sidewalk,
   e.g. across the parking lot's driveway, which is at road level, the ego vehicle). Held up on a
   crosswalk for 2 s by a vehicle standing on it (e.g. a nose over the line), they step sideways round
@@ -133,8 +152,8 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   ego vehicle driving through a junction on green, pedestrians do not step onto a crosswalk a vehicle
   stands on nor walk into an ego vehicle standing in the driveway, and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
-  contacts, 0 red light runs, with 1, 5 and 0 `deadlock_breaks`; the longest standstill of a vehicle
-  was 46, 101 and 36 s (dense traffic queues through more than one signal cycle).
+  contacts, 0 red light runs, with 1, 6 and 27 `deadlock_breaks`; the longest standstill of a vehicle
+  was 55, 50 and 49 s (dense traffic queues through more than one signal cycle).
 * **Photo textures and models** (optional, `doraware world assets`: CC0 PBR maps and prop models from
   Poly Haven listed in `data/textures.yaml`, downloaded into `$DORAWARE_CACHE_DIR/textures` and
   `/models`, never into the repository; fire hydrants, air conditioner units and the park's bins are
@@ -616,7 +635,16 @@ at a stop line). The lane_follow reference planner stops its front 0.5 m before 
 comfortably could when it turned yellow; decided once) yellow light, queues behind vehicles waiting at a
 red or yellow light instead of passing them, yields to traffic crossing its path (its footprint against
 their extrapolated motion over 7 s, unless it is clear of the crossing 2 s before they get there; a
-vehicle waiting at a green light counts as moving off, so a far turn waits for the oncoming traffic),
+vehicle waiting at a green light counts as moving off, so a far turn waits for the oncoming traffic,
+and so does one standing in the junction (its front over its stop line, or on a lane through the
+junction) when its light is red, which clears the junction, along each of its lane's movements; a
+vehicle moving on a curved lane (a turn) is predicted along that lane, not straight on (and both
+where its lane splits at the stop line); one moving off counts at least 4 m/s; one
+approaching a red light that it can stop at with at most 3 m/s² does not count as crossing, nor one
+following it; crept slowly up to its stop point for a crossing, it stays there unless it is
+already in the crossing's way),
+keeps a junction clear (it waits at its stop line while a vehicle standing in its way would leave it
+standing inside the junction),
 and passes a stopped vehicle only where no faster vehicle comes up behind in the other lane; about to
 move back into its own lane, it checks that lane again (behind, beside and ahead) and moves back
 later, or where the lane beside ends waits before moving back, until it is clear. Its corridor

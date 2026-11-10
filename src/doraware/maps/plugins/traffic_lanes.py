@@ -54,12 +54,15 @@ def lane_map_from_traffic(d: dict) -> LaneMap:
         for a in ks:
             for b in ks:
                 la, lb = lanes[a], lanes[b]
-                if abs(int(la["index"]) - int(lb["index"])) != 1:
-                    continue
+                if abs(int(la["index"]) - int(lb["index"])) != 1 or min(int(la["index"]), int(lb["index"])) < 0:
+                    continue                         # (index -1: a right-turn pocket, not a neighbour)
                 pa, pb = np.asarray(la["points"]), np.asarray(lb["points"])
                 da = pa[-1] - pa[0]
                 if float(np.dot(da, pb[-1] - pb[0])) <= 0.0:
                     continue
+                if float(np.dot(pb[0] - pa[0], da)) ** 2 > 0.25 * float(np.dot(da, da)) or \
+                        abs(float(np.linalg.norm(da)) - float(np.linalg.norm(pb[-1] - pb[0]))) > 0.5:
+                    continue                         # side by side only (roads split where a pocket starts)
                 cross = da[0] * (pb[0] - pa[0])[1] - da[1] * (pb[0] - pa[0])[0]
                 rel_from.append(a)
                 rel_to.append(b)

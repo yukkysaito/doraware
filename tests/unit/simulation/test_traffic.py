@@ -106,6 +106,29 @@ def test_a_roundabout_lets_traffic_through_one_at_a_time_where_paths_overlap():
     assert len(through) >= 8 and m.deadlock_breaks == 0
 
 
+def test_a_busy_roundabout_does_not_lock_up():
+    """70 vehicles for four minutes round a roundabout: vehicles stuck waiting for each other
+    in a ring (each in the other's conflict zone) move on where the other's body is not in
+    their way, so none stands at it for long, and still no two overlap."""
+    rnet = _net(arterial_x=[], roundabouts=[[1, 1]])
+    m = TrafficModel(rnet, 70, 20, 3)
+    still, worst = {}, 0.0
+    for k in range(int(240 / DT)):
+        m.step(DT)
+        for v in m.vehicles:
+            near = np.hypot(*v.pose[:2]) < 16.0
+            still[v.id] = still.get(v.id, 0.0) + DT if (near and v.v < 0.1) else 0.0
+            worst = max(worst, still[v.id])
+        if k % 5:
+            continue
+        vs = [v for v in m.vehicles if np.hypot(*v.pose[:2]) < 30.0]
+        for i, a in enumerate(vs):
+            for b in vs[i + 1:]:
+                if abs(a.pose[0] - b.pose[0]) < 12 and abs(a.pose[1] - b.pose[1]) < 12:
+                    assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05), f"vehicles {a.id}, {b.id} overlap"
+    assert worst < 90.0, f"a vehicle stood {worst:.0f} s at the roundabout"
+
+
 def test_vehicles_stop_behind_a_stopped_ego_and_pass_it_where_there_is_a_lane_beside(net):
     two = next(ln for ln in net.lanes if ln.kind == "road" and ln.adjacent and ln.length > 50)
     x, y, yaw = two.pose(28.0)
@@ -253,6 +276,35 @@ def test_a_far_turning_vehicle_yields_to_an_ego_driving_straight_through_the_jun
             ego = Ego(x0 + 9.0 * k * DT, 1.65, 0.0, 4.9, 1.9, 9.0)
             m.step(DT, ego)
             assert not _box_hits_quad(_box(v), ego.corners(), -0.05), f"the far turner hits the ego {lead, before}"
+
+
+def test_a_far_turner_from_a_pocket_waits_clear_of_the_whole_oncoming_carriageway(net):
+    """Turning across a two-lane carriageway on which only the far lane has a vehicle coming:
+    the turner waits before the near lane too, not standing in it."""
+    import random as _random
+    from doraware.simulation.traffic.model import Vehicle
+    pk = next(ln for ln in net.lanes if ln.kind == "road" and ln.index < 0 and ln.points[-1][1] > ln.points[0][1]
+              and abs(ln.points[-1][1]) < 40.0)                          # northbound, into the centre junction
+    far = next(q for q in pk.successors if net.lanes[q].turn == "far")
+    sb1 = next(ln for ln in net.lanes if ln.kind == "road" and ln.index == 1 and ln.group == pk.group
+               and ln.points[-1][1] < ln.points[0][1])                    # southbound, the far lane
+    straight = next(q for q in sb1.successors if net.lanes[q].turn == "straight")
+    plan = net.signals.groups[pk.group]
+    m = TrafficModel(net, 0, 0, 0)
+    m.t = (plan.green[0] - plan.offset) % plan.cycle + 1.0
+    v = Vehicle(0, "sedan", 1, 4.5, 1.76, 1.45, 0, pk.id, pk.length - 3.0, 3.0, 1.0, _random.Random(0), route=[far])
+    w = Vehicle(1, "sedan", 1, 4.5, 1.76, 1.45, 0, sb1.id, sb1.length - 45.0, 8.0, 1.0, _random.Random(1),
+                route=[straight])
+    v.pose, w.pose = pk.pose(v.s), sb1.pose(w.s)
+    m.vehicles = [v, w]
+    edge = 3.25 / 2                                                       # the near southbound lane's edge (x)
+    stood = False
+    for _ in range(int(6 / DT)):
+        m.step(DT)
+        if v.v < 0.05 and w.v > 1.0:
+            stood = True
+            assert max(c[0] for c in _box(v).corners()) < edge, "it waits standing in the near lane"
+    assert stood
 
 
 def test_pedestrians_do_not_walk_into_an_ego_standing_in_the_driveway():

@@ -29,7 +29,8 @@ class TownParams:
     grid_y: Tuple[float, ...] = (-200.0, -100.0, 0.0, 100.0, 200.0)   # [m] y of the east-west streets
     arterial_x: Tuple[int, ...] = (2,)                     # indices into grid_x of arterial streets
     arterial_y: Tuple[int, ...] = (2,)                     # indices into grid_y of arterial avenues
-    arterial: RoadClass = field(default_factory=lambda: RoadClass(2, 3.25, 1.0, 4.5, 40 / 3.6))
+    arterial: RoadClass = field(default_factory=lambda: RoadClass(2, 3.25, 3.25, 4.5, 40 / 3.6))   # a lane-wide
+                                                           # hatched median: right-turn pockets (network.py)
     local: RoadClass = field(default_factory=lambda: RoadClass(1, 3.0, 0.3, 3.0, 30 / 3.6))
     outer_belt: float = 45.0                               # [m] built-up land outside the perimeter road
     roundabouts: Tuple[Tuple[int, int], ...] = ()          # junctions (i, j) of local streets that are roundabouts

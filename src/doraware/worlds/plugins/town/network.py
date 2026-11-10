@@ -20,8 +20,19 @@ left) from the kerb lane, the far turn from lane 0. Junctions with three or
 more arms are signalised with two groups (the arms along x and along y);
 crosswalks are walked with the group of the traffic parallel to them.
 
+Right-turn pockets (far turns: right when driving on the left): where a road's centre
+strip is about a lane wide (the arterials' hatched median), each direction approaching a
+signalised junction with a far arm gets a pocket lane in that strip, ``POCKET_STORE``
+long before its stop line after a ``POCKET_TAPER`` shift out of lane 0; the two
+directions' pockets lie at opposite ends of the road. The road's lanes of that direction
+are split where the taper starts (``a`` piece, then ``b`` pieces side by side with the
+pocket). Far turns leave from the pocket only (lane index -1, ``turn`` "far"), on into the
+junction before they bend (``POCKET_TURN_RADIUS``: waiting for the oncoming traffic they keep
+clear of its lanes, which run right beside the pocket); lane 0 then goes straight only.
+
 Priorities (``rank``): straight 2 > near turn 1 > far turn 0. Two connectors of a
-junction conflict where their centre lines come closer than ``CONFLICT_DIST``
+junction conflict where their centre lines come closer than ``CONFLICT_DIST`` (two turns:
+``CONFLICT_DIST_TURNS``)
 (crossing or merging; diverging ones share their start lane and do not).
 """
 from __future__ import annotations
@@ -40,10 +51,17 @@ FILLET = 6.0              # [m] kerb radius at junction corners
 CROSSWALK = 4.0           # [m] crosswalk width (along the road)
 STOP_GAP = 2.0            # [m] stop line before the crosswalk
 SAMPLE = 0.5              # [m] lane point spacing
-CONFLICT_DIST = 3.2       # [m] centre lines closer than this conflict (a wide vehicle's width and margin)
+CONFLICT_DIST = 3.2       # [m] centre lines closer than this conflict (a wide vehicle's width and margin) ...
+CONFLICT_DIST_TURNS = 3.8 # [m] ... between two turns (a long vehicle's body sweeps out of its lane in a turn;
+                          # not round a roundabout's ring)
+POCKET_STORE = 18.0       # [m] right-turn pocket: its full-width part before the stop line ...
+POCKET_TAPER = 12.0       # [m] ... after shifting out of lane 0 over this length
+POCKET_MIN_STORE = 8.0    # [m] shorter roads get no pocket
+POCKET_TURN_RADIUS = 9.0  # [m] far turns from a pocket (not as wide as the junction allows)
 RB_ISLAND = 7.0           # [m] roundabout: the central island's radius (its kerb)
 RB_WIDTH = 5.0            # [m] the circulating carriageway's width (one lane)
 RB_ENTRY = 8.0            # [m] the approach roads end this far outside the circulating carriageway
+RB_SPACING = 8.0          # [m] room per vehicle round the ring: a roundabout takes ring length / this - 2
 RB_SPLIT = 0.5            # [rad] entries and exits meet the ring this far round from their arm
 YELLOW = 3.0              # [s]
 ALL_RED = 2.0             # [s]
@@ -163,7 +181,7 @@ class Lane:
     road: int = -1
     junction: int = -1
     index: int = 0                     # road lanes: 0 next to the centre line
-    turn: str = ""                     # connectors: "straight" | "near" | "far"
+    turn: str = ""                     # connectors: "straight" | "near" | "far"; right-turn pockets "far"
     group: str = ""                    # connectors of signalised junctions; road lanes ending at their stop line
     successors: List[int] = field(default_factory=list)
     predecessors: List[int] = field(default_factory=list)
@@ -278,24 +296,58 @@ def build_network(p: TownParams) -> Network:
     lanes: List[Lane] = []
     ends: Dict[Tuple[int, str], List[int]] = {}      # (junction, arm) -> incoming lane ids, by index
     starts: Dict[Tuple[int, str], List[int]] = {}    # (junction, arm) -> outgoing lane ids, by index
+    pockets: Dict[Tuple[int, str], int] = {}         # (junction, arm) -> its right-turn pocket lane
     for r in roads:
         ja, jb = junctions[r.a], junctions[r.b]
         arm_a, arm_b = ("e", "w") if r.axis == "x" else ("n", "s")
-        for (j0, arm0, j1, arm1) in ((ja, arm_a, jb, arm_b), (jb, arm_b, ja, arm_a)):
+        dirs = ((ja, arm_a, jb, arm_b), (jb, arm_b, ja, arm_a))
+        store = {j1.id: _pocket_store(r, j0, arm0, j1, arm1, side) for j0, arm0, j1, arm1 in dirs}
+        if all(v > 0.0 for v in store.values()):          # both ends: share the road between them
+            length = abs(np.dot(np.array([jb.x - ja.x, jb.y - ja.y]), np.array(ARMS[arm_a]))) \
+                - ja.mouth[arm_a][2] - jb.mouth[arm_b][2]
+            fit = (length - 4.0) / 2.0 - POCKET_TAPER
+            store = {k: (min(v, fit) if fit >= POCKET_MIN_STORE else 0.0) for k, v in store.items()}
+        for (j0, arm0, j1, arm1) in dirs:
             d = np.array(ARMS[arm0])
             nl = np.array([-d[1], d[0]])
-            ids = []
+            group = f"J{j1.id}{axis_of(arm1)}" if j1.signalised else ""
+            first, last = [], []
+            pocket = store[j1.id]
             for k in range(r.cls.lanes):
                 off = side * (r.cls.centre / 2.0 + (k + 0.5) * r.cls.lane_width)
                 p0 = np.array([j0.x, j0.y]) + d * j0.mouth[arm0][1] + nl * off
                 p1 = np.array([j1.x, j1.y]) - d * j1.mouth[arm1][2] + nl * off
-                ln = Lane(len(lanes), resample(np.stack([p0, p1])), r.cls.lane_width, r.cls.speed_limit, "road",
-                          road=r.id, index=k,
-                          group=f"J{j1.id}{axis_of(arm1)}" if j1.signalised else "")
-                lanes.append(ln)
-                ids.append(ln.id)
-            starts[(j0.id, arm0)] = ids
-            ends[(j1.id, arm1)] = ids
+                if pocket <= 0.0:
+                    ln = Lane(len(lanes), resample(np.stack([p0, p1])), r.cls.lane_width, r.cls.speed_limit, "road",
+                              road=r.id, index=k, group=group)
+                    lanes.append(ln)
+                    first.append(ln.id)
+                    last.append(ln.id)
+                    continue
+                ps = p1 - d * (pocket + POCKET_TAPER)            # split where the pocket's taper starts
+                a = Lane(len(lanes), resample(np.stack([p0, ps])), r.cls.lane_width, r.cls.speed_limit, "road",
+                         road=r.id, index=k)
+                lanes.append(a)
+                b = Lane(len(lanes), resample(np.stack([ps, p1])), r.cls.lane_width, r.cls.speed_limit, "road",
+                         road=r.id, index=k, group=group)
+                lanes.append(b)
+                a.successors.append(b.id)
+                b.predecessors.append(a.id)
+                first.append(a.id)
+                last.append(b.id)
+                if k == 0:                                      # the pocket, out of lane 0 into the centre strip
+                    width = min(r.cls.lane_width, r.cls.centre)
+                    shift = nl * side * (r.cls.centre / 2.0 - width / 2.0) - nl * off
+                    q0, q1 = ps + d * POCKET_TAPER + shift, p1 + shift
+                    pts = np.concatenate([_hermite(ps, d, q0, d), resample(np.stack([q0, q1]))[1:]])
+                    pk = Lane(len(lanes), resample(pts), width, r.cls.speed_limit, "road", road=r.id, index=-1,
+                              turn="far", group=group)
+                    lanes.append(pk)
+                    a.successors.append(pk.id)
+                    pk.predecessors.append(a.id)
+                    pockets[(j1.id, arm1)] = pk.id
+            starts[(j0.id, arm0)] = first
+            ends[(j1.id, arm1)] = last
 
     for jn in junctions:
         if jn.roundabout:
@@ -315,12 +367,14 @@ def build_network(p: TownParams) -> Network:
                     turn = "straight"
                 else:
                     turn = "near" if (cz > 0) == (side > 0) else "far"
-                for k, lid in enumerate(in_ids):
-                    if turn == "straight":
+                pocket = pockets.get((jn.id, arm_in))
+                sources = list(enumerate(in_ids)) + ([(-1, pocket)] if pocket is not None else [])
+                for k, lid in sources:
+                    if turn == "straight" and k >= 0:
                         tgt = min(k, n_out - 1)
                     elif turn == "near" and k == n_in - 1:
                         tgt = n_out - 1
-                    elif turn == "far" and k == 0:
+                    elif turn == "far" and k == (0 if pocket is None else -1):
                         tgt = 0
                     else:
                         continue
@@ -328,9 +382,11 @@ def build_network(p: TownParams) -> Network:
                     if jn.corner is not None:   # a curved corner: concentric with the road's curve
                         radius = float(np.linalg.norm(a.points[-1] - np.array(jn.corner)))
                     elif turn == "near":    # around the kerb's corner, concentric with it
-                        kerb = (roads[jn.arms[arm_in]].half_width - _offset(roads[jn.arms[arm_in]], k)
+                        kerb = (roads[jn.arms[arm_in]].half_width - _offset(roads[jn.arms[arm_in]], max(k, 0))
                                 + roads[jn.arms[arm_out]].half_width - _offset(roads[jn.arms[arm_out]], tgt)) / 2
                         radius = FILLET + kerb
+                    elif k < 0:           # from a pocket (beside the oncoming lanes): on into the
+                        radius = POCKET_TURN_RADIUS   # junction first, so it waits clear of them
                     else:                 # far turns as wide as the junction allows
                         radius = 1e6
                     pts = turn_path(a.points[-1], h_in, b.points[0], h_out, radius)
@@ -363,6 +419,23 @@ def build_network(p: TownParams) -> Network:
     crossings = _crossings(lanes, crosswalks)
     signals = _signals(p, junctions, roads)
     return Network(p, junctions, roads, lanes, crosswalks, conflicts, crossings, signals)
+
+
+def _pocket_store(r: Road, j0: Junction, arm0: str, j1: Junction, arm1: str, side: float) -> float:
+    """The storage length of a right-turn pocket on road ``r`` approaching ``j1`` (0: none):
+    a centre strip about a lane wide, a signalised junction, and an arm to turn into on
+    the far side, and one straight on (else lane 0 keeps the far turn)."""
+    if r.cls.centre < 0.8 * r.cls.lane_width or not j1.signalised or OPPOSITE[arm1] not in j1.arms:
+        return 0.0
+    h_in = -np.array(ARMS[arm1])
+    for arm in j1.arms:
+        h = np.array(ARMS[arm])
+        cz = h_in[0] * h[1] - h_in[1] * h[0]
+        if abs(cz) > 1e-9 and (cz > 0) != (side > 0):
+            length = float(np.hypot(j1.x - j0.x, j1.y - j0.y)) - j0.mouth[arm0][2] - j1.mouth[arm1][2]
+            store = min(POCKET_STORE, length - POCKET_TAPER - 4.0)
+            return store if store >= POCKET_MIN_STORE else 0.0
+    return 0.0
 
 
 def _hermite(p0, h0, p1, h1, n: int = 24) -> np.ndarray:
@@ -428,6 +501,12 @@ def _conflicts(lanes: List[Lane], roundabouts=frozenset()) -> List[Conflict]:
                     # (round a roundabout they share the ring: one at a time where they overlap)
                 d = np.linalg.norm(a.points[:, None, :] - b.points[None, :, :], axis=2)
                 close = d < CONFLICT_DIST
+                if a.turn != "straight" and b.turn != "straight" and a.junction not in roundabouts:
+                    ha, hb = np.gradient(a.points, axis=0), np.gradient(b.points, axis=0)
+                    ha /= np.linalg.norm(ha, axis=1, keepdims=True)
+                    hb /= np.linalg.norm(hb, axis=1, keepdims=True)
+                    side = (d < CONFLICT_DIST_TURNS) & (ha @ hb.T > -0.9)    # not oncoming side by side
+                    close |= side
                 if not close.any():
                     continue
                 ia, ib = np.nonzero(close)
@@ -520,4 +599,11 @@ def to_json(net: Network, walkways: Optional[dict] = None) -> dict:
                      "green": list(s.green), "yellow": list(s.yellow), "walk": list(s.walk),
                      "flash": list(s.flash)} for s in net.signals],
         "walkways": walkways or {"nodes": [], "edges": []},
+        "roundabouts": [{"junction": jn.id, "capacity": ring_capacity()} for jn in net.junctions if jn.roundabout],
     }
+
+
+def ring_capacity() -> int:
+    """How many vehicles a roundabout lets on at once (entries wait while it is that full):
+    fewer than fit round the ring, so a full ring never closes on itself and locks."""
+    return max(int(2 * math.pi * (RB_ISLAND + RB_WIDTH / 2) / RB_SPACING) - 2, 1)
