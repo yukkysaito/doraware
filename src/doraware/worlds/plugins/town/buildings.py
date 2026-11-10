@@ -34,7 +34,7 @@ STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (
           "house_grey": (0.62, 0.62, 0.61), "house_brown": (0.52, 0.40, 0.31),
           "red_brick": (0.45, 0.20, 0.13), "sand": (0.76, 0.64, 0.46), "slate": (0.36, 0.41, 0.47),
           "terracotta": (0.62, 0.36, 0.24), "sage": (0.55, 0.62, 0.55),
-          "stone": (0.55, 0.47, 0.37), "granite": (0.45, 0.44, 0.42)}
+          "stone": (0.40, 0.32, 0.23), "granite": (0.29, 0.28, 0.27)}
 CLASSIC_STYLES = ("stone", "granite")   # the classic facades' walls (window type 3)
 CLASSIC_SHARE = 0.15                    # share of the mixed and outer buildings with a classic facade
 URBAN = ("tile", "white", "concrete", "brick", "dark", "cream", "red_brick", "sand", "slate", "terracotta", "sage")
