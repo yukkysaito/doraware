@@ -179,12 +179,16 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   `$DORAWARE_CACHE_DIR/models/facades`): the urban buildings' walls (mixed, outer belt and downtown,
   not glass curtain walls or houses) lay out their window bays per wall: as many whole 3 m bays as
   fit, centred on it (`meshkit.facade_u`, encoded in the walls' u), with a window type per building
-  (narrow, wide or ribbon; materials `urban_<style>_<type>`). The facade shader draws the windows
+  (narrow, wide or ribbon; materials `urban_<style>_<type>`; 15 % of the mixed and outer buildings get a
+  classic stone facade instead: type 3 in stone or granite, tall windows over an arcade, a heavier
+  cornice). The facade shader draws the windows
   in those bays (corners and short walls stay plain), and the GUI sets the trims on them
-  (`furniture.json` `facades`, instanced within 180 m, tinted to the wall): narrow windows get a
+  (`furniture.json` `facades`, instanced in 60 m chunks drawn within 180 m of them, tinted to the wall): narrow windows get a
   moulded surround, sill and hood; wide ones a slim frame, a metal sill and a band at the slab; ribbon
-  windows spandrel bands and fins between the bays; the ground floor's shop fronts pilasters, the
-  fascia's ledges, a stall riser and a head frame. They stand out of the wall (up to 0.3 m) and cast
+  windows spandrel bands and fins between the bays; classic windows an architrave, a pediment, a sill on
+  corbels, pilasters with capitals and a string course; the ground floor's shop fronts pilasters, the
+  fascia's ledges, a stall riser and a head frame, or (classic facades) an arcade: rusticated piers,
+  arches with keystones, an entablature and a cornice. They stand out of the wall (up to 0.3 m) and cast
   shadows; the glass and the reveals stay the shader's. Without the models the windows are the
   shader's alone.
 * **Street props** (optional, built the same way by `tools/blender/make_props.py` into
@@ -236,7 +240,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights (Blender models) with banners on the arterials, bollards at the crosswalks, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, fire hydrants, air conditioner units, awnings, signboards, vending machines (hydrants, units and bins as CC0 scanned models when downloaded) |
-| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours and towers in six forms (setbacks, chamfered and rounded corners, crowns with spires, twisting glass towers), photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment; window surrounds, sills, hoods, bands, fins and shop front pilasters modelled in Blender (no modelled ornaments beyond those, no photo-textured facades) |
+| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours and towers in six forms (setbacks, chamfered and rounded corners, crowns with spires, twisting glass towers), photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment; window surrounds, sills, hoods, bands, fins, shop front pilasters and classic stone facades (pediments, pilasters, arcades) modelled in Blender (no modelled ornaments beyond those, no photo-textured facades) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
 | Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis modelled in Blender (with Blender; else lofted procedural bodies); box trucks and buses; scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |
 | Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |

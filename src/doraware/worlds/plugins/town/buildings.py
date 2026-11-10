@@ -33,7 +33,10 @@ STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (
           "cream": (0.86, 0.80, 0.66), "house_white": (0.88, 0.87, 0.84), "house_beige": (0.80, 0.72, 0.60),
           "house_grey": (0.62, 0.62, 0.61), "house_brown": (0.52, 0.40, 0.31),
           "red_brick": (0.45, 0.20, 0.13), "sand": (0.76, 0.64, 0.46), "slate": (0.36, 0.41, 0.47),
-          "terracotta": (0.62, 0.36, 0.24), "sage": (0.55, 0.62, 0.55)}
+          "terracotta": (0.62, 0.36, 0.24), "sage": (0.55, 0.62, 0.55),
+          "stone": (0.55, 0.47, 0.37), "granite": (0.45, 0.44, 0.42)}
+CLASSIC_STYLES = ("stone", "granite")   # the classic facades' walls (window type 3)
+CLASSIC_SHARE = 0.15                    # share of the mixed and outer buildings with a classic facade
 URBAN = ("tile", "white", "concrete", "brick", "dark", "cream", "red_brick", "sand", "slate", "terracotta", "sage")
 HOUSES = ("house_white", "house_beige", "house_grey", "house_brown")
 ROOFS = {"flat": (0.42, 0.43, 0.44), "tile_roof": (0.24, 0.26, 0.30), "rooftop": (0.66, 0.67, 0.68)}
@@ -51,7 +54,8 @@ BIKE_SHARE = 0.3               # share of the mixed and residential buildings wi
 AIRCON_SHARE = 0.5             # share of the buildings with air conditioner units on the street side
 STOREY = 3.2              # [m] (the GUI's facade storeys)
 BAY = 3.0                 # [m] window bays of the urban facades (facade.gdshader's default bay)
-WINDOWS = 3               # window types of the urban facades: narrow, wide, ribbon (facade.gdshader)
+WINDOWS = 4               # window types of the urban facades: narrow, wide, ribbon, classic (facade.gdshader)
+CLASSIC = 3               # the classic window type: tall windows with pediments, an arcade below
 FORMS = ("box", "setback", "chamfer", "round", "twist", "crown")   # downtown towers' shapes
 TWIST_SLAB = 3.8          # [m] a twisting tower's floors (slabs turned a little each)
 
@@ -254,7 +258,9 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         wall = f"wall_{bd.style}"
         grid = None
         if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and bd.style != "glass":
-            windows = wrng.randrange(WINDOWS)          # urban: bays laid out per wall, trims by the GUI
+            windows = wrng.randrange(CLASSIC)          # urban: bays laid out per wall, trims by the GUI
+            if bd.kind in ("mixed", "outer") and wrng.random() < CLASSIC_SHARE:
+                windows, bd.style = CLASSIC, wrng.choice(CLASSIC_STYLES)   # a classic stone facade
             wall, grid = facade_material(bd.style, windows), BAY
         top = z + bd.height
         if bd.podium is not None:
@@ -282,9 +288,10 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         if form == "twist":
             continue
         if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and bd.style != "glass":
-            band = roof.buffer(CORNICE[0], join_style="mitre").difference(roof)
+            depth, height = (0.7, 0.9) if grid and windows == CLASSIC else CORNICE   # classic: heavier
+            band = roof.buffer(depth, join_style="mitre").difference(roof)
             for g in getattr(band, "geoms", [band]):                 # a cornice under the parapet
-                mesh.prism("cornice", "cornice", g, top - CORNICE[1], top)
+                mesh.prism("cornice", "cornice", g, top - height, top)
         rim = roof.difference(roof.buffer(-0.35, join_style="mitre"))
         if not rim.is_empty:                                     # parapet
             for g in getattr(rim, "geoms", [rim]):

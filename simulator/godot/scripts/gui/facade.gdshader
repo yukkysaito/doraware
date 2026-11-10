@@ -19,7 +19,7 @@ uniform float glazing = 0.0;     // 0: punched windows, 1: a glass curtain wall 
 uniform float lit = 0.0;         // night: share of the windows lit from inside
 uniform float shopfront = 1.0;   // 1: the ground floor is a shop front (houses: 0)
 uniform float grid = 0.0;        // 1: bays from UV.x: FACADE_ROW * n + bay + (position - margin)
-uniform float windows = -1.0;    // the window type (0 narrow, 1 wide, 2 ribbon); < 0: per wall plane
+uniform float windows = -1.0;    // the window type (0 narrow, 1 wide, 2 ribbon, 3 classic); < 0: per plane
 const float FACADE_ROW = 1000.0; // meshkit.FACADE_ROW
 uniform float use_tex = 0.0;               // photo texture (world_view.gd textures): tinted to base_color
 uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -67,11 +67,14 @@ void fragment() {
 
 	// the opening: window types per wall plane (narrow, wide, ribbon); shop fronts and curtain walls
 	float wtype = windows >= 0.0 ? windows : floor(plane * 3.0);
+	bool classic = wtype > 2.5;     // type 3: a classic stone facade (tall windows, an arcade below)
 	float side = mix(mix(0.22, 0.12, step(1.0, wtype)), 0.03, step(2.0, wtype));
 	side = mix(side, 0.03, glazing);
 	float bottom = mix(0.30, 0.12, glazing);
 	float top = mix(0.80, 0.95, glazing);
-	if (shop) { side = 0.04; bottom = 0.04; top = 0.78; }
+	if (classic) { side = 0.27; bottom = 0.22; top = 0.76; }
+	if (shop && classic) { side = 0.14; bottom = 0.04; top = 0.80; }
+	else if (shop) { side = 0.04; bottom = 0.04; top = 0.78; }
 	else if (ground) { bottom = 0.18; top = 0.82; }
 	float open = band(f.x, side, 1.0 - side, 0.015) * band(f.y, bottom, top, 0.015);
 	open *= vertical * step(0.6, h) * bays_here;
@@ -130,7 +133,7 @@ void fragment() {
 	vec3 wall = wall_tint * slab * (0.96 + 0.06 * hash(cell * 0.37)) * (1.0 - 0.10 * joint * vertical);
 	wall = mix(wall, wall_color * 1.18 + 0.05, sill);
 	// the shop fascia (sign band) over the shop front, coloured per wall plane
-	float fascia = shop ? band(f.y, 0.82, 0.97, 0.01) * vertical : 0.0;
+	float fascia = (shop && !classic) ? band(f.y, 0.82, 0.97, 0.01) * vertical : 0.0;
 	vec3 sign_col = vec3(hash(vec2(plane, 1.0)), hash(vec2(plane, 2.0)), hash(vec2(plane, 3.0)));
 	sign_col = mix(vec3(0.85), sign_col, 0.75);
 	wall = mix(wall, sign_col, fascia);

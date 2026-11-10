@@ -278,7 +278,8 @@ def test_urban_facades_lay_out_whole_bays_per_wall(town):
     p, net, lay = town
     mesh = Builder()
     _, _, facades = building_meshes(plan_buildings(lay.blocks, p.seed), mesh, p.seed)
-    assert facades and all(r[8] >= 1 and 0 <= r[6] <= 2 and r[5] > r[4] for r in facades)
+    assert facades and all(r[8] >= 1 and 0 <= r[6] <= 3 and r[5] > r[4] for r in facades)
+    assert any(r[6] == 3 for r in facades)                     # some classic facades
     for r in facades:
         ln = float(np.hypot(r[2] - r[0], r[3] - r[1]))
         assert r[8] * BAY + 2 * r[7] == pytest.approx(ln)

@@ -611,7 +611,8 @@ func _instance_model(spec: Dictionary, xfs: Array) -> bool:
 
 
 ## --------------------------------------------------------------- facades
-## Urban facades: the Blender trims of `doraware world assets` (facade_window_<type>, facade_shop;
+## Urban facades: the Blender trims of `doraware world assets` (facade_window_<type>, facade_shop,
+## facade_shop_classic;
 ## tools/blender/make_facades.py) on every whole bay the facade shader draws a window in (rows:
 ## [x0, z0, x1, z1, bottom, top, window type, margin, bays, r, g, b], the wall from its start to its
 ## end facing right of that, as meshkit.facade_u lays the bays out), each storey where the trim fits
@@ -628,7 +629,7 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 		return
 	var parts := {}            # kind -> [[mesh, local transform, tinted], ...]
 	var extent := {}           # kind -> Vector2(lowest, highest) [m] above the storey's floor
-	for kind in ["window_0", "window_1", "window_2", "shop"]:
+	for kind in ["window_0", "window_1", "window_2", "window_3", "shop", "shop_classic"]:
 		var spec: Dictionary = models.get("facade_" + kind, {})
 		if spec.is_empty():
 			return
@@ -656,7 +657,9 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 		var wall := Color(float(r[9]), float(r[10]), float(r[11]))
 		var tint := wall.lerp(Color(0.70, 0.68, 0.64), 0.55)   # linear, as the wall colours
 		for j in range(int(floor(bottom / FACADE_STOREY)), int(ceil(top / FACADE_STOREY)) + 1):
-			var kind := "shop" if j == 0 else "window_%d" % int(r[6])
+			var kind := "window_%d" % int(r[6])
+			if j == 0:                       # the ground floor: a shop front (classic facades: an arcade)
+				kind = "shop_classic" if int(r[6]) == 3 else "shop"
 			var y := j * FACADE_STOREY
 			var e: Vector2 = extent[kind]
 			if y + e.x < bottom - 0.2 or y + e.y > top + 0.02:
@@ -670,6 +673,10 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 				chunks[key][2].append(tint)
 	for key in chunks:
 		var c: Array = chunks[key]
+		var centre := Vector3.ZERO                 # the chunk's node there: its visibility range counts from it
+		for xf in c[1]:
+			centre += (xf as Transform3D).origin
+		centre /= float(c[1].size())
 		for p in parts[c[0]]:
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -677,11 +684,13 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 			mm.mesh = p[0]
 			mm.instance_count = c[1].size()
 			for i in c[1].size():
-				mm.set_instance_transform(i, (c[1][i] as Transform3D) * (p[1] as Transform3D))
+				var xf: Transform3D = c[1][i]
+				mm.set_instance_transform(i, Transform3D(xf.basis, xf.origin - centre) * (p[1] as Transform3D))
 				if p[2]:
 					mm.set_instance_color(i, c[2][i])
 			var mi := MultiMeshInstance3D.new()
 			mi.multimesh = mm
+			mi.position = centre
 			if p[2]:
 				mi.material_override = trim_mat
 			mi.visibility_range_end = FACADE_RANGE

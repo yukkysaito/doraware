@@ -2,8 +2,9 @@
 
     blender --background --python tools/blender/make_facades.py -- OUT_DIR [KIND ...]
 
-writes OUT_DIR/<kind>.glb for window_0, window_1, window_2 (the facade shader's narrow, wide
-and ribbon windows) and shop (a ground floor shop front); `doraware world assets` runs it when
+writes OUT_DIR/<kind>.glb for window_0, window_1, window_2, window_3 (the facade shader's narrow,
+wide, ribbon and classic windows), shop (a ground floor shop front) and shop_classic (the classic
+facades' arcade); `doraware world assets` runs it when
 Blender is installed. Each is one bay of a storey (BAY wide, STOREY high) of what stands out of
 the wall round the opening that facade.gdshader draws there (its glass and reveals stay the
 shader's): surrounds, sills, hoods, bands, fins, pilasters and the fascia's ledges, with
@@ -11,6 +12,7 @@ bevelled edges that catch the light. Axes (glTF): +X along the wall, +Y up, +Z o
 the origin on the wall at the bottom of the bay's middle. Nodes: trim (tinted by the GUI to the
 building) and metal (dark anodised).
 """
+import math
 import sys
 
 import bmesh
@@ -21,7 +23,9 @@ BAY, STOREY = 3.0, 3.2               # [m] facade.gdshader: bay, storey (meshkit
 SIDE = {"window_0": 0.22, "window_1": 0.12, "window_2": 0.03}
 BOTTOM, TOP = 0.30, 0.80             # upper floors
 SHOP = dict(side=0.04, bottom=0.04, top=0.78, fascia=(0.82, 0.97))
-KINDS = ("window_0", "window_1", "window_2", "shop")
+CLASSIC = dict(side=0.27, bottom=0.22, top=0.76)                 # type 3 upper floors
+ARCADE = dict(side=0.14, bottom=0.04, top=0.80)                  # type 3 ground floor
+KINDS = ("window_0", "window_1", "window_2", "window_3", "shop", "shop_classic")
 
 
 def clear_scene():
@@ -49,8 +53,33 @@ class Part:
         if x1 - x0 > 1e-3 and y1 - y0 > 1e-3 and out > 1e-3:
             self.boxes.append((x0, x1, y0, y1, out, bevel))
 
+    def slab(self, points, out):
+        """A flat shape in the wall's plane (x along, y up; counter-clockwise) standing ``out``."""
+        self.boxes.append(("slab", [tuple(p) for p in points], out))
+
     def build(self):
         if not self.boxes:
+            return None
+        slabs = [b for b in self.boxes if b[0] == "slab"]
+        self.boxes = [b for b in self.boxes if b[0] != "slab"]
+        extra = []
+        for _, pts, out in slabs:
+            bm = bmesh.new()
+            front = [bm.verts.new((x, -out, y)) for x, y in pts]
+            back = [bm.verts.new((x, 0.0, y)) for x, y in pts]
+            bm.faces.new(front[::-1])
+            n = len(pts)
+            for i in range(n):
+                j = (i + 1) % n
+                bm.faces.new([front[i], front[j], back[j], back[i]])
+            bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+            me = bpy.data.meshes.new("slab")
+            bm.to_mesh(me)
+            bm.free()
+            ob = bpy.data.objects.new("slab", me)
+            bpy.context.scene.collection.objects.link(ob)
+            extra.append(ob)
+        if not self.boxes and not extra:
             return None
         objs = []
         for x0, x1, y0, y1, out, bevel in self.boxes:
@@ -72,6 +101,7 @@ class Part:
             bpy.context.view_layer.objects.active = ob
             bpy.ops.object.modifier_apply(modifier="bevel")
             objs.append(ob)
+        objs += extra
         bpy.ops.object.select_all(action="DESELECT")
         for ob in objs:
             ob.select_set(True)
@@ -118,6 +148,49 @@ def window(kind, trim, metal):
         metal.box(-ox, ox, y0 - 0.03, y0, 0.05, bevel=0.005)
 
 
+def classic_window(trim):
+    """Type 3: an architrave round a tall window, a pediment over it, a sill on corbels; pilasters
+    with capitals at the bay's edges (halves) and a string course at the slab."""
+    ox = BAY / 2.0 - CLASSIC["side"] * BAY
+    y0, y1 = CLASSIC["bottom"] * STOREY, CLASSIC["top"] * STOREY
+    w = 0.14
+    trim.box(-ox - w, -ox, y0, y1 + w, 0.06)
+    trim.box(ox, ox + w, y0, y1 + w, 0.06)
+    trim.box(-ox, ox, y1, y1 + w, 0.06)
+    trim.box(-ox - w - 0.08, ox + w + 0.08, y1 + w, y1 + w + 0.07, 0.15)            # the pediment's ledge
+    b = ox + w + 0.06
+    trim.slab([(-b, y1 + w + 0.07), (b, y1 + w + 0.07), (0.0, y1 + w + 0.45)], 0.12)   # the pediment
+    trim.box(-ox - w - 0.06, ox + w + 0.06, y0 - 0.10, y0, 0.15)                     # sill
+    for x in (-ox, ox - 0.12):                                                      # corbels under it
+        trim.box(x, x + 0.12, y0 - 0.32, y0 - 0.10, 0.11, bevel=0.01)
+    for x in (-BAY / 2.0, BAY / 2.0 - 0.13):                                        # pilasters (halves)
+        trim.box(x, x + 0.13, 0.16, STOREY - 0.22, 0.10)
+        trim.box(x - (0.03 if x < 0 else 0.0), x + 0.13 + (0.0 if x < 0 else 0.03), STOREY - 0.22,
+                 STOREY - 0.08, 0.15)                                                # capitals
+    trim.box(-BAY / 2.0, BAY / 2.0, 0.0, 0.16, 0.09)                                 # string course
+
+
+def arcade(trim):
+    """Type 3's ground floor: rusticated piers between arches (spandrels fill the opening's top
+    corners round the arch), a keystone, an entablature and a cornice over it."""
+    ox = BAY / 2.0 - ARCADE["side"] * BAY
+    y1 = ARCADE["top"] * STOREY
+    yc = y1 - ox                                                                    # the arch's centre
+    for x in (-BAY / 2.0, ox):                                                      # rusticated piers
+        y = 0.0
+        while y < y1 - 0.05:
+            trim.box(x, x + (BAY / 2.0 - ox), y, min(y + 0.37, y1), 0.13, bevel=0.02)
+            y += 0.41
+    for sgn in (-1.0, 1.0):                                                         # spandrels
+        arc = [(sgn * ox * math.cos(math.radians(a)), yc + ox * math.sin(math.radians(a)))
+               for a in range(0, 91, 10)]
+        pts = arc + [(0.0, y1), (sgn * ox, y1)]
+        trim.slab(pts if sgn < 0 else pts[::-1], 0.05)
+    trim.slab([(-0.11, y1 - 0.28), (0.11, y1 - 0.28), (0.16, y1 + 0.06), (-0.16, y1 + 0.06)], 0.12)  # keystone
+    trim.box(-BAY / 2.0, BAY / 2.0, y1 + 0.06, STOREY - 0.12, 0.14)                 # entablature
+    trim.box(-BAY / 2.0, BAY / 2.0, STOREY - 0.12, STOREY + 0.02, 0.26)             # cornice
+
+
 def shop(trim, metal):
     ox = BAY / 2.0 - SHOP["side"] * BAY
     y1 = SHOP["top"] * STOREY
@@ -137,6 +210,10 @@ def build(kind, out_dir):
     metal = Part("metal", material("metal", (0.10, 0.11, 0.12), 0.6, 0.38))
     if kind == "shop":
         shop(trim, metal)
+    elif kind == "shop_classic":
+        arcade(trim)
+    elif kind == "window_3":
+        classic_window(trim)
     else:
         window(kind, trim, metal)
     for p in (trim, metal):

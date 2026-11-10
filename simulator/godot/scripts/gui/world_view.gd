@@ -371,7 +371,7 @@ static func _wall_role(name: String) -> String:
 	var style := name.trim_prefix("wall_")
 	if style in ["brick", "red_brick", "terracotta"]:
 		return "brick"
-	if style in ["concrete", "dark", "slate"]:
+	if style in ["concrete", "dark", "slate", "granite", "stone"]:
 		return "concrete"
 	if style == "tile":
 		return "tiles"
