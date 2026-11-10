@@ -584,7 +584,9 @@ deck is above it the deck slab (at least 0.3 m) closes it. The cut covers 61,431
   (`scripts/gui/facade.gdshader`), the painted terrain and road surfaces a fine grain
   (a detail layer), the car model is pitched on grades and the driven path follows
   the ground. City worlds use filmic (AgX) tone mapping, screen-space ambient
-  occlusion and indirect light, a brighter sun, 260 m shadows and distance haze;
+  occlusion and indirect light, a brighter sun, 260 m shadows and distance haze, exposed a little
+  under the default with more contrast (deep shade, haze on distant buildings: closer to CARLA's
+  Town10HD through the same cameras);
   parking and road scenes keep linear tone mapping so the overlay colours match the
   legend. Headless runs never load the meshes.
 

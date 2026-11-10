@@ -191,7 +191,7 @@ func _apply_environment() -> void:
 			if m == null:
 				continue
 			var n := m.resource_name
-			if m is ShaderMaterial and n.begins_with("wall_"):
+			if m is ShaderMaterial and (n.begins_with("wall_") or n.begins_with("urban_")):
 				(m as ShaderMaterial).set_shader_parameter("lit", night)
 			elif m is ShaderMaterial and (n == "road_sidewalk" or n == "ground_paving" or n == "road_carriageway"
 					or n == "road_parking"):
@@ -244,12 +244,12 @@ func _lot_look() -> void:
 func _city_look() -> void:
 	var e := env_res
 	e.tonemap_mode = Environment.TONE_MAPPER_AGX
-	e.tonemap_exposure = 1.05
+	e.tonemap_exposure = 0.92
 	e.glow_intensity = 0.25
 	e.glow_hdr_threshold = 2.5          # bloom only on real highlights, not on a sunlit roof
 	e.adjustment_enabled = true
-	e.adjustment_contrast = 1.12
-	e.adjustment_saturation = 1.05
+	e.adjustment_contrast = 1.2
+	e.adjustment_saturation = 1.08
 	e.ambient_light_color = Color(0.66, 0.67, 0.70)
 	e.ambient_light_sky_contribution = 0.35    # shade between buildings: grey, not sky blue
 	e.ssao_radius = 2.5
@@ -263,14 +263,14 @@ func _city_look() -> void:
 	e.sdfgi_energy = 0.9
 	e.ssil_radius = 6.0
 	e.ssil_intensity = 0.6
-	e.ambient_light_energy = 0.8
-	e.fog_density = 0.00015
+	e.ambient_light_energy = 0.6
+	e.fog_density = 0.0004
 	e.fog_light_color = Color(0.70, 0.76, 0.84)
-	e.fog_aerial_perspective = 0.4
+	e.fog_aerial_perspective = 0.7
 	e.fog_sky_affect = 0.15            # haze on the buildings, not a uniform sky (the sky would be all fog)
 	e.ssr_enabled = true               # reflections of the street in glass and paint (Forward+ only)
 	e.ssr_max_steps = 48
-	sun.light_energy = 2.4
+	sun.light_energy = 2.7
 	sun.light_color = Color(1.0, 0.95, 0.86)
 	sun.rotation = Vector3(deg_to_rad(-38), deg_to_rad(-42), 0)
 	sun.shadow_blur = 1.0
