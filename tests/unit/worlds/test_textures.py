@@ -78,3 +78,18 @@ def test_car_models_are_built_with_blender_once_per_script_version(tmp_path, mon
     assert all(m["path"].endswith(".glb") for m in cars.values())
     (textures.vehicles_dir(tmp_path) / "script.sha").write_text("older\n")
     assert textures.build_vehicles(tmp_path, log=log.append, run=run) == len(textures.VEHICLE_KINDS)  # rebuilt
+
+
+def test_facade_trims_are_built_with_blender_like_the_cars(tmp_path, monkeypatch):
+    runs = []
+
+    def run(cmd, **kw):
+        runs.append(cmd)
+        for kind in cmd[cmd.index("--") + 2:]:
+            (Path(cmd[cmd.index("--") + 1]) / f"{kind}.glb").write_bytes(b"glb")
+    monkeypatch.setattr("shutil.which", lambda exe: "/usr/bin/blender")
+    assert textures.build_facades(tmp_path, log=[].append, run=run) == len(textures.FACADE_KINDS)
+    assert runs[0][3] == str(textures.FACADE_SCRIPT)
+    assert textures.build_facades(tmp_path, log=[].append, run=run) == 0                    # cached
+    trims = {r for r in textures.models(tmp_path) if r.startswith("facade_")}
+    assert trims == {f"facade_{k}" for k in textures.FACADE_KINDS}

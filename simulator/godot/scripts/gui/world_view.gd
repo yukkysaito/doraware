@@ -298,7 +298,7 @@ static func _load_gltf(path: String) -> Node3D:
 			if not done.has(m):
 				_sharpen(m)
 				var mn := m.resource_name
-				if mn.begins_with("wall_"):
+				if mn.begins_with("wall_") or mn.begins_with("urban_"):
 					done[m] = _facade(m)
 				elif mn.begins_with("marking_"):
 					done[m] = _paint(m)
@@ -407,11 +407,20 @@ static func _terrain(m: BaseMaterial3D) -> Material:
 
 
 ## Walls without a photo texture: procedural storeys, framed windows and shop fronts (facade.gdshader);
-## generated worlds name glass curtain walls (wall_glass) and houses (wall_house_*).
+## generated worlds name glass curtain walls (wall_glass) and houses (wall_house_*); a town's urban
+## walls are urban_<style>_<window type>, their bays laid out per wall (UV.x, meshkit.facade_u).
 static func _facade(m: BaseMaterial3D) -> Material:
 	var sm := ShaderMaterial.new()
 	sm.shader = FACADE
 	sm.set_shader_parameter("wall_color", m.albedo_color)
+	var name := m.resource_name
+	if name.begins_with("urban_"):
+		var k := name.rfind("_")
+		sm.set_shader_parameter("grid", 1.0)
+		sm.set_shader_parameter("windows", float(name.substr(k + 1).to_int()))
+		sm.resource_name = name
+		_apply_texture(sm, _wall_role("wall_" + name.substr(6, k - 6)))
+		return sm
 	if m.resource_name == "wall_glass":
 		sm.set_shader_parameter("glazing", 1.0)
 		sm.set_shader_parameter("storey", 3.8)

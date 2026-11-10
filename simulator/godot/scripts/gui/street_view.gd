@@ -119,6 +119,7 @@ func build(furniture: Dictionary, night := false, models: Dictionary = {}) -> vo
 		_build_signal(s)
 	_build_bicycles(furniture.get("bicycles", []))
 	_build_props(furniture, models)
+	_build_facades(furniture.get("facades", []), models)
 
 
 func _process(delta: float) -> void:
@@ -538,6 +539,106 @@ func _instance_model(spec: Dictionary, xfs: Array) -> bool:
 		add_child(inst)
 	scene.free()
 	return true
+
+
+## --------------------------------------------------------------- facades
+## Urban facades: the Blender trims of `doraware world assets` (facade_window_<type>, facade_shop;
+## tools/blender/make_facades.py) on every whole bay the facade shader draws a window in (rows:
+## [x0, z0, x1, z1, bottom, top, window type, margin, bays, r, g, b], the wall from its start to its
+## end facing right of that, as meshkit.facade_u lays the bays out), each storey where the trim fits
+## on the wall; the ground floor is a shop front. Tinted to the wall, instanced per 60 m chunk and
+## drawn within FACADE_RANGE (farther, the shader's windows alone). Without the models: nothing.
+const FACADE_BAY := 3.0        # [m] buildings.BAY (facade.gdshader's bay)
+const FACADE_STOREY := 3.2     # [m] buildings.STOREY
+const FACADE_RANGE := 180.0    # [m]
+const FACADE_CHUNK := 60.0     # [m]
+
+
+func _build_facades(rows: Array, models: Dictionary) -> void:
+	if rows.is_empty():
+		return
+	var parts := {}            # kind -> [[mesh, local transform, tinted], ...]
+	var extent := {}           # kind -> Vector2(lowest, highest) [m] above the storey's floor
+	for kind in ["window_0", "window_1", "window_2", "shop"]:
+		var spec: Dictionary = models.get("facade_" + kind, {})
+		if spec.is_empty():
+			return
+		parts[kind] = _model_parts(str(spec.get("path", "")))
+		if parts[kind].is_empty():
+			return
+		var lo := INF
+		var hi := -INF
+		for p in parts[kind]:
+			var box: AABB = (p[1] as Transform3D) * (p[0] as Mesh).get_aabb()
+			lo = minf(lo, box.position.y)
+			hi = maxf(hi, box.end.y)
+		extent[kind] = Vector2(lo, hi)
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.vertex_color_use_as_albedo = true
+	trim_mat.roughness = 0.72
+	var chunks := {}           # "kind/cx/cz" -> [kind, transforms, colours]
+	for r in rows:
+		var a := Vector3(float(r[0]), 0.0, float(r[1]))
+		var b := Vector3(float(r[2]), 0.0, float(r[3]))
+		var d := (b - a).normalized()
+		var basis := Basis(d, Vector3.UP, Vector3(-d.z, 0.0, d.x))       # x along, z out of the wall
+		var bottom := float(r[4])
+		var top := float(r[5])
+		var wall := Color(float(r[9]), float(r[10]), float(r[11]))
+		var tint := wall.lerp(Color(0.70, 0.68, 0.64), 0.55)   # linear, as the wall colours
+		for j in range(int(floor(bottom / FACADE_STOREY)), int(ceil(top / FACADE_STOREY)) + 1):
+			var kind := "shop" if j == 0 else "window_%d" % int(r[6])
+			var y := j * FACADE_STOREY
+			var e: Vector2 = extent[kind]
+			if y + e.x < bottom - 0.2 or y + e.y > top + 0.02:
+				continue                     # the trim would stand off the wall
+			for k in int(r[8]):
+				var o := a + d * (float(r[7]) + (k + 0.5) * FACADE_BAY) + Vector3(0.0, y, 0.0)
+				var key := "%s/%d/%d" % [kind, int(floor(o.x / FACADE_CHUNK)), int(floor(o.z / FACADE_CHUNK))]
+				if not chunks.has(key):
+					chunks[key] = [kind, [], []]
+				chunks[key][1].append(Transform3D(basis, o))
+				chunks[key][2].append(tint)
+	for key in chunks:
+		var c: Array = chunks[key]
+		for p in parts[c[0]]:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_colors = p[2]
+			mm.mesh = p[0]
+			mm.instance_count = c[1].size()
+			for i in c[1].size():
+				mm.set_instance_transform(i, (c[1][i] as Transform3D) * (p[1] as Transform3D))
+				if p[2]:
+					mm.set_instance_color(i, c[2][i])
+			var mi := MultiMeshInstance3D.new()
+			mi.multimesh = mm
+			if p[2]:
+				mi.material_override = trim_mat
+			mi.visibility_range_end = FACADE_RANGE
+			add_child(mi)
+
+
+## The meshes of a glTF model: [[mesh, its transform in the model, tinted (a node named trim*)]].
+func _model_parts(path: String) -> Array:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	if doc.append_from_file(path, state) != OK:
+		push_error("street: cannot load model %s" % path)
+		return []
+	var scene: Node3D = doc.generate_scene(state)
+	var out := []
+	for mi in scene.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		var local := Transform3D()
+		var n: Node = m
+		while n != null and n != scene:
+			local = (n as Node3D).transform * local
+			n = n.get_parent()
+		var tinted := String(m.name).begins_with("trim") or String(m.get_parent().name).begins_with("trim")
+		out.append([m.mesh, local, tinted])
+	scene.free()
+	return out
 
 
 ## --------------------------------------------------------------- bicycles

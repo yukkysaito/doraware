@@ -12,10 +12,14 @@ poles are collision footprints like the buildings'.
      "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...],
      "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
      "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]], "hydrants": [[x, y, yaw]],
-     "aircons": [[x, y, z, yaw]]}
+     "aircons": [[x, y, z, yaw]],
+     "facades": [[x0, y0, x1, y1, z0, z1, windows, margin, bays, r, g, b]]}
 
 The GUI draws bicycles, hydrants, air conditioner units and the park's bins (as the CC0
-models of `doraware world assets` when downloaded, else simple shapes).
+models of `doraware world assets` when downloaded, else simple shapes). ``facades`` are the
+urban walls' rows of window bays (``buildings._facades``): the GUI sets window trims, sills
+and shop fronts on them (Blender models of `doraware world assets`) where the facade shader
+draws the windows.
 
 ``hedges`` are low clipped hedges in the arterials' tree strips, between neighbouring
 street trees (not across crosswalks, driveways or bus stops).

@@ -30,7 +30,8 @@ from shapely.ops import unary_union
 
 from doraware.worlds.gltf import Material
 from doraware.worlds.manifest import WorldManifest
-from doraware.worlds.plugins.town.buildings import DETAILS, ROOFS, STYLES, building_meshes, plan_buildings
+from doraware.worlds.plugins.town.buildings import (DETAILS, ROOFS, STYLES, WINDOWS, building_meshes, facade_material,
+                                                    plan_buildings)
 from doraware.worlds.plugins.town.furniture import furniture_footprints, furniture_meshes, plan_furniture
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_layout
 from doraware.worlds.plugins.town.markings import markings
@@ -63,6 +64,8 @@ MATERIALS = {
     "ground_garden": Material("ground_garden", (0.14, 0.20, 0.08, 1.0), 0.95),
     "ground_hedge": Material("ground_hedge", (0.06, 0.16, 0.04, 1.0), 0.95),
     **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
+    **{facade_material(k, w): Material(facade_material(k, w), (*v, 1.0), 0.85) for k, v in STYLES.items()
+       for w in range(WINDOWS)},
     **{f"roof_{k}": Material(f"roof_{k}", (*v, 1.0), 0.9) for k, v in ROOFS.items()},
     **{k: Material(k, (*v, 1.0), 0.6 if k.startswith("sign") else 0.85) for k, v in DETAILS.items()},
 }
@@ -111,10 +114,11 @@ class TownSource:
             ground.flat("ground_grass", island, KERB_HEIGHT)
         buildings = plan_buildings(layout.blocks, p.seed)
         bmesh = Builder()
-        bicycles, aircons = building_meshes(buildings, bmesh, p.seed)
+        bicycles, aircons, facades = building_meshes(buildings, bmesh, p.seed)
         furniture = plan_furniture(net, layout, p.seed)
         furniture["bicycles"] = bicycles          # parked in front of buildings (drawn by the GUI)
         furniture["aircons"] = aircons            # on the buildings' walls (drawn by the GUI)
+        furniture["facades"] = facades            # rows of window bays: trims by the GUI
         furniture_meshes(furniture, roads)
         log(f"  {len(buildings)} buildings, {len(furniture['trees'])} trees, {len(furniture['lights'])} street "
             f"lights, {len(furniture['signals'])} signal heads, {len(furniture['fences'])} guard fence runs, "

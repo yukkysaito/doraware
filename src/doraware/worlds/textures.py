@@ -102,10 +102,41 @@ def fetch_models(root: Optional[Path] = None, log: Callable[[str], None] = print
 
 VEHICLE_KINDS = ("sedan", "taxi", "kei", "minivan")
 VEHICLE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_vehicles.py"
+FACADE_KINDS = ("window_0", "window_1", "window_2", "shop")
+FACADE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_facades.py"
 
 
 def vehicles_dir(root: Optional[Path] = None) -> Path:
     return Path(root or cache_dir()) / "models" / "vehicles"
+
+
+def facades_dir(root: Optional[Path] = None) -> Path:
+    return Path(root or cache_dir()) / "models" / "facades"
+
+
+def _build_blender(script: Path, kinds, out: Path, what: str, without: str, log, blender: str, run) -> int:
+    """Build ``kinds`` with a Blender script (headless) into ``out`` if Blender is installed and
+    they are missing or were built by another version of the script; returns how many were
+    built (0 without Blender)."""
+    import hashlib
+    import shutil
+    import subprocess
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()[:16]
+    stamp = out / "script.sha"
+    current = stamp.is_file() and stamp.read_text().strip() == digest
+    missing = [k for k in kinds if not current or not (out / f"{k}.glb").is_file()]
+    if not missing:
+        return 0
+    exe = shutil.which(blender)
+    if exe is None:
+        log(f"  {what}: Blender not found, {without}")
+        return 0
+    out.mkdir(parents=True, exist_ok=True)
+    (run or subprocess.run)([exe, "--background", "--python", str(script), "--", str(out), *missing],
+                            check=True, capture_output=True)
+    stamp.write_text(digest + "\n")
+    log(f"  {what}: {', '.join(missing)} built with Blender")
+    return len(missing)
 
 
 def build_vehicles(root: Optional[Path] = None, log: Callable[[str], None] = print, blender: str = "blender",
@@ -113,26 +144,16 @@ def build_vehicles(root: Optional[Path] = None, log: Callable[[str], None] = pri
     """Build the passenger car models (tools/blender/make_vehicles.py, in Blender, headless)
     into the cache if Blender is installed and they are missing or were built by another
     version of the script; returns how many were built (0 without Blender)."""
-    import hashlib
-    import shutil
-    import subprocess
-    out = vehicles_dir(root)
-    digest = hashlib.sha256(VEHICLE_SCRIPT.read_bytes()).hexdigest()[:16]
-    stamp = out / "script.sha"
-    current = stamp.is_file() and stamp.read_text().strip() == digest
-    missing = [k for k in VEHICLE_KINDS if not current or not (out / f"{k}.glb").is_file()]
-    if not missing:
-        return 0
-    exe = shutil.which(blender)
-    if exe is None:
-        log("  vehicles: Blender not found, the GUI keeps its generated car bodies")
-        return 0
-    out.mkdir(parents=True, exist_ok=True)
-    (run or subprocess.run)([exe, "--background", "--python", str(VEHICLE_SCRIPT), "--", str(out), *missing],
-                            check=True, capture_output=True)
-    stamp.write_text(digest + "\n")
-    log(f"  vehicles: {', '.join(missing)} built with Blender")
-    return len(missing)
+    return _build_blender(VEHICLE_SCRIPT, VEHICLE_KINDS, vehicles_dir(root), "vehicles",
+                          "the GUI keeps its generated car bodies", log, blender, run)
+
+
+def build_facades(root: Optional[Path] = None, log: Callable[[str], None] = print, blender: str = "blender",
+                  run=None) -> int:
+    """Build the facade trims of the generated town (tools/blender/make_facades.py) as
+    ``build_vehicles`` does; without them the GUI draws the windows by the shader only."""
+    return _build_blender(FACADE_SCRIPT, FACADE_KINDS, facades_dir(root), "facades",
+                          "the GUI draws windows without trims", log, blender, run)
 
 
 def models(root: Optional[Path] = None) -> Dict[str, dict]:
@@ -148,6 +169,10 @@ def models(root: Optional[Path] = None) -> Dict[str, dict]:
         p = vehicles_dir(root) / f"{kind}.glb"
         if p.is_file():
             out[f"car_{kind}"] = {"path": str(p.resolve()), "centre": "", "exclude": []}
+    for kind in FACADE_KINDS:                          # the facade trims built with Blender
+        p = facades_dir(root) / f"{kind}.glb"
+        if p.is_file():
+            out[f"facade_{kind}"] = {"path": str(p.resolve()), "centre": "", "exclude": []}
     return out
 
 

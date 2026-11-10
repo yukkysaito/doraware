@@ -260,6 +260,34 @@ def test_buildings_stand_on_their_lots_apart_and_furniture_off_the_road(town):
     assert len([s for s in f["signals"] if s["kind"] == "pedestrian"]) == 2 * len(net.crosswalks)
 
 
+def test_urban_facades_lay_out_whole_bays_per_wall(town):
+    # each urban wall's u encodes its row of bays (centred, whole bays only) for the facade
+    # shader, and the GUI gets the same rows for the trims
+    from doraware.worlds.plugins.town.buildings import BAY, building_meshes
+    from doraware.worlds.plugins.town.meshkit import FACADE_ROW, Builder, facade_u
+    u0, n, margin = facade_u(10.0, 3.0)
+    assert n == 3 and margin == pytest.approx(0.5) and u0 == pytest.approx(FACADE_ROW * 3 + 3.0 - 0.5)
+    assert facade_u(2.0, 3.0)[1] == 0                          # shorter than a bay: none
+    p, net, lay = town
+    mesh = Builder()
+    _, _, facades = building_meshes(plan_buildings(lay.blocks, p.seed), mesh, p.seed)
+    assert facades and all(r[8] >= 1 and 0 <= r[6] <= 2 and r[5] > r[4] for r in facades)
+    for r in facades:
+        ln = float(np.hypot(r[2] - r[0], r[3] - r[1]))
+        assert r[8] * BAY + 2 * r[7] == pytest.approx(ln)
+    walls = [k for k in mesh.parts if k.startswith("urban_")]
+    assert walls
+    for k in walls:
+        for pos, _, nrm, uv in mesh.parts[k]:
+            if np.any(np.abs(nrm[:, 2]) > 0.5):
+                continue                                         # a parapet's top: not a wall
+            nb = np.floor(uv[:, 0] / FACADE_ROW + 1e-6)
+            x = uv[:, 0] - FACADE_ROW * nb - BAY                 # as facade.gdshader decodes it
+            ok = nb > 0
+            assert np.all(x[ok] > -BAY) and np.all(x[ok] < nb[ok] * BAY + BAY)
+            assert np.allclose(uv[:, 1], pos[:, 2])               # v: the height
+
+
 def test_generation_is_deterministic():
     a = to_json(build_network(TownParams.parse(SMALL)), build_layout(build_network(TownParams.parse(SMALL)))
                 .walkways_json())

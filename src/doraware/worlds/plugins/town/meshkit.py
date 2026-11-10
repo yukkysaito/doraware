@@ -41,6 +41,19 @@ def triangles_2d(poly: shapely.Polygon) -> Tuple[np.ndarray, np.ndarray]:
     return np.concatenate(pts), np.array(idx)
 
 
+FACADE_ROW = 1000.0    # [m] a facade's u: FACADE_ROW * (its number of whole bays) + its position (facade_u)
+
+
+def facade_u(length: float, bay: float) -> Tuple[float, int, float]:
+    """A wall's row of window bays: as many whole bays as fit, centred on it (a margin at
+    each end). Returns the u of its start, the number of bays n and the margin. Along the
+    wall u runs from there by the distance; the bays are the u - FACADE_ROW * n - bay in
+    [0, n * bay] (the GUI's facade.gdshader decodes it so; a wall shorter than a bay has none)."""
+    n = int(length // bay)
+    margin = (length - n * bay) / 2.0
+    return FACADE_ROW * n + bay - margin, n, margin
+
+
 class Builder:
     def __init__(self) -> None:
         self.parts: Dict[str, List[Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]]] = {}
@@ -63,8 +76,10 @@ class Builder:
             self.add(material, pos, t, nrm, v2 / uv_scale)
 
     def wall(self, material: str, ring: np.ndarray, z0: float, z1: float, outward: bool = True,
-             closed: bool = True, uv_scale: float = 1.0) -> None:
-        """Vertical quads along a ring (counter-clockwise ring: ``outward`` faces away from its inside)."""
+             closed: bool = True, uv_scale: float = 1.0, grid: Optional[float] = None) -> None:
+        """Vertical quads along a ring (counter-clockwise ring: ``outward`` faces away from its inside).
+        With ``grid`` (a window bay [m]) each wall's u is that of its own row of bays, centred on
+        it (see ``facade_u``), for the GUI's facades."""
         r = np.asarray(ring, float)[:, :2]
         if closed and np.allclose(r[0], r[-1]):
             r = r[:-1]
@@ -78,12 +93,18 @@ class Builder:
         n = np.column_stack([d[:, 1], -d[:, 0], np.zeros(len(d))]) / ln[:, None]   # right of travel: outward of a CCW ring
         if not outward:
             n = -n
-        u0 = np.concatenate([[0.0], np.cumsum(ln)[:-1]])
         k = len(a)
+        if grid:
+            u0 = np.array([facade_u(float(x), grid)[0] for x in ln])
+            u1 = u0 + ln
+            uv_scale = 1.0
+        else:
+            u0 = np.concatenate([[0.0], np.cumsum(ln)[:-1]])
+            u1 = u0 + ln
         pos = np.concatenate([np.column_stack([a, np.full(k, z0)]), np.column_stack([b, np.full(k, z0)]),
                               np.column_stack([b, np.full(k, z1)]), np.column_stack([a, np.full(k, z1)])])
-        uv = np.concatenate([np.column_stack([u0, np.full(k, z0)]), np.column_stack([u0 + ln, np.full(k, z0)]),
-                             np.column_stack([u0 + ln, np.full(k, z1)]), np.column_stack([u0, np.full(k, z1)])])
+        uv = np.concatenate([np.column_stack([u0, np.full(k, z0)]), np.column_stack([u1, np.full(k, z0)]),
+                             np.column_stack([u1, np.full(k, z1)]), np.column_stack([u0, np.full(k, z1)])])
         i = np.arange(k)
         q = [i, i + k, i + 2 * k, i + 3 * k]
         tris = np.concatenate([np.stack([q[0], q[1], q[2]], 1), np.stack([q[0], q[2], q[3]], 1)])
@@ -92,11 +113,11 @@ class Builder:
         self.add(material, pos, tris, np.tile(n, (4, 1)), uv / uv_scale)
 
     def prism(self, wall_mat: str, top_mat: Optional[str], poly: shapely.Polygon, z0: float, z1: float,
-              uv_scale: float = 1.0) -> None:
+              uv_scale: float = 1.0, grid: Optional[float] = None) -> None:
         poly = shapely.geometry.polygon.orient(poly, 1.0)
-        self.wall(wall_mat, np.asarray(poly.exterior.coords), z0, z1, True, uv_scale=uv_scale)
-        for h in poly.interiors:
-            self.wall(wall_mat, np.asarray(h.coords), z0, z1, True, uv_scale=uv_scale)   # CW hole: faces inward
+        self.wall(wall_mat, np.asarray(poly.exterior.coords), z0, z1, True, uv_scale=uv_scale, grid=grid)
+        for h in poly.interiors:                                       # CW hole: faces inward
+            self.wall(wall_mat, np.asarray(h.coords), z0, z1, True, uv_scale=uv_scale, grid=grid)
         if top_mat:
             self.flat(top_mat, poly, z1, uv_scale)
 

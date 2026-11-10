@@ -47,7 +47,7 @@ simulation uses.
 
 ```bash
 doraware world prepare town          # generate it (~1 s)
-doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models if Blender is installed (into the cache), used by the GUI
+doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models and facade trims if Blender is installed (into the cache), used by the GUI
 doraware drive town                  # drive among its traffic (spawn points: avenue, downtown, side_street, parking_lot)
 doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.pedestrians=600
 ```
@@ -171,11 +171,23 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   `$DORAWARE_CACHE_DIR/models/vehicles` (rebuilt when the script changes). The GUI draws the NPC cars
   and the ego vehicle (scaled to its size, front wheels steered) with them in the car's paint with
   panel gaps, its lamps and indicators lit as before; without them it keeps the lofted bodies.
+* **Facade trims** (optional, built the same way by `tools/blender/make_facades.py` into
+  `$DORAWARE_CACHE_DIR/models/facades`): the urban buildings' walls (mixed, outer belt and downtown,
+  not glass curtain walls or houses) lay out their window bays per wall: as many whole 3 m bays as
+  fit, centred on it (`meshkit.facade_u`, encoded in the walls' u), with a window type per building
+  (narrow, wide or ribbon; materials `urban_<style>_<type>`). The facade shader draws the windows
+  in those bays (corners and short walls stay plain), and the GUI sets the trims on them
+  (`furniture.json` `facades`, instanced within 180 m, tinted to the wall): narrow windows get a
+  moulded surround, sill and hood; wide ones a slim frame, a metal sill and a band at the slab; ribbon
+  windows spandrel bands and fins between the bays; the ground floor's shop fronts pilasters, the
+  fascia's ledges, a stall riser and a head frame. They stand out of the wall (up to 0.3 m) and cast
+  shadows; the glass and the reveals stay the shader's. Without the models the windows are the
+  shader's alone.
 * **Trees** (GUI): a dense darker core and leaf cards round it, the leaves cut out by a shader
   (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
   bounced off streets and walls) to SSAO, SSIL and SSR.
-* **Display** (GUI only): passenger cars (the ego and the traffic's sedans, kei cars, minivans and
-  taxis) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
+* **Display** (GUI only): without the car models, passenger cars (the ego and the traffic's sedans,
+  kei cars, minivans and taxis) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
   narrower than the body, wheel arches, glass with pillars and roof panel, trim band; paint with door,
   bonnet and boot gaps and a character line (`car_paint.gdshader`); five-spoke rims); trucks and buses
   are boxes with cabs. The lane map overlay (every lane's edges, also those of the connectors crossing
@@ -215,9 +227,9 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, fire hydrants, air conditioner units, awnings, signboards, vending machines (hydrants, units and bins as CC0 scanned models when downloaded) |
-| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours, photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment (no modelled depth or photo textures) |
+| Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours, photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment; window surrounds, sills, hoods, bands, fins and shop front pilasters modelled in Blender (no modelled ornaments beyond those, no photo-textured facades) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
-| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | lofted procedural sedans, kei cars, minivans, taxis; box trucks and buses; scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |
+| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis modelled in Blender (with Blender; else lofted procedural bodies); box trucks and buses; scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |
 | Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
@@ -238,7 +250,9 @@ cut out by a shader), its lighting global illumination (SDFGI) and its cars pane
 rims: the gaps are narrower, not closed. A side-by-side of CARLA's published images showed
 the same: the layout, markings, signals, furniture and traffic are
 there; CARLA's photo-textured facades and asphalt, its detailed foliage and its lighting are
-ahead. What is left to reach CARLA's level, in order: modelled facade ornaments; sculpted
+ahead. Since then the urban windows have modelled trims (surrounds, sills, hoods, bands, fins) and
+the cars are Blender models. What is left to reach CARLA's level, in order: richer facades
+(photo-textured or ornate, varied storeys and entrances); sculpted
 people;  cyclists on the carriageway; more camera types (depth, segmentation) and
 lens effects (distortion, motion blur, exposure); free-form curved roads, multi-lane roundabouts and
 other junction types.

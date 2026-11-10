@@ -24,7 +24,7 @@ import numpy as np
 import shapely
 
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, Block
-from doraware.worlds.plugins.town.meshkit import Builder
+from doraware.worlds.plugins.town.meshkit import Builder, facade_u
 
 # wall styles: linear base colours (the GUI draws storeys and windows: facade.gdshader)
 STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (0.58, 0.59, 0.60),
@@ -49,6 +49,8 @@ VENDING_SHARE = 0.2            # share of the buildings with some (in front of t
 BIKE_SHARE = 0.3               # share of the mixed and residential buildings with parked bicycles
 AIRCON_SHARE = 0.5             # share of the buildings with air conditioner units on the street side
 STOREY = 3.2              # [m] (the GUI's facade storeys)
+BAY = 3.0                 # [m] window bays of the urban facades (facade.gdshader's default bay)
+WINDOWS = 3               # window types of the urban facades: narrow, wide, ribbon (facade.gdshader)
 
 
 @dataclass
@@ -153,31 +155,65 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
     return out
 
 
-def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], List[list]]:
-    """The buildings' meshes; returns the parked bicycles in front of them and the air
-    conditioner units on their walls (drawn by the GUI)."""
+def facade_material(style: str, windows: int) -> str:
+    """The material of an urban facade: its wall style and window type (facade.gdshader)."""
+    return f"urban_{style}_{windows}"
+
+
+def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: str) -> List[list]:
+    """The rows of window bays of a prism's walls (as ``Builder.wall`` with ``grid=BAY`` lays
+    them out): [x0, y0, x1, y1, z0, z1, window type, margin, bays, r, g, b] per wall with a bay
+    (map frame, the wall from its start to its end, facing right of that; the wall colour)."""
+    out = []
+    poly = shapely.geometry.polygon.orient(poly, 1.0)
+    for ring in [poly.exterior, *poly.interiors]:
+        r = np.asarray(ring.coords)[:, :2]
+        for a, b in zip(r[:-1], r[1:]):
+            ln = float(np.hypot(*(b - a)))
+            _, n, margin = facade_u(ln, BAY)
+            if n:
+                out.append([float(a[0]), float(a[1]), float(b[0]), float(b[1]), z0, z1, windows, margin, n,
+                            *STYLES[style]])
+    return out
+
+
+def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], List[list],
+                                                                                    List[list]]:
+    """The buildings' meshes; returns the parked bicycles in front of them, the air
+    conditioner units on their walls and the urban facades' rows of window bays (drawn by
+    the GUI)."""
     rng = random.Random(seed * 31337)
     vrng = random.Random(seed * 52361)         # its own stream: the other details stay as they were
     brng = random.Random(seed * 71993)
     arng = random.Random(seed * 81131)
+    wrng = random.Random(seed * 91541)
     bikes: List[list] = []
     aircons: List[list] = []
+    facades: List[list] = []
     z = KERB_HEIGHT
     for bd in buildings:
         taken = _vending(mesh, bd, z, vrng)
         bikes += _bicycles(bd, brng, taken)
         aircons += _aircons(bd, KERB_HEIGHT, arng)
         wall = f"wall_{bd.style}"
+        grid = None
+        if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and bd.style != "glass":
+            windows = wrng.randrange(WINDOWS)          # urban: bays laid out per wall, trims by the GUI
+            wall, grid = facade_material(bd.style, windows), BAY
+        top = z + bd.height
         if bd.podium is not None:
             pod, ph = bd.podium
-            mesh.prism(wall, "roof_flat", pod, z, z + ph)
+            mesh.prism(wall, "roof_flat", pod, z, z + ph, grid=grid)
+            if grid:
+                facades += _facades(pod, z, z + ph, windows, bd.style)
             base = z + ph
         else:
             base = z
-        top = z + bd.height
         if bd.gable and _gable(mesh, bd.footprint, base, top, wall):
             continue
-        mesh.prism(wall, "roof_flat", bd.footprint, base, top)
+        mesh.prism(wall, "roof_flat", bd.footprint, base, top, grid=grid)
+        if grid:
+            facades += _facades(bd.footprint, base, top, windows, bd.style)
         _street_details(mesh, bd, z, rng)
         if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and bd.style != "glass":
             band = bd.footprint.buffer(CORNICE[0], join_style="mitre").difference(bd.footprint)
@@ -197,7 +233,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 if c.contains(shapely.Point(px, py)):
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
-    return bikes, aircons
+    return bikes, aircons, facades
 
 
 def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:

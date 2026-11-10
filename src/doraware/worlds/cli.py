@@ -66,16 +66,20 @@ def main(argv=None) -> int:
     for c in ("info", "path"):
         sub.add_parser(c).add_argument("name")
     sub.add_parser("assets", help="download the photo textures and prop models of generated worlds "
-                                  "(CC0, data/textures.yaml) and build the car models (Blender, if installed)")
+                                  "(CC0, data/textures.yaml) and build the car models and facade trims (Blender, if "
+                                  "installed)")
     a = ap.parse_args(argv)
     if a.cmd == "assets":
-        from doraware.worlds.textures import available, build_vehicles, definition, fetch, fetch_models, models
-        n = fetch() + fetch_models() + build_vehicles()
+        from doraware.worlds.textures import (available, build_facades, build_vehicles, definition, fetch,
+                                              fetch_models, models)
+        n = fetch() + fetch_models() + build_vehicles() + build_facades()
         d = definition()
         m = models()
         cars = [k for k in m if k.startswith("car_")]
+        trims = [k for k in m if k.startswith("facade_")]
         print(f"{n} downloaded or built; {len(available())} of {len(d['textures'])} textures, "
-              f"{len(m) - len(cars)} of {len(d.get('models') or {})} prop models and {len(cars)} car models available")
+              f"{len(m) - len(cars) - len(trims)} of {len(d.get('models') or {})} prop models, {len(cars)} car "
+              f"models and {len(trims)} facade trims available")
         return 0
     if a.cmd == "list":
         for n in available_worlds():

@@ -193,7 +193,9 @@ def world_request(directory, manifest) -> Dict:
             "bicycles": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("bicycles", [])],
             "hydrants": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("hydrants", [])],
             "bins": [[float(t[0]), float(-t[1]), 0.0] for t in f.get("bins", [])],
-            "aircons": [[float(t[0]), float(-t[1]), float(t[2]), _wrap(t[3])] for t in f.get("aircons", [])]}
+            "aircons": [[float(t[0]), float(-t[1]), float(t[2]), _wrap(t[3])] for t in f.get("aircons", [])],
+            "facades": [[float(t[0]), float(-t[1]), float(t[2]), float(-t[3]), *(float(v) for v in t[4:])]
+                        for t in f.get("facades", [])]}
     return {"name": manifest.name, "title": manifest.title,
             "layers": [{"kind": layer.kind, "file": str((directory / layer.file).resolve())}
                        for layer in manifest.layers],

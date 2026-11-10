@@ -6,7 +6,9 @@
 // glass with reflections and, behind some, blinds or curtains. Per wall plane: a
 // window type and wall joints (tiles or panels). The ground floor of urban buildings
 // is a shop front: tall glass in frames under a fascia (sign band) in a colour of the
-// wall plane. Horizontal faces keep the plain wall colour.
+// wall plane. Horizontal faces keep the plain wall colour. Generated towns' facades (`grid`)
+// lay their bays out per wall in UV.x (whole bays centred on it, meshkit.facade_u) with a
+// window type per building (`windows`), where the GUI sets trims and sills (street_view.gd).
 shader_type spatial;
 render_mode cull_disabled;   // PLATEAU wall orientation is not reliable (the glTF material is double sided)
 
@@ -16,6 +18,9 @@ uniform float bay = 3.0;         // [m]
 uniform float glazing = 0.0;     // 0: punched windows, 1: a glass curtain wall with mullions
 uniform float lit = 0.0;         // night: share of the windows lit from inside
 uniform float shopfront = 1.0;   // 1: the ground floor is a shop front (houses: 0)
+uniform float grid = 0.0;        // 1: bays from UV.x: FACADE_ROW * n + bay + (position - margin)
+uniform float windows = -1.0;    // the window type (0 narrow, 1 wide, 2 ribbon); < 0: per wall plane
+const float FACADE_ROW = 1000.0; // meshkit.FACADE_ROW
 uniform float use_tex = 0.0;               // photo texture (world_view.gd textures): tinted to base_color
 uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D tex_rough : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -24,6 +29,7 @@ uniform vec3 tex_mean = vec3(0.5);         // its mean colour (linear)
 
 varying vec3 wpos;
 varying vec3 wnrm;
+varying vec2 wuv;
 
 float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
@@ -37,22 +43,30 @@ float band(float x, float a, float b, float w) {
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	wuv = UV;
 }
 
 void fragment() {
 	vec3 n = normalize(wnrm);
 	float vertical = 1.0 - smoothstep(0.35, 0.65, abs(n.y));
 	vec3 t = normalize(cross(vec3(0.0, 1.0, 0.0), n + vec3(1e-4, 0.0, 1e-4)));
-	float u = dot(wpos, t);
+	float u = dot(wpos, t);         // along the wall in world space (wall texture, joints)
 	float h = wpos.y;
 	float plane = hash(vec2(floor(dot(wpos, n) * 0.5 + 0.25), floor(dot(t, vec3(3.1, 0.0, 7.3)) * 4.0)));
-	vec2 cell = vec2(floor(u / bay), floor(h / storey));
-	vec2 f = vec2(fract(u / bay), fract(h / storey));
+	float ub = u;                   // the bays' coordinate
+	float bays_here = 1.0;          // 0 outside the wall's whole bays
+	if (grid > 0.5) {
+		float nb = floor(wuv.x / FACADE_ROW + 1e-4);
+		ub = wuv.x - FACADE_ROW * nb - bay;
+		bays_here = step(-1e-3, ub) * step(ub, nb * bay + 1e-3);
+	}
+	vec2 cell = vec2(floor(ub / bay), floor(h / storey));
+	vec2 f = vec2(fract(ub / bay), fract(h / storey));
 	bool ground = cell.y < 0.5;
 	bool shop = ground && shopfront > 0.5 && glazing < 0.5;
 
 	// the opening: window types per wall plane (narrow, wide, ribbon); shop fronts and curtain walls
-	float wtype = floor(plane * 3.0);
+	float wtype = windows >= 0.0 ? windows : floor(plane * 3.0);
 	float side = mix(mix(0.22, 0.12, step(1.0, wtype)), 0.03, step(2.0, wtype));
 	side = mix(side, 0.03, glazing);
 	float bottom = mix(0.30, 0.12, glazing);
@@ -60,14 +74,14 @@ void fragment() {
 	if (shop) { side = 0.04; bottom = 0.04; top = 0.78; }
 	else if (ground) { bottom = 0.18; top = 0.82; }
 	float open = band(f.x, side, 1.0 - side, 0.015) * band(f.y, bottom, top, 0.015);
-	open *= vertical * step(0.6, h);
+	open *= vertical * step(0.6, h) * bays_here;
 
 	// depth: the glass sits `depth` behind the wall; where the view through the opening meets
 	// its reveal (the sides, the sill, the lintel) instead of the glass, the reveal shows
 	vec3 V = normalize(CAMERA_POSITION_WORLD - wpos);
 	float vn = max(abs(dot(V, n)), 0.15);
 	float depth = mix(0.2, 0.05, glazing);
-	vec2 gq = vec2(u, h) - vec2(dot(V, t), V.y) / vn * depth;
+	vec2 gq = vec2(ub, h) - vec2(dot(V, t), V.y) / vn * depth;
 	vec2 gcell = floor(gq / vec2(bay, storey));
 	vec2 fg = fract(gq / vec2(bay, storey));
 	float seen = step(0.5, 1.0 - length(gcell - cell)) * band(fg.x, side, 1.0 - side, 0.004) * band(fg.y, bottom, top, 0.004);
@@ -104,7 +118,7 @@ void fragment() {
 	vec2 jf = fract(vec2(u, h) / jg);
 	float joint = (1.0 - band(jf.x, 0.0, 1.0 - 0.012 / jg.x, 0.004) * band(jf.y, 0.0, 1.0 - 0.012 / jg.y, 0.004));
 	float sill = band(f.y, bottom - 0.035, bottom, 0.006) * band(f.x, side - 0.02, 1.0 - side + 0.02, 0.006)
-		* (1.0 - step(0.5, glazing)) * vertical * step(0.6, h) * (shop ? 0.0 : 1.0);
+		* (1.0 - step(0.5, glazing)) * vertical * step(0.6, h) * (shop ? 0.0 : 1.0) * bays_here;
 	vec3 wall_tint = wall_color;
 	float wall_rough = 0.86;
 	if (use_tex > 0.5) {                    // the photo's wall (plaster, brick, concrete, tiles), tinted
