@@ -100,7 +100,7 @@ def fetch_models(root: Optional[Path] = None, log: Callable[[str], None] = print
     return n
 
 
-VEHICLE_KINDS = ("sedan", "taxi", "kei", "minivan")
+VEHICLE_KINDS = ("sedan", "taxi", "kei", "minivan", "truck", "bus")
 VEHICLE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_vehicles.py"
 FACADE_KINDS = ("window_0", "window_1", "window_2", "window_3", "shop", "shop_classic")
 FACADE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_facades.py"

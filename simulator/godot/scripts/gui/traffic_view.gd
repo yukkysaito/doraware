@@ -364,8 +364,8 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	return {"wheels": wheels, "brake": brake, "ind_l": ind_l, "ind_r": ind_r, "r": r, "spin": 0.0}
 
 
-## A passenger car from its Blender model (tools/blender/make_vehicles.py): the paint (with
-## panel gaps) in the car's colour, lamps and indicators driven like the generated bodies',
+## A car, truck or bus from its Blender model (tools/blender/make_vehicles.py): the paint (cars:
+## with panel gaps) in the vehicle's colour, lamps and indicators driven like the generated bodies',
 ## the wheels spinning; {} if the model cannot be loaded.
 func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 	var kind := str(spec.get("kind", "sedan"))
@@ -386,7 +386,13 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 	var paint_c := _pick(PALETTE, k)
 	if kind == "taxi":
 		paint_c = [Color(0.03, 0.03, 0.035), Color(0.80, 0.62, 0.06), Color(0.10, 0.30, 0.18)][k % 3]
-	var paint := _car_paint(kind, paint_c, float(spec.length))
+	var paint: Material
+	if kind == "bus" or kind == "truck":        # their own panels (the passenger cars' gaps do not fit)
+		paint_c = Color(0.88, 0.88, 0.86) if kind == "bus" else \
+			[Color(0.88, 0.88, 0.86), Color(0.20, 0.35, 0.65), Color(0.12, 0.40, 0.20)][k % 3]
+		paint = _mat("paint_%s" % paint_c.to_html(), paint_c, 0.3, 0.45, true)
+	else:
+		paint = _car_paint(kind, paint_c, float(spec.length))
 	var out := {"wheels": [], "brake": [], "ind_l": [], "ind_r": [], "r": 0.3, "spin": 0.0}
 	for n in root.find_children("*", "", true, false):
 		var name := String(n.name)

@@ -174,7 +174,11 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   so the front camera sees out from inside the ego's roof, with its bonnet in the image's bottom) into
   `$DORAWARE_CACHE_DIR/models/vehicles` (rebuilt when the script changes). The GUI draws the NPC cars
   and the ego vehicle (scaled to its size, front wheels steered) with them in the car's paint with
-  panel gaps, its lamps and indicators lit as before; without them it keeps the lofted bodies.
+  panel gaps, its lamps and indicators lit as before; without them it keeps the lofted bodies. The
+  same script builds the box truck (a cab-over cab with a large windscreen, an aluminium box with ribs
+  and rear doors, side guards, dual rear wheels) and the city bus (a destination display over the
+  windscreen, a band of side windows, the doors on the kerb side, a roof air conditioner, a green
+  band), drawn in their colours as before.
 * **Facade trims** (optional, built the same way by `tools/blender/make_facades.py` into
   `$DORAWARE_CACHE_DIR/models/facades`): the urban buildings' walls (mixed, outer belt and downtown,
   not glass curtain walls or houses) lay out their window bays per wall: as many whole 3 m bays as
@@ -202,8 +206,8 @@ and contacts with them are collisions. The ground truth objects include it (ids 
 * **Display** (GUI only): without the car models, passenger cars (the ego and the traffic's sedans,
   kei cars, minivans and taxis) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
   narrower than the body, wheel arches, glass with pillars and roof panel, trim band; paint with door,
-  bonnet and boot gaps and a character line (`car_paint.gdshader`); five-spoke rims); trucks and buses
-  are boxes with cabs. The lane map overlay (every lane's edges, also those of the connectors crossing
+  bonnet and boot gaps and a character line (`car_paint.gdshader`); five-spoke rims); without the
+  models trucks and buses are boxes with cabs. The lane map overlay (every lane's edges, also those of the connectors crossing
   the junctions) is off over a world, which paints its own markings; `[M]` toggles it. The chase camera
   moves in front of buildings and of buses and trucks (not of cars and people passing between).
 * **Time of day and weather** (`simulation.environment`: `time_of_day` day / evening / night,
@@ -242,7 +246,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights (Blender models) with banners on the arterials, bollards at the crosswalks, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, fire hydrants, air conditioner units, awnings, signboards, vending machines (hydrants, units and bins as CC0 scanned models when downloaded) |
 | Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours and towers in six forms (setbacks, chamfered and rounded corners, crowns with spires, twisting glass towers), photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment; window surrounds, sills, hoods, bands, fins, shop front pilasters and classic stone facades (pediments, pilasters, arcades) modelled in Blender (no modelled ornaments beyond those, no photo-textured facades) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
-| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis modelled in Blender (with Blender; else lofted procedural bodies); box trucks and buses; scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |
+| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis, box trucks and city buses modelled in Blender (with Blender; else lofted procedural bodies and boxes); scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |
 | Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |

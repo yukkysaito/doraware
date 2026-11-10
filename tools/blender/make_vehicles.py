@@ -2,8 +2,9 @@
 
     blender --background --python tools/blender/make_vehicles.py -- OUT_DIR
 
-writes OUT_DIR/<kind>.glb for sedan, kei, minivan and taxi (`doraware world assets` runs it
-when Blender is installed). Each body is a cage of cross-sections along the car smoothed by
+writes OUT_DIR/<kind>.glb for sedan, kei, minivan, taxi, truck and bus (`doraware world assets`
+runs it when Blender is installed). The truck (a cab-over box truck) and the bus (a city bus) are
+rounded boxes with their parts (make_truck, make_bus); the passenger cars are smooth bodies. Each body is a cage of cross-sections along the car smoothed by
 subdivision, its wheel arches cut out; then the smooth surface is painted by region (windows
 set in behind frames, sills and the bumpers' lower parts trim), lamp lenses, grille and intake
 are cut from it (boolean intersections lifted off the surface), and a simple cabin sits behind
@@ -387,12 +388,151 @@ def make(kind, out):
                               export_yup=True)
 
 
+# heavy vehicles (sim/traffic VEHICLE_TYPES): length, width, height, wheel radius, front and rear
+# axles from the middle (traffic_view.gd: _axle_front / _axle_rear)
+HEAVY = {"truck": dict(L=6.6, W=2.05, H=2.9, r=0.38, af=6.6 / 2 - 1.0, ar=-6.6 / 2 + 1.6),
+         "bus": dict(L=9.0, W=2.3, H=3.0, r=0.45, af=9.0 / 2 - 1.3, ar=-9.0 / 2 + 2.0)}
+
+
+def _arches(ob, k, axles, width):
+    """Wheel arches cut through ``ob`` at the axles."""
+    for ax in axles:
+        bpy.ops.mesh.primitive_cylinder_add(radius=k["r"] + 0.07, depth=width + 0.4, vertices=40,
+                                            location=(ax, 0.0, k["r"]), rotation=(math.pi / 2, 0, 0))
+        cut = bpy.context.active_object
+        mod = ob.modifiers.new("arch", "BOOLEAN")
+        mod.operation = "DIFFERENCE"
+        mod.object = cut
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.modifier_apply(modifier="arch")
+        bpy.data.objects.remove(cut)
+
+
+def _heavy_mats():
+    return {"paint": material("paint", (0.85, 0.85, 0.83), 0.3, 0.3),
+            "glass": material("glass", (0.02, 0.03, 0.035), 0.3, 0.04, alpha=0.8),
+            "trim": material("trim", (0.04, 0.04, 0.045), 0.0, 0.6),
+            "chrome": material("chrome", (0.8, 0.8, 0.82), 1.0, 0.15),
+            "cargo": material("cargo", (0.74, 0.75, 0.76), 0.75, 0.35),
+            "band": material("band", (0.08, 0.40, 0.26), 0.2, 0.35),
+            "sign": material("sign", (0.05, 0.03, 0.0), 0.0, 0.4, emission=(1.0, 0.45, 0.05)),
+            "chassis": material("chassis", (0.06, 0.06, 0.065), 0.4, 0.6),
+            "tyre": material("tyre", (0.03, 0.03, 0.03), 0.0, 0.9), "rim": material("rim", (0.7, 0.71, 0.73), 0.9, 0.25),
+            "rim_dark": material("rim_dark", (0.12, 0.12, 0.13), 0.6, 0.4),
+            "lamp_head": material("lamp_head", (0.9, 0.9, 0.85), 0.2, 0.1),
+            "lamp_brake": material("lamp_brake", (0.5, 0.03, 0.03), 0.1, 0.2),
+            "ind_left": material("ind_left", (0.6, 0.35, 0.05), 0.1, 0.2),
+            "plate": material("plate", (0.9, 0.9, 0.88), 0.0, 0.5)}
+
+
+def _lamps(m, x, hw, z, rear, size=(0.06, 0.24, 0.14)):
+    """Head (or brake) lamps and indicators at both corners of the end at ``x``."""
+    for sgn in (1, -1):
+        name = "lamp_brake" if rear else "lamp_head"
+        box(name, size, (x, sgn * (hw - 0.22), z), m["lamp_brake" if rear else "lamp_head"], 0.01)
+        box("ind_left" if sgn > 0 else "ind_right", (size[0], 0.12, 0.08), (x, sgn * (hw - 0.05), z),
+            m["ind_left"], 0.01)
+
+
+def _wheels(k, m, dual_rear):
+    hw = k["W"] / 2.0
+    for name, x, y in (("wheel_fl", k["af"], hw - 0.2), ("wheel_fr", k["af"], -(hw - 0.2)),
+                       ("wheel_rl", k["ar"], hw - 0.2), ("wheel_rr", k["ar"], -(hw - 0.2))):
+        wheel(name, k, x, y, m)
+        if dual_rear and name in ("wheel_rl", "wheel_rr"):
+            wheel(name + "_inner", k, x, y - (0.24 if y > 0 else -0.24), m)
+
+
+def make_truck(out):
+    """A cab-over 2 t box truck (Japanese city delivery): a rounded cab with a large windscreen,
+    an aluminium box with ribs and rear doors, a frame with side guards, dual rear wheels."""
+    clear_scene()
+    k, m = HEAVY["truck"], _heavy_mats()
+    L, W, H = k["L"], k["W"], k["H"]
+    x0, x1, hw = -L / 2, L / 2, W / 2
+    cab_x0 = x1 - 1.75
+    cab = box("body", (1.75, W - 0.1, 1.8), ((cab_x0 + x1) / 2, 0, 0.45 + 0.9), m["paint"], 0.12)
+    _arches(cab, k, [k["af"]], W)
+    box("windscreen", (0.04, W - 0.36, 0.78), (x1 + 0.005, 0, 1.78), m["glass"], 0.03, rot=(0, -0.08, 0))
+    for sgn in (1, -1):
+        box("side_window", (0.95, 0.03, 0.62), (x1 - 0.75, sgn * (hw - 0.04), 1.8), m["glass"], 0.02)
+        box("mirror_arm", (0.05, 0.3, 0.05), (x1 - 0.1, sgn * (hw + 0.1), 1.95), m["trim"], 0.01)
+        box("mirror", (0.06, 0.12, 0.4), (x1 - 0.1, sgn * (hw + 0.26), 1.8), m["trim"], 0.02)
+        box("handle", (0.14, 0.02, 0.03), (x1 - 1.35, sgn * (hw - 0.04), 1.35), m["chrome"], 0.005)
+        box("step", (0.4, 0.12, 0.05), (x1 - 0.85, sgn * (hw - 0.1), 0.42), m["trim"], 0.01)
+    box("grille", (0.03, W - 0.6, 0.32), (x1 + 0.01, 0, 1.0), m["trim"], 0.01)
+    box("bumper", (0.12, W - 0.08, 0.22), (x1 + 0.02, 0, 0.55), m["trim"], 0.03)
+    _lamps(m, x1 + 0.03, hw - 0.05, 0.85, False)
+    box("plate", (0.02, 0.34, 0.17), (x1 + 0.09, 0, 0.55), m["plate"], 0.005)
+    box_x1 = cab_x0 - 0.1                                              # the aluminium box
+    box("cargo", (box_x1 - x0, W, H - 0.95), ((x0 + box_x1) / 2, 0, 0.95 + (H - 0.95) / 2), m["cargo"], 0.03)
+    for sgn in (1, -1):
+        x = x0 + 0.35
+        while x < box_x1 - 0.2:                                        # ribs
+            box("rib", (0.05, 0.03, H - 1.0), (x, sgn * (hw + 0.012), 0.95 + (H - 0.95) / 2), m["cargo"], 0.006)
+            x += 0.62
+        box("guard", (k["af"] - k["ar"] - 2.0, 0.04, 0.05), ((k["af"] + k["ar"]) / 2, sgn * (hw - 0.05), 0.62),
+            m["chassis"], 0.005)
+        box("guard", (k["af"] - k["ar"] - 2.0, 0.04, 0.05), ((k["af"] + k["ar"]) / 2, sgn * (hw - 0.05), 0.8),
+            m["chassis"], 0.005)
+    box("door_seam", (0.01, 0.015, H - 1.05), (x0 - 0.002, 0, 0.95 + (H - 0.95) / 2), m["trim"], 0.0)
+    for sgn in (1, -1):
+        box("door_handle", (0.02, 0.05, 0.5), (x0 - 0.02, sgn * 0.12, 1.75), m["chrome"], 0.005)
+        for z in (1.2, 2.5):
+            box("hinge", (0.03, 0.1, 0.06), (x0 - 0.015, sgn * (hw - 0.05), z), m["chrome"], 0.005)
+    box("frame", (L - 0.6, 0.9, 0.22), (0.0, 0, 0.72), m["chassis"], 0.01)
+    box("tank", (0.7, 0.35, 0.35), (k["ar"] + 1.3, -(hw - 0.35), 0.62), m["chrome"], 0.06)
+    box("rear_bar", (0.08, W - 0.1, 0.12), (x0 - 0.02, 0, 0.62), m["chassis"], 0.01)
+    _lamps(m, x0 - 0.07, hw - 0.1, 0.62, True, size=(0.05, 0.3, 0.1))
+    box("plate", (0.02, 0.34, 0.17), (x0 - 0.07, 0, 0.45), m["plate"], 0.005)
+    _wheels(k, m, dual_rear=True)
+    bpy.ops.export_scene.gltf(filepath=f"{out}/truck.glb", export_format="GLB", export_apply=True, export_yup=True)
+
+
+def make_bus(out):
+    """A mid-size Japanese city bus: a rounded box body, a large windscreen under a destination
+    display, a band of side windows with pillars, the front and middle doors on the left (the kerb
+    side when driving on the left), a roof air conditioner, a green band and rear lamps."""
+    clear_scene()
+    k, m = HEAVY["bus"], _heavy_mats()
+    L, W, H = k["L"], k["W"], k["H"]
+    x0, x1, hw = -L / 2, L / 2, W / 2
+    body = box("body", (L, W, H - 0.32), (0, 0, 0.32 + (H - 0.32) / 2), m["paint"], 0.18)
+    _arches(body, k, [k["af"], k["ar"]], W)
+    box("windscreen", (0.04, W - 0.2, 1.45), (x1 + 0.01, 0, 1.75), m["glass"], 0.04, rot=(0, -0.04, 0))
+    box("destination", (0.05, W - 0.5, 0.22), (x1 + 0.015, 0, 2.68), m["sign"], 0.01)
+    box("rear_window", (0.04, W - 0.5, 0.7), (x0 - 0.01, 0, 2.1), m["glass"], 0.03)
+    box("rear_grille", (0.03, W - 0.7, 0.5), (x0 - 0.01, 0, 1.0), m["trim"], 0.01)
+    for sgn in (1, -1):
+        box("windows", (L - 1.6, 0.03, 1.1), (-0.2, sgn * (hw + 0.002), 1.95), m["glass"], 0.02)
+        x = x0 + 0.5
+        while x < x1 - 1.0:                                            # window pillars
+            box("pillar", (0.09, 0.035, 1.1), (x, sgn * (hw + 0.006), 1.95), m["trim"], 0.005)
+            x += 1.25
+        box("band", (L - 0.4, 0.02, 0.16), (0, sgn * (hw + 0.004), 1.25), m["band"], 0.005)
+        box("skirt", (L - 0.4, 0.02, 0.12), (0, sgn * (hw + 0.004), 0.45), m["trim"], 0.005)
+        box("mirror_arm", (0.35, 0.05, 0.05), (x1 + 0.15, sgn * (hw - 0.2), 2.35), m["trim"], 0.01)
+        box("mirror", (0.06, 0.16, 0.42), (x1 + 0.32, sgn * (hw - 0.2), 2.15), m["trim"], 0.02)
+    for xa, xb in ((x1 - 1.15, x1 - 0.2), (-0.7, 0.45)):                 # doors on the left (+Y)
+        box("door", (xb - xa, 0.04, 2.2), ((xa + xb) / 2, hw + 0.01, 0.35 + 1.1), m["glass"], 0.02)
+        box("door_frame", (0.06, 0.05, 2.2), ((xa + xb) / 2, hw + 0.014, 0.35 + 1.1), m["trim"], 0.005)
+    box("aircon", (2.6, 1.6, 0.25), (-0.4, 0, H + 0.12), m["paint"], 0.08)
+    box("bumper", (0.12, W - 0.05, 0.3), (x1 + 0.02, 0, 0.45), m["trim"], 0.03)
+    box("bumper", (0.12, W - 0.05, 0.3), (x0 - 0.02, 0, 0.45), m["trim"], 0.03)
+    _lamps(m, x1 + 0.03, hw - 0.02, 0.75, False, size=(0.06, 0.3, 0.16))
+    _lamps(m, x0 - 0.03, hw - 0.02, 0.95, True, size=(0.06, 0.18, 0.4))
+    box("plate", (0.02, 0.34, 0.17), (x1 + 0.09, 0, 0.45), m["plate"], 0.005)
+    box("plate", (0.02, 0.34, 0.17), (x0 - 0.09, 0, 0.45), m["plate"], 0.005)
+    _wheels(k, m, dual_rear=False)
+    bpy.ops.export_scene.gltf(filepath=f"{out}/bus.glb", export_format="GLB", export_apply=True, export_yup=True)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     out = argv[0] if argv else "."
-    kinds = argv[1:] or list(KINDS)
+    kinds = argv[1:] or list(KINDS) + list(HEAVY)
     for kind in kinds:
-        make(kind, out)
+        {"truck": make_truck, "bus": make_bus}.get(kind, lambda o: make(kind, o))(out)
         print("wrote", f"{out}/{kind}.glb")
 
 
