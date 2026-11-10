@@ -295,6 +295,33 @@ def test_urban_facades_lay_out_whole_bays_per_wall(town):
             assert np.allclose(uv[:, 1], pos[:, 2])               # v: the height
 
 
+def test_downtown_towers_take_varied_forms_within_their_footprints():
+    # every form's tiers stand within the tower's footprint and stack without gaps; a twisting
+    # tower's slabs turn about its middle (the built-in town: it has a downtown)
+    import random
+
+    from doraware.worlds.plugins.town.buildings import FORMS, tower_form
+    p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
+    lay = build_layout(build_network(p))
+    towers = [b for b in plan_buildings(lay.blocks, p.seed) if b.kind == "downtown"]
+    assert towers
+    seen = set()
+    for k in range(40):
+        rng = random.Random(k)
+        for bd in towers:
+            form, tiers = tower_form(bd, 10.0, 10.0 + max(bd.height, 60.0), rng)
+            seen.add(form)
+            assert tiers[0][1] == 10.0 and tiers[-1][2] == pytest.approx(10.0 + max(bd.height, 60.0), abs=4.0)
+            for (_, _, top), (_, bottom, _) in zip(tiers, tiers[1:]):
+                assert bottom == pytest.approx(top)
+            for poly, _, _ in tiers:
+                assert bd.footprint.buffer(0.05).contains(poly)
+            if form == "twist":
+                yaws = [np.arctan2(*np.diff(np.asarray(t[0].exterior.coords)[:2], axis=0)[0][::-1]) for t in tiers]
+                assert abs(yaws[-1] - yaws[0]) > np.radians(30)
+    assert seen == set(FORMS)
+
+
 def test_generation_is_deterministic():
     a = to_json(build_network(TownParams.parse(SMALL)), build_layout(build_network(TownParams.parse(SMALL)))
                 .walkways_json())

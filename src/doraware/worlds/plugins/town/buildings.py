@@ -22,6 +22,7 @@ from typing import List, Optional, Tuple
 
 import numpy as np
 import shapely
+import shapely.affinity
 
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, Block
 from doraware.worlds.plugins.town.meshkit import Builder, facade_u
@@ -51,6 +52,8 @@ AIRCON_SHARE = 0.5             # share of the buildings with air conditioner uni
 STOREY = 3.2              # [m] (the GUI's facade storeys)
 BAY = 3.0                 # [m] window bays of the urban facades (facade.gdshader's default bay)
 WINDOWS = 3               # window types of the urban facades: narrow, wide, ribbon (facade.gdshader)
+FORMS = ("box", "setback", "chamfer", "round", "twist", "crown")   # downtown towers' shapes
+TWIST_SLAB = 3.8          # [m] a twisting tower's floors (slabs turned a little each)
 
 
 @dataclass
@@ -177,6 +180,58 @@ def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: s
     return out
 
 
+def _short_side(poly: shapely.Polygon) -> float:
+    r = np.asarray(poly.minimum_rotated_rectangle.exterior.coords)
+    return float(min(np.hypot(*(r[1] - r[0])), np.hypot(*(r[2] - r[1]))))
+
+
+def _solid(poly, min_area: float = 80.0) -> bool:
+    return poly.geom_type == "Polygon" and poly.area >= min_area
+
+
+def tower_form(bd: Building, base: float, top: float, rng: random.Random) -> Tuple[str, List[tuple]]:
+    """A downtown tower's shape: its form (FORMS) and tiers [(footprint, bottom, top)] from its
+    base (over the podium) to its top, each within the one below (other buildings: one box).
+    ``twist``: slabs of TWIST_SLAB turned a little each about the middle (a square inside the
+    footprint, so that turned it stays inside); ``crown``: a narrower top tier (a spire on it)."""
+    fp = bd.footprint
+    if bd.kind != "downtown":
+        return "box", [(fp, base, top)]
+    form = rng.choice(FORMS)
+    h, short = top - base, _short_side(fp)
+    if form == "setback":
+        z1, z2 = base + h * rng.uniform(0.5, 0.65), base + h * rng.uniform(0.78, 0.88)
+        t1 = fp.buffer(-rng.uniform(2.5, 4.0), join_style="mitre")
+        t2 = t1.buffer(-rng.uniform(2.5, 4.0), join_style="mitre") if _solid(t1) else t1
+        if _solid(t1) and _solid(t2):
+            return form, [(fp, base, z1), (t1, z1, z2), (t2, z2, top)]
+    elif form == "chamfer":
+        c = min(5.0, short * 0.2)
+        p = fp.buffer(-c, join_style="mitre").buffer(c, join_style="bevel")
+        if _solid(p):
+            return form, [(p, base, top)]
+    elif form == "round":
+        r = min(9.0, short * 0.35)
+        p = fp.buffer(-r, join_style="mitre").buffer(r, quad_segs=4)
+        if _solid(p):
+            return form, [(p, base, top)]
+    elif form == "twist":
+        side = 0.68 * short
+        c = fp.centroid
+        n = int(h // TWIST_SLAB)
+        turn = math.radians(rng.uniform(90.0, 130.0)) / max(n - 1, 1)
+        if n >= 6 and side >= 12.0:
+            sq = shapely.box(c.x - side / 2, c.y - side / 2, c.x + side / 2, c.y + side / 2)
+            return form, [(shapely.affinity.rotate(sq, k * turn, origin=c, use_radians=True),
+                           base + k * TWIST_SLAB, base + (k + 1) * TWIST_SLAB) for k in range(n)]
+    elif form == "crown":
+        ch = rng.uniform(8.0, 14.0)
+        p = fp.buffer(-short * 0.22, join_style="mitre")
+        if _solid(p) and h > ch + 20.0:
+            return form, [(fp, base, top - ch), (p, top - ch, top)]
+    return "box", [(fp, base, top)]
+
+
 def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], List[list],
                                                                                     List[list]]:
     """The buildings' meshes; returns the parked bicycles in front of them, the air
@@ -187,6 +242,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
     brng = random.Random(seed * 71993)
     arng = random.Random(seed * 81131)
     wrng = random.Random(seed * 91541)
+    frng = random.Random(seed * 60811)                 # the towers' forms
     bikes: List[list] = []
     aircons: List[list] = []
     facades: List[list] = []
@@ -211,20 +267,34 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
             base = z
         if bd.gable and _gable(mesh, bd.footprint, base, top, wall):
             continue
-        mesh.prism(wall, "roof_flat", bd.footprint, base, top, grid=grid)
-        if grid:
-            facades += _facades(bd.footprint, base, top, windows, bd.style)
+        form, tiers = tower_form(bd, base, top, frng)
+        if form == "twist":
+            wall, grid = "wall_glass", None                  # a glass tower, its floors' edges show
+        for poly, t0, t1 in tiers:
+            mesh.prism(wall, "roof_flat", poly, t0, t1, grid=grid)
+            if grid:
+                facades += _facades(poly, t0, t1, windows, bd.style)
+            if form == "twist":
+                edge = poly.buffer(0.6, join_style="mitre")      # each floor's slab edge, standing out
+                mesh.prism("cornice", "cornice", edge, t1 - 0.45, t1)
+        roof, top = tiers[-1][0], tiers[-1][2]
         _street_details(mesh, bd, z, rng)
+        if form == "twist":
+            continue
         if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and bd.style != "glass":
-            band = bd.footprint.buffer(CORNICE[0], join_style="mitre").difference(bd.footprint)
+            band = roof.buffer(CORNICE[0], join_style="mitre").difference(roof)
             for g in getattr(band, "geoms", [band]):                 # a cornice under the parapet
                 mesh.prism("cornice", "cornice", g, top - CORNICE[1], top)
-        rim = bd.footprint.difference(bd.footprint.buffer(-0.35, join_style="mitre"))
+        rim = roof.difference(roof.buffer(-0.35, join_style="mitre"))
         if not rim.is_empty:                                     # parapet
             for g in getattr(rim, "geoms", [rim]):
                 mesh.prism(wall, wall, g, top, top + 0.9)
-        if bd.footprint.area > 250.0:                            # rooftop equipment
-            c = bd.footprint.buffer(-4.0)
+        if form == "crown":                                      # a spire on the crown
+            c = roof.centroid
+            mesh.box("roof_rooftop", c.x, c.y, 0.0, 0.9, 0.9, top, top + frng.uniform(8.0, 16.0))
+            continue
+        if roof.area > 250.0:                                    # rooftop equipment
+            c = roof.buffer(-4.0)
             for _ in range(rng.randint(1, 3)):
                 if c.is_empty:
                     break
