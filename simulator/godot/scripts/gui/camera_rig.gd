@@ -100,6 +100,15 @@ func set_mode(m: int) -> void:
 	_snap = true
 
 
+## Put the free camera at `pos` looking along (rot_y, rot_x) (screenshots from a given pose).
+func set_free_pose(pos: Vector3, rot_y: float, rot_x: float) -> void:
+	cam.global_position = pos
+	_yaw = rot_y
+	_pitch = rot_x
+	if mode == Mode.FREE:
+		cam.global_rotation = Vector3(_pitch, _yaw, 0.0)
+
+
 ## Restore the default view of the current camera (free fly: keep the pose).
 func reset_view() -> void:
 	_reset(mode)

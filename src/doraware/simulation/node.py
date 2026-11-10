@@ -84,6 +84,10 @@ class Bridge:
         self.shots = sorted(float(x) for x in (cfg["simulation"].get("screenshot_times") or []))
         self.shot_cameras = list(cfg["simulation"].get("screenshot_cameras") or [])   # checked by the backend
         self.shot_hud = bool(cfg["simulation"].get("screenshot_hud", True))
+        pose = cfg["simulation"].get("screenshot_pose")         # the free camera's, for screenshots
+        self.shot_pose = [float(v) for v in pose] if pose else None
+        if self.shot_pose is not None and len(self.shot_pose) != 5:
+            raise ValueError("simulation.screenshot_pose: [x, y, z, yaw_deg, pitch_deg] (map frame)")
 
     # ---------------------------------------------------------- events
     def handle(self, ev) -> None:
@@ -274,7 +278,7 @@ class Bridge:
             ts = self.shots.pop(0)
             for name in self.shot_cameras:
                 path = os.path.join(self.rt.run_dir or ".", f"screenshot_{ts:05.1f}s_{name}.png")
-                self.sim.screenshot(path, name, self.shot_hud)
+                self.sim.screenshot(path, name, self.shot_hud, self.shot_pose if name == "free" else None)
 
     def stopped_by_user(self) -> None:
         """The user closed the GUI window (the simulator exited normally): report

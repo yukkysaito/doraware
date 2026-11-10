@@ -40,6 +40,13 @@ def _wrap(a: float) -> float:
     return a if -math.pi <= a < math.pi else float(wrap_angle(a))
 
 
+def camera_pose(pose) -> list:
+    """A camera pose [x, y, z, yaw_deg, pitch_deg] (map frame; yaw counter-clockwise from +x, pitch
+    up) -> Godot [X, Y, Z, rot_y, rot_x] (a Godot camera looks along its -Z)."""
+    x, y, z, yaw, pitch = (float(v) for v in pose)
+    return [x, z, -y, _wrap(math.radians(yaw) - math.pi / 2.0), math.radians(pitch)]
+
+
 # ------------------------------------------------------------------ points / poses
 def map_to_godot_point(x: float, y: float) -> Tuple[float, float]:
     """Map (x, y) -> Godot (X, Z) on the ground plane."""

@@ -349,10 +349,11 @@ func update_vehicle(vehicle: Node, s: Dictionary) -> void:
 
 
 ## Save the next rendered frame(s) from `camera` (-1 = current) to `path`; `with_hud`
-## false: the scene alone (no HUD, no overlays: paths, markers, labels).
-func queue_screenshot(path: String, camera: int, with_hud := true) -> void:
+## false: the scene alone (no HUD, no overlays: paths, markers, labels); `pose` [X, Y, Z, rot_y,
+## rot_x]: the free camera put there first.
+func queue_screenshot(path: String, camera: int, with_hud := true, pose: Array = []) -> void:
 	if path != "":
-		_shots.append([path, camera, with_hud])
+		_shots.append([path, camera, with_hud, pose])
 
 
 func _process(_delta: float) -> void:
@@ -371,6 +372,9 @@ func _process(_delta: float) -> void:
 		_shot_restore = rig.mode
 		if int(shot[1]) >= 0:
 			rig.set_mode(int(shot[1]))
+		var pose: Array = shot[3] if shot.size() > 3 else []
+		if pose.size() == 5:
+			rig.set_free_pose(Vector3(float(pose[0]), float(pose[1]), float(pose[2])), float(pose[3]), float(pose[4]))
 		_shot_hud = hud.visible
 		if not bool(shot[2]):
 			hud.visible = false

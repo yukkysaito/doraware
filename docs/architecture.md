@@ -422,7 +422,9 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   errors, command, emergency).
 * `screenshot` (GUI only) queues a PNG of a rendered frame from camera 0 top,
   1 chase, 2 free or 3 overview (`simulation.screenshot_times` /
-  `screenshot_cameras`); `hud` false (`screenshot_hud`) leaves out the HUD and the overlays.
+  `screenshot_cameras`); `hud` false (`screenshot_hud`) leaves out the HUD and the overlays;
+  `pose` [X, Y, Z, rot_y, rot_x] (Godot frame; `simulation.screenshot_pose` [x, y, z, yaw_deg,
+  pitch_deg] in the map frame, for the free camera) puts the free camera there first.
 * The Godot scripts are split into `scripts/sim/` (vehicle, actuators, tires:
   deterministic physics) and `scripts/gui/` (world, car model, overlays, HUD, app menu,
   cameras). The GUI only reads the simulation, so GUI and headless runs are

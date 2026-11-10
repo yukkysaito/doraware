@@ -168,6 +168,7 @@ simulation:
   screenshot_times: []           # [s, sim] GUI only: save PNGs into the run directory at these times
   screenshot_cameras: [top, chase]   # cameras per screenshot time (names of the backend; godot: top, chase, free, overview)
   screenshot_hud: true           # with the HUD and the overlays (false: the scene alone, e.g. to compare looks)
+  screenshot_pose: null          # [x, y, z, yaw_deg, pitch_deg] (map frame): the free camera's for screenshots
   keyboard_operator: false       # GUI only: report the keyboard's driving controls (OperatorInput; configs/drive.yaml)
   environment:                   # how a city world looks (GUI and camera only; physics unchanged)
     time_of_day: day             # day | evening | night (street lights and windows lit)

@@ -159,7 +159,8 @@ func _physics_process(_delta: float) -> void:
 					gui.update_overlay(msg)
 			"screenshot":   # GUI only: save a rendered frame from the given camera
 				if gui != null:
-					gui.queue_screenshot(str(msg.get("path", "")), int(msg.get("camera", -1)), bool(msg.get("hud", true)))
+					gui.queue_screenshot(str(msg.get("path", "")), int(msg.get("camera", -1)), bool(msg.get("hud", true)),
+						msg.get("pose", []))
 			"quit":
 				_quit()
 				return

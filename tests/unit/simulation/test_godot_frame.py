@@ -208,3 +208,12 @@ def test_environment_and_camera_settings_are_checked_before_the_simulator_starts
     cam["simulation"]["sensors"]["camera"]["enabled"] = True
     with pytest.raises(ValueError, match="needs the GUI"):
         GodotBackend(cam["simulation"]["godot"], cam, physics_hz=100.0)
+
+
+def test_camera_pose_to_godot():
+    # map (x, y, z, yaw, pitch) -> Godot (X, Y, Z, rot_y, rot_x): a Godot camera looks along its -Z
+    from doraware.simulation.plugins.godot.frame import camera_pose
+    X, Y, Z, ry, rx = camera_pose([10.0, 20.0, 3.0, 90.0, 15.0])
+    assert (X, Y, Z) == (10.0, 3.0, -20.0) and rx == pytest.approx(math.radians(15.0))
+    look = (-math.sin(ry), -math.cos(ry))                 # the camera's -Z in the Godot (X, Z) plane
+    assert look == pytest.approx((0.0, -1.0), abs=1e-9)   # map +y (north) is Godot -Z
