@@ -184,7 +184,9 @@ def world_request(directory, manifest) -> Dict:
             raise ValueError(f"world {manifest.name!r}: furniture must be in the map frame")
         furniture = {
             "trees": [[float(t[0]), float(-t[1]), str(t[2]), float(t[3]), _wrap(t[4])] for t in f.get("trees", [])],
-            "lights": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("lights", [])],
+            "lights": [[float(t[0]), float(-t[1]), _wrap(t[2]), int(t[3]) if len(t) > 3 else 0]
+                       for t in f.get("lights", [])],
+            "bollards": [[float(t[0]), float(-t[1])] for t in f.get("bollards", [])],
             "signals": [{"group": str(g["group"]), "kind": str(g["kind"]), "x": float(g["x"]), "y": float(g["z"]),
                          "z": float(-g["y"]), "rot_y": _wrap(g["yaw"]),
                          "pole": [float(g["pole"][0]), float(-g["pole"][1])]} for g in f.get("signals", [])],

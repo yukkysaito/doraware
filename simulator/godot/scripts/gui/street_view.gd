@@ -111,7 +111,8 @@ func build(furniture: Dictionary, night := false, models: Dictionary = {}) -> vo
 	_lamps.clear()
 	_flashing.clear()
 	_build_trees(furniture.get("trees", []))
-	_build_lights(furniture.get("lights", []))
+	_build_lights(furniture.get("lights", []), models)
+	_build_bollards(furniture.get("bollards", []), models)
 	if night:
 		_light_up(furniture.get("lights", []))
 	_build_poles(furniture.get("poles", []), furniture.get("wires", []))
@@ -329,8 +330,10 @@ func _multi(mesh: Mesh, mat: Material, items: Array, offset: Vector3, colored: b
 
 
 ## --------------------------------------------------------------- street lights
-func _build_lights(lights: Array) -> void:
+func _build_lights(lights: Array, models: Dictionary = {}) -> void:
 	if lights.is_empty():
+		return
+	if models.has("street_light") and _build_model_lights(lights, models):
 		return
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -346,6 +349,72 @@ func _build_lights(lights: Array) -> void:
 	for l in lights:
 		items.append([l[0], l[1], 1.0, l[2]])
 	_multi(mesh, _mat(Color(0.48, 0.50, 0.52), 0.5, 0.6), items, Vector3.ZERO, false)
+
+
+## Street lights as the Blender model (tools/blender/make_props.py; its arm along local +X like
+## the generated one), banners on the arterials' (light[3] = 1; one of BANNER_COLOURS per light);
+## false if the model cannot be loaded.
+const BANNER_COLOURS := [Color(0.62, 0.05, 0.06), Color(0.04, 0.20, 0.52), Color(0.05, 0.38, 0.18),
+	Color(0.85, 0.42, 0.04), Color(0.45, 0.10, 0.40)]
+
+
+func _build_model_lights(lights: Array, models: Dictionary) -> bool:
+	var xfs := []
+	var flagged := []
+	for l in lights:
+		var xf := Transform3D(Basis(Vector3.UP, float(l[2])), Vector3(float(l[0]), KERB, float(l[1])))
+		xfs.append(xf)
+		if l.size() > 3 and int(l[3]) == 1:
+			flagged.append(xf)
+	if not _instance_parts(str(models["street_light"].get("path", "")), xfs, []):
+		return false
+	if models.has("banner") and not flagged.is_empty():
+		var colours := []
+		for xf in flagged:
+			var o: Vector3 = xf.origin
+			colours.append(BANNER_COLOURS[int(absf(floor(o.x * 0.37 + o.z * 0.61))) % BANNER_COLOURS.size()])
+		_instance_parts(str(models["banner"].get("path", "")), flagged, colours)
+	return true
+
+
+## Bollards (車止め) beside the crosswalks: the Blender model, else simple posts.
+func _build_bollards(rows: Array, models: Dictionary) -> void:
+	if rows.is_empty():
+		return
+	var xfs := []
+	for r in rows:
+		xfs.append(Transform3D(Basis(), Vector3(float(r[0]), KERB, float(r[1]))))
+	if models.has("bollard") and _instance_parts(str(models["bollard"].get("path", "")), xfs, []):
+		return
+	_instance_mesh(_cyl(0.06, 0.06, 0.8), _mat(Color(0.7, 0.71, 0.72), 0.3, 0.8), xfs, Vector3(0, 0.4, 0))
+
+
+## A glTF model's meshes at every transform (one MultiMesh each); its tinted parts (nodes named
+## trim* or banner*) in `colours` per transform (white without). False if it cannot be loaded.
+func _instance_parts(path: String, xfs: Array, colours: Array) -> bool:
+	var parts := _model_parts(path)
+	if parts.is_empty():
+		return false
+	var tint_mat := StandardMaterial3D.new()
+	tint_mat.vertex_color_use_as_albedo = true
+	tint_mat.roughness = 0.85
+	tint_mat.cull_mode = BaseMaterial3D.CULL_DISABLED      # banners: both sides
+	for p in parts:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = p[2]
+		mm.mesh = p[0]
+		mm.instance_count = xfs.size()
+		for i in xfs.size():
+			mm.set_instance_transform(i, (xfs[i] as Transform3D) * (p[1] as Transform3D))
+			if p[2]:
+				mm.set_instance_color(i, colours[i] if i < colours.size() else Color.WHITE)
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		if p[2]:
+			mi.material_override = tint_mat
+		add_child(mi)
+	return true
 
 
 ## Utility poles (concrete, a crossarm, a transformer on every third) and sagging wires.
@@ -635,7 +704,9 @@ func _model_parts(path: String) -> Array:
 		while n != null and n != scene:
 			local = (n as Node3D).transform * local
 			n = n.get_parent()
-		var tinted := String(m.name).begins_with("trim") or String(m.get_parent().name).begins_with("trim")
+		var tinted := false
+		for prefix in ["trim", "banner"]:
+			tinted = tinted or String(m.name).begins_with(prefix) or String(m.get_parent().name).begins_with(prefix)
 		out.append([m.mesh, local, tinted])
 	scene.free()
 	return out

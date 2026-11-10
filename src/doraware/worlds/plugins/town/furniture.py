@@ -7,12 +7,12 @@ Written to ``furniture.json`` for the GUI, which builds and instances the models
 (and lights the signal lamps from the simulated signal states); their trunks and
 poles are collision footprints like the buildings'.
 
-    {"frame": "map", "trees": [[x, y, kind, scale, yaw]], "lights": [[x, y, yaw]],
+    {"frame": "map", "trees": [[x, y, kind, scale, yaw]], "lights": [[x, y, yaw, banner]],
      "signals": [{"group", "kind": "vehicle" | "pedestrian", "x", "y", "z", "yaw", "pole": [x, y]}],
      "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...],
      "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
      "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]], "hydrants": [[x, y, yaw]],
-     "aircons": [[x, y, z, yaw]],
+     "aircons": [[x, y, z, yaw]], "bollards": [[x, y]],
      "facades": [[x0, y0, x1, y1, z0, z1, windows, margin, bays, r, g, b]]}
 
 The GUI draws bicycles, hydrants, air conditioner units and the park's bins (as the CC0
@@ -20,6 +20,9 @@ models of `doraware world assets` when downloaded, else simple shapes). ``facade
 urban walls' rows of window bays (``buildings._facades``): the GUI sets window trims, sills
 and shop fronts on them (Blender models of `doraware world assets`) where the facade shader
 draws the windows.
+
+A street light's ``banner`` is 1 on the arterials (the GUI hangs a banner on it). ``bollards``
+stand at both ends of the crosswalks, beside them (collision footprints).
 
 ``hedges`` are low clipped hedges in the arterials' tree strips, between neighbouring
 street trees (not across crosswalks, driveways or bus stops).
@@ -60,6 +63,9 @@ FENCE_MIN = 4.0           # [m] shorter runs are left out
 FENCE_HEIGHT = 0.8        # [m] above the sidewalk
 STOP_KERB = 1.2           # [m] a bus stop shelter's centre from the carriageway edge (1.3 m deep)
 STOP_CLEAR = 5.0          # [m] trees, lights and fences keep this far from a bus stop
+BOLLARD_OUT = 0.5         # [m] a bollard stands this far beside a crosswalk's edge,
+BOLLARD_IN = 0.45         # [m] this far in from the kerb,
+BOLLARD_CLEAR = 1.0       # [m] and this far from other furniture (and bollards)
 SHELTER = (3.2, 1.3, 2.4) # [m] length along the road, depth, roof height
 BENCH = (1.6, 0.45)       # [m] length, depth
 HYDRANT_SPACING = 60.0    # [m] fire hydrants along a street
@@ -125,7 +131,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                     if keep_clear.contains(shapely.Point(p)):
                         continue
                     yaw = math.atan2(-sgn * nl[1], -sgn * nl[0])
-                    lights.append([float(p[0]), float(p[1]), round(yaw, 4)])
+                    lights.append([float(p[0]), float(p[1]), round(yaw, 4), 1 if r.arterial else 0])
             if not r.arterial and sgn < 0:                # utility poles and their wires on local streets
                 n = int((s1 - s0) // POLE_SPACING)
                 first = s0 + (s1 - s0 - n * POLE_SPACING) / 2.0
@@ -144,6 +150,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
         trees.append([round(c.x, 3), round(c.y, 3), "zelkova", 1.2, 0.0])
     hydrants = _hydrants(net, keep_clear, trees, lights)
     fences = _fences(net, keep_clear, lights)
+    signals = _signals(net, side)
+    bollards = _bollards(net, layout, trees + lights + hydrants + [s["pole"] for s in signals], bus_stops)
     benches, bins = _park_benches(layout)
     for b in layout.blocks:                                  # the park: scattered trees
         if b.kind != "park":
@@ -158,9 +166,29 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
             placed.append(p)
             trees.append([float(p[0]), float(p[1]), rng.choice(["zelkova", "cherry", "pine"]),
                           round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3)])
-    return {"frame": "map", "trees": trees, "lights": lights, "signals": _signals(net, side), "poles": poles,
+    return {"frame": "map", "trees": trees, "lights": lights, "signals": signals, "poles": poles,
             "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins,
-            "hedges": hedges, "hydrants": hydrants}
+            "hedges": hedges, "hydrants": hydrants, "bollards": bollards}
+
+
+def _bollards(net: Network, layout: Layout, taken: List[list], bus_stops: List[list]) -> List[list]:
+    """Bollards (車止め) on the sidewalk at both ends of every crosswalk, one each side of it
+    (BOLLARD_OUT beside its edge, BOLLARD_IN in from the kerb), where nothing else stands
+    within BOLLARD_CLEAR: [x, y]."""
+    others = [np.array(t[:2], float) for t in taken] + [np.array(b[:2], float) for b in bus_stops]
+    out: List[np.ndarray] = []
+    for cw in net.crosswalks:
+        a, b = np.asarray(cw.points[0], float), np.asarray(cw.points[1], float)
+        c = (b - a) / np.linalg.norm(b - a)
+        side = np.array([-c[1], c[0]])
+        for end, inward in ((a, -c), (b, c)):
+            for sgn in (1.0, -1.0):
+                p = end + inward * BOLLARD_IN + side * sgn * (cw.width / 2.0 + BOLLARD_OUT)
+                if layout.carriageway.buffer(0.2).contains(shapely.Point(p)) or \
+                        any(np.linalg.norm(p - q) < BOLLARD_CLEAR for q in others + out):
+                    continue
+                out.append(p)
+    return [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in out]
 
 
 def _hydrants(net: Network, keep_clear: shapely.Geometry, trees: List[list], lights: List[list]) -> List[list]:
@@ -337,6 +365,9 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
     for k, h in enumerate(f.get("hydrants", [])):
         square(h[0], h[1], 0.3, "hydrant", k)
         out[-1]["top"] = KERB_HEIGHT + 0.8
+    for k, b in enumerate(f.get("bollards", [])):
+        square(b[0], b[1], 0.12, "bollard", k)
+        out[-1]["top"] = KERB_HEIGHT + 0.84
     for k, (x0, y0, x1, y1) in enumerate(f.get("hedges", [])):
         c = ((x0 + x1) / 2, (y0 + y1) / 2)
         out.append({"id": f"hedge_{k}", "kind": "hedge",

@@ -47,7 +47,7 @@ simulation uses.
 
 ```bash
 doraware world prepare town          # generate it (~1 s)
-doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models and facade trims if Blender is installed (into the cache), used by the GUI
+doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models, facade trims and street props if Blender is installed (into the cache), used by the GUI
 doraware drive town                  # drive among its traffic (spawn points: avenue, downtown, side_street, parking_lot)
 doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.pedestrians=600
 ```
@@ -99,7 +99,9 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   in the setback of some mixed and residential buildings (`furniture.json` `bicycles`, drawn by the
   GUI; display only, like the facade details). Fire hydrants stand at the kerb about every 60 m
   (collision footprints) and air conditioner units on the street side of half the buildings (on
-  brackets at storey height, at the wall's foot of houses; display only). Urban buildings have a cornice
+  brackets at storey height, at the wall's foot of houses; display only). Bollards (車止め) stand on the
+  sidewalk at both ends of the crosswalks, one beside each edge where nothing else stands (collision
+  footprints); the arterials' street lights carry a banner. Urban buildings have a cornice
   under the roof line; carriageways are asphalt with grain, older and newer stretches, repair
   patches, cracks, oil stains and manhole covers (GUI: `asphalt.gdshader`).
 * **Lane graph** (`traffic.json`, manifest `traffic`): road lanes and junction connectors (straight;
@@ -183,6 +185,11 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   fascia's ledges, a stall riser and a head frame. They stand out of the wall (up to 0.3 m) and cast
   shadows; the glass and the reveals stay the shader's. Without the models the windows are the
   shader's alone.
+* **Street props** (optional, built the same way by `tools/blender/make_props.py` into
+  `$DORAWARE_CACHE_DIR/models/props`): the street lights (a tapered steel pole on a base cover, an arm
+  curving out to a slim LED luminaire), the arterials' banners (two brackets and a cloth banner facing
+  along the street, in one of five colours per light) and the bollards (stainless, a domed cap, two
+  reflective bands). Without them the GUI draws simple poles and posts (and no banners).
 * **Trees** (GUI): a dense darker core and leaf cards round it, the leaves cut out by a shader
   (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
   bounced off streets and walls) to SSAO, SSIL and SSR.
@@ -226,7 +233,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Road network | OpenDRIVE maps, curved roads, highways, roundabouts | a generated grid with a ring road curved at the corners and a roundabout: two- and four-lane streets, signalised junctions, curves, a parking lot (no free-form curves, multi-lane roundabouts or highways yet) |
 | Traffic rules | right-hand traffic (most towns) | left-hand traffic, Japanese markings (道路標示), signal heads and cycles |
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
-| Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, fire hydrants, air conditioner units, awnings, signboards, vending machines (hydrants, units and bins as CC0 scanned models when downloaded) |
+| Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights (Blender models) with banners on the arterials, bollards at the crosswalks, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, fire hydrants, air conditioner units, awnings, signboards, vending machines (hydrants, units and bins as CC0 scanned models when downloaded) |
 | Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours, photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment; window surrounds, sills, hoods, bands, fins and shop front pilasters modelled in Blender (no modelled ornaments beyond those, no photo-textured facades) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
 | Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis modelled in Blender (with Blender; else lofted procedural bodies); box trucks and buses; scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |

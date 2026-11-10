@@ -93,3 +93,12 @@ def test_facade_trims_are_built_with_blender_like_the_cars(tmp_path, monkeypatch
     assert textures.build_facades(tmp_path, log=[].append, run=run) == 0                    # cached
     trims = {r for r in textures.models(tmp_path) if r.startswith("facade_")}
     assert trims == {f"facade_{k}" for k in textures.FACADE_KINDS}
+
+
+def test_street_props_are_built_with_blender_like_the_cars(tmp_path, monkeypatch):
+    def run(cmd, **kw):
+        for kind in cmd[cmd.index("--") + 2:]:
+            (Path(cmd[cmd.index("--") + 1]) / f"{kind}.glb").write_bytes(b"glb")
+    monkeypatch.setattr("shutil.which", lambda exe: "/usr/bin/blender")
+    assert textures.build_props(tmp_path, log=[].append, run=run) == len(textures.PROP_KINDS)
+    assert set(textures.PROP_KINDS) <= set(textures.models(tmp_path))

@@ -104,6 +104,8 @@ VEHICLE_KINDS = ("sedan", "taxi", "kei", "minivan")
 VEHICLE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_vehicles.py"
 FACADE_KINDS = ("window_0", "window_1", "window_2", "shop")
 FACADE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_facades.py"
+PROP_KINDS = ("street_light", "banner", "bollard")
+PROP_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_props.py"
 
 
 def vehicles_dir(root: Optional[Path] = None) -> Path:
@@ -112,6 +114,10 @@ def vehicles_dir(root: Optional[Path] = None) -> Path:
 
 def facades_dir(root: Optional[Path] = None) -> Path:
     return Path(root or cache_dir()) / "models" / "facades"
+
+
+def props_dir(root: Optional[Path] = None) -> Path:
+    return Path(root or cache_dir()) / "models" / "props"
 
 
 def _build_blender(script: Path, kinds, out: Path, what: str, without: str, log, blender: str, run) -> int:
@@ -156,6 +162,14 @@ def build_facades(root: Optional[Path] = None, log: Callable[[str], None] = prin
                           "the GUI draws windows without trims", log, blender, run)
 
 
+def build_props(root: Optional[Path] = None, log: Callable[[str], None] = print, blender: str = "blender",
+                run=None) -> int:
+    """Build the town's street lights, banners and bollards (tools/blender/make_props.py) as
+    ``build_vehicles`` does; without them the GUI draws simple street lights and bollards."""
+    return _build_blender(PROP_SCRIPT, PROP_KINDS, props_dir(root), "props",
+                          "the GUI draws simple street lights and bollards", log, blender, run)
+
+
 def models(root: Optional[Path] = None) -> Dict[str, dict]:
     """The downloaded models by role: {role: {"path": the glTF (absolute), "centre": the node
     put at the origin, "exclude": name parts of nodes left out}}."""
@@ -173,6 +187,10 @@ def models(root: Optional[Path] = None) -> Dict[str, dict]:
         p = facades_dir(root) / f"{kind}.glb"
         if p.is_file():
             out[f"facade_{kind}"] = {"path": str(p.resolve()), "centre": "", "exclude": []}
+    for kind in PROP_KINDS:                            # the street props built with Blender
+        p = props_dir(root) / f"{kind}.glb"
+        if p.is_file():
+            out[kind] = {"path": str(p.resolve()), "centre": "", "exclude": []}
     return out
 
 

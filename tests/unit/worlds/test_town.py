@@ -255,6 +255,13 @@ def test_buildings_stand_on_their_lots_apart_and_furniture_off_the_road(town):
     f = plan_furniture(net, lay, p.seed)
     for t in f["trees"] + f["lights"]:
         assert not lay.carriageway.contains(shapely.Point(t[0], t[1]))
+    assert f["bollards"] and {int(lt[3]) for lt in f["lights"]} <= {0, 1}
+    ends = np.concatenate([np.asarray(cw.points) for cw in net.crosswalks])
+    for b in f["bollards"]:                               # on the sidewalk, at a crosswalk's end
+        assert not lay.carriageway.contains(shapely.Point(b[0], b[1]))
+        assert np.min(np.hypot(*(ends - np.asarray(b)).T)) < 4.0
+    from doraware.worlds.plugins.town.furniture import furniture_footprints
+    assert sum(fp["kind"] == "bollard" for fp in furniture_footprints(f)) == len(f["bollards"])
     vehicle_heads = [s for s in f["signals"] if s["kind"] == "vehicle"]
     assert len(vehicle_heads) == sum(len(j.arms) for j in net.junctions if j.signalised)
     assert len([s for s in f["signals"] if s["kind"] == "pedestrian"]) == 2 * len(net.crosswalks)

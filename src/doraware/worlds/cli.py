@@ -66,20 +66,21 @@ def main(argv=None) -> int:
     for c in ("info", "path"):
         sub.add_parser(c).add_argument("name")
     sub.add_parser("assets", help="download the photo textures and prop models of generated worlds "
-                                  "(CC0, data/textures.yaml) and build the car models and facade trims (Blender, if "
-                                  "installed)")
+                                  "(CC0, data/textures.yaml) and build the car models, facade trims and street props "
+                                  "(Blender, if installed)")
     a = ap.parse_args(argv)
     if a.cmd == "assets":
-        from doraware.worlds.textures import (available, build_facades, build_vehicles, definition, fetch,
-                                              fetch_models, models)
-        n = fetch() + fetch_models() + build_vehicles() + build_facades()
+        from doraware.worlds.textures import (PROP_KINDS, available, build_facades, build_props, build_vehicles,
+                                              definition, fetch, fetch_models, models)
+        n = fetch() + fetch_models() + build_vehicles() + build_facades() + build_props()
         d = definition()
         m = models()
         cars = [k for k in m if k.startswith("car_")]
         trims = [k for k in m if k.startswith("facade_")]
+        props = [k for k in m if k in PROP_KINDS]
         print(f"{n} downloaded or built; {len(available())} of {len(d['textures'])} textures, "
-              f"{len(m) - len(cars) - len(trims)} of {len(d.get('models') or {})} prop models, {len(cars)} car "
-              f"models and {len(trims)} facade trims available")
+              f"{len(m) - len(cars) - len(trims) - len(props)} of {len(d.get('models') or {})} prop models, "
+              f"{len(cars)} car models, {len(trims)} facade trims and {len(props)} street props available")
         return 0
     if a.cmd == "list":
         for n in available_worlds():

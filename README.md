@@ -96,7 +96,7 @@ judged as on the command line below.
 
 ```bash
 doraware world prepare town          # generate the town (~1 s, no download)
-doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models and facade trims if Blender is installed (into the cache)
+doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models, facade trims and street props if Blender is installed (into the cache)
 doraware drive town                  # drive among 100 cars, trucks and buses and 500 pedestrians
 doraware drive town --spawn downtown --set simulation.traffic.vehicles=120
 doraware drive town --set simulation.environment.time_of_day=night simulation.environment.weather=rain
@@ -222,7 +222,7 @@ data/maps/         example map files (Lanelet2, OpenDRIVE)
 data/worlds/       world definitions (references to city model data; the data itself is never committed)
 simulator/godot/   Godot project: scripts/sim (vehicle physics, actuators) and scripts/gui (3D view, HUD, menu)
 tests/             unit/<package>/, integration (Godot), e2e (closed loop), regression baseline
-tools/blender/     in-house Blender scripts (car models and facade trims built into the cache by `doraware world assets`)
+tools/blender/     in-house Blender scripts (car models, facade trims and street props built into the cache by `doraware world assets`)
 third_party/       State Lattice planner (git submodule)
 ```
 
