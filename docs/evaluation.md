@@ -265,6 +265,12 @@ By class (fixed scenarios + seed 42):
   the run failed (evaluator: aborted). Not reproduced in 5 single reruns and a second full run. If it
   recurs, it belongs to Dora / zenoh (port reuse between concurrent dataflows is a suspicion, not
   verified).
+* **Lost messages again** (2026-11-10, town suite with 4 workers, TR-006 and TR-028): in one step
+  the sim bridge sent `vehicle_state` but neither `ground_truth_objects` nor `traffic_lights` (in
+  TR-006 nor `sim_status`) reached any subscriber, the recorder included; no send blocked for
+  0.5 s. The planner waited for `traffic_lights` until the 30 s liveness timeout and both runs
+  failed (`command_timeouts` 1). Both passed in the next full run. As above, it belongs to the
+  middleware; the liveness check reported it.
 * The kinematic MPC model (no tire slip) is meant for parking speeds (≤ 1.5 m/s).
 
 ## 5. Reproduction
