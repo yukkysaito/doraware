@@ -85,7 +85,9 @@ camera's previous pose; rigid objects, a level camera) (`gui/seg_view.gd`: a wor
 their rest pose, tree crowns without their leaf cards); with a `distortion` the GUI renders a
 wider pinhole frame and the sim bridge remaps both through the lens, `simulation/sensor_lens.py`) and a front radar (`simulation.sensors.radar`: ray
 casts with the range rate from the hit body's velocity, noise and dropout; `RadarScan` on
-`sim_bridge/radar_scan` at `planner_hz`, headless too), an IMU (`simulation.sensors.imu`: the vehicle state's
+`sim_bridge/radar_scan` at `planner_hz`, headless too), an event camera (`simulation.sensors.dvs`: from the camera's
+frames, `DvsEvents` on `sim_bridge/dvs_events`; `simulation/sensor_dvs.py`; the first frames after the start fire
+many events while the renderer's light settles), an IMU (`simulation.sensors.imu`: the vehicle state's
 acceleration and turn rate with gravity, a per-run bias and noise; `ImuData` on `sim_bridge/imu` with every
 published state) and a GNSS receiver (`simulation.sensors.gnss`: the antenna's position with noise through the
 world's projection; `GnssFix` on `sim_bridge/gnss_fix` at `planner_hz`; `simulation/sensor_inertial.py`). The simulator
@@ -186,6 +188,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `CameraImage` (`sensing`) | a camera frame: JPEG bytes, size, horizontal field of view, the camera's map pose at the stamp (frame `camera`), the lens' `distortion` [k1, k2, p1, p2, k3] (Brown-Conrady; focal length `width / 2 / tan(fov / 2)`, principal point at the centre); a depth image (`encoding` `depth16_cm_zlib`: per pixel the distance along the optical axis in cm, little-endian uint16, zlib; 0 = nothing within 655.35 m; `sensing.depth_m` decodes it to metres); a segmentation image (`encoding` `label8_zlib`: per pixel its `SemanticClass` as uint8, zlib; `sensing.labels`); an instance image (`instance16_zlib`: per pixel the object's instance number, uint16: traffic object k + 1, `INSTANCE_ACTOR` + actor id, `INSTANCE_EGO`, 0 otherwise; `sensing.instances`); a flow image (`flow2_f16_zlib`: per pixel the backward optical flow [px], two float16; `sensing.flow_px`) |
 | `PointCloud` (`sensing`) | a LiDAR scan: points in the sensor frame (`lidar`: x forward, y left, z up; float32), `ring` (beam), `label` (`PointLabel`: what a simulated ray hit; UNKNOWN from a real sensor), the sensor's map pose at the stamp |
 | `RadarScan` (`sensing`) | a radar scan: detections in polar form in the sensor frame (`radar`): `range`, `azimuth` (+ left), `elevation`, `range_rate` (radial, negative = closing; float32), `label` (`PointLabel`), the sensor's map pose at the stamp; no ground returns, RCS, multipath or ghosts |
+| `DvsEvents` (`sensing`) | an event camera's events since its previous frame (frame `camera`): per event the pixel `x`, `y` (uint16) and `polarity` (+1 brighter, -1 darker by the contrast threshold; n thresholds give n events), the image size; all at the frame's stamp |
 | `ImuData` (`sensing`) | an inertial measurement (frame `imu`: base_link axes): the specific force [m/s²] (acceleration minus gravity: +9.81 up at rest) and the angular velocity [rad/s] |
 | `GnssFix` (`sensing`) | a position fix (frame `gnss`: the antenna): latitude / longitude [deg] (GRS80 / JGD2011, the world's projection), altitude [m] on the world's height datum, horizontal / vertical 1-sigma [m] |
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |

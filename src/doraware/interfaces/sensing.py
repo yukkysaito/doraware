@@ -6,7 +6,7 @@ from enum import IntEnum
 
 import numpy as np
 
-from doraware.interfaces.common import F32Array, Header, Pose, U8Array, Vector3
+from doraware.interfaces.common import F32Array, Header, I8Array, Pose, U16Array, U8Array, Vector3
 
 
 class PointLabel(IntEnum):
@@ -112,6 +112,22 @@ def labels(image: "CameraImage") -> np.ndarray:
     if image.encoding != LABEL_ENCODING:
         raise ValueError(f"not a segmentation image: encoding {image.encoding!r}")
     return np.frombuffer(zlib.decompress(image.data.tobytes()), dtype=np.uint8).reshape(image.height, image.width)
+
+
+@dataclass
+class DvsEvents:
+    """The events of a dynamic vision sensor (an event camera) since its previous frame, at
+    ``header.stamp`` (``header.frame_id`` "camera": the front camera's pixels and lens): each a
+    pixel (``x`` right, ``y`` down) whose log brightness changed by the contrast threshold, with
+    its ``polarity`` (+1 brighter, -1 darker); a change of n thresholds gives n events. A simulated
+    one compares the camera's frames (``simulation.sensors.dvs``, simulation/sensor_dvs.py): all
+    events carry the frame's stamp (no timing within the interval), no noise events."""
+    header: Header = field(default_factory=Header)
+    width: int = 0
+    height: int = 0
+    x: U16Array = field(default_factory=lambda: np.zeros(0, dtype=np.uint16))
+    y: U16Array = field(default_factory=lambda: np.zeros(0, dtype=np.uint16))
+    polarity: I8Array = field(default_factory=lambda: np.zeros(0, dtype=np.int8))
 
 
 @dataclass

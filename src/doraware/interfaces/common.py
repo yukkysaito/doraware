@@ -31,6 +31,7 @@ F64Array = Annotated[np.ndarray, "float64"]
 F32Array = Annotated[np.ndarray, "float32"]
 I8Array = Annotated[np.ndarray, "int8"]
 U8Array = Annotated[np.ndarray, "uint8"]
+U16Array = Annotated[np.ndarray, "uint16"]
 I64Array = Annotated[np.ndarray, "int64"]
 
 NS_PER_S = 1_000_000_000

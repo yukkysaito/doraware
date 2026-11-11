@@ -6,7 +6,7 @@ perception, prediction), one sample per sensor tick.
 Each run becomes ``<out>/<run name>/`` with
 
 * ``samples.jsonl``: one JSON line per tick with a camera frame, a LiDAR or a radar scan:
-  ``t`` [s, sim]; ``camera`` / ``depth`` / ``segmentation`` / ``lidar`` / ``radar``: file names (or null);
+  ``t`` [s, sim]; ``camera`` / ``depth`` / ``segmentation`` / ``dvs`` / ``lidar`` / ``radar``: file names (or null);
   ``ego``: map pose
   (x, y, yaw of base_link), speed, steering angle, acceleration; ``command``: the
   control command in force; ``objects``: ground truth in the **ego frame** (base_link:
@@ -21,8 +21,8 @@ Each run becomes ``<out>/<run name>/`` with
   uint16 height x width, the distance along the optical axis in cm, 0 = out of range;
   ``sensor_pose``), ``segmentation/<t>.npz`` (``labels`` uint8 height x width, ``SemanticClass``;
   ``instances`` uint16, the objects' instance numbers; ``flow`` float16 height x width x 2, the backward
-  optical flow [px];
-  ``sensor_pose``), ``lidar/<t>.npz`` (``xyz`` float32 in the sensor
+  optical flow [px]; ``sensor_pose``), ``dvs/<t>.npz`` (the event camera's events since the previous
+  frame: ``x``, ``y`` uint16, ``polarity`` int8, ``size`` [width, height]), ``lidar/<t>.npz`` (``xyz`` float32 in the sensor
   frame, ``label``, ``ring`` uint8, ``sensor_pose``), ``radar/<t>.npz`` (``range``,
   ``azimuth``, ``elevation``, ``range_rate`` float32 in the sensor frame, ``label``,
   ``sensor_pose``);
@@ -60,7 +60,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import yaml
 
-from doraware.interfaces.sensing import flow_px, instances, labels
+from doraware.interfaces.sensing import DvsEvents, flow_px, instances, labels
 from doraware.interfaces import (CameraImage, ControlCommand, PerceivedObjects, PlanningRequest, PointCloud, to_ns,
                                  RadarScan, TrafficLights, VehicleState, to_sec)
 from doraware.planning.trajectory_planning.plugins.e2e.observation import (Observation, lights_ahead, objects_in_ego,
@@ -104,7 +104,7 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
     run_dir, out = Path(run_dir), Path(out)
     d = read_topics(run_dir, {"camera_image": CameraImage, "depth_image": CameraImage,
                               "segmentation_image": CameraImage, "instance_image": CameraImage,
-                              "flow_image": CameraImage, "lidar_points": PointCloud, "radar_scan": RadarScan,
+                              "flow_image": CameraImage, "dvs_events": DvsEvents, "lidar_points": PointCloud, "radar_scan": RadarScan,
                               "vehicle_state": VehicleState, "ground_truth_objects": PerceivedObjects,
                               "traffic_lights": TrafficLights, "control_command": ControlCommand,
                               "planning_request": PlanningRequest})
@@ -117,7 +117,7 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
     cams, scans, radars = by_t(d["camera_image"]), by_t(d["lidar_points"]), by_t(d["radar_scan"])
     objs, lights = by_t(d["ground_truth_objects"]), by_t(d["traffic_lights"])
     depths, segs, insts = by_t(d["depth_image"]), by_t(d["segmentation_image"]), by_t(d["instance_image"])
-    flows = by_t(d["flow_image"])
+    flows, dvss = by_t(d["flow_image"]), by_t(d["dvs_events"])
     cmds = d["control_command"]
     cmd_t = np.array([to_sec(c.header.stamp) for c in cmds]) if cmds else np.zeros(0)
     route = [int(i) for i in d["planning_request"][0].route.lane_ids] if d["planning_request"] else []
@@ -144,6 +144,8 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
         (out / "depth").mkdir(exist_ok=True)
     if segs:
         (out / "segmentation").mkdir(exist_ok=True)
+    if dvss:
+        (out / "dvs").mkdir(exist_ok=True)
     n = 0
     with open(out / "samples.jsonl", "w", encoding="utf-8") as f:
         for t in sorted(set(cams) | set(scans) | set(radars)):
@@ -151,7 +153,8 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
             s = states[k]
             x, y, yaw = st_xy[k]
             name = f"{t:010.3f}"
-            sample = {"t": t, "camera": None, "depth": None, "segmentation": None, "lidar": None, "radar": None}
+            sample = {"t": t, "camera": None, "depth": None, "segmentation": None, "dvs": None, "lidar": None,
+                      "radar": None}
             if t in cams:
                 (out / "camera" / f"{name}.jpg").write_bytes(cams[t].data.astype(np.uint8).tobytes())
                 sample["camera"] = f"camera/{name}.jpg"
@@ -171,6 +174,11 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
                 np.savez_compressed(out / "segmentation" / f"{name}.npz", labels=labels(sg), **extra,
                                     sensor_pose=np.array([p.position.x, p.position.y, p.position.z, p.yaw]))
                 sample["segmentation"] = f"segmentation/{name}.npz"
+            if t in dvss:
+                ev = dvss[t]
+                np.savez_compressed(out / "dvs" / f"{name}.npz", x=ev.x, y=ev.y, polarity=ev.polarity,
+                                    size=np.array([ev.width, ev.height]))
+                sample["dvs"] = f"dvs/{name}.npz"
             if t in scans:
                 pc = scans[t]
                 p = pc.sensor_pose

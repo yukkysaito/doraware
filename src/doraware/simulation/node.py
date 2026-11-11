@@ -68,6 +68,13 @@ class Bridge:
         self.gnss_cfg = dict(sensors.get("gnss") or {}) if (sensors.get("gnss") or {}).get("enabled") else None
         self.imu = self.gnss = None                                 # sensor_inertial.py, made with the scene
         self.flow = None                                            # sensor_flow.py
+        dvs = sensors.get("dvs") or {}
+        self.dvs = None                                             # sensor_dvs.py
+        if dvs.get("enabled"):
+            if not cam.get("enabled"):
+                raise ValueError("simulation.sensors.dvs needs the camera (simulation.sensors.camera.enabled)")
+            from doraware.simulation.sensor_dvs import Dvs
+            self.dvs = Dvs(float(dvs.get("threshold", 0.3)))
         if bool(cam.get("flow")):
             if not (cam.get("enabled") and cam.get("depth") and cam.get("segmentation")):
                 raise ValueError("simulation.sensors.camera.flow needs the camera with depth and segmentation")
@@ -199,6 +206,10 @@ class Bridge:
             self.rt.send("traffic_lights", lights)
             if f.camera_image is not None:
                 image = lens_camera_image(f.camera_image, *self.lens, self.camera_quality)   # the optics, then
+                if self.dvs is not None:                 # (the event camera sees the frames before the noise)
+                    ev = self.dvs.events(image, self.rt.header(t, "dvs_events", frame_id="camera"))
+                    if ev is not None:
+                        self.rt.send("dvs_events", ev)
                 image = noisy_camera_image(image, self.camera_noise, self.noise_rng, self.camera_quality)   # the sensor
                 self.rt.send("camera_image", dataclasses.replace(
                     image, header=self.rt.header(t, "camera_image", frame_id="camera")))

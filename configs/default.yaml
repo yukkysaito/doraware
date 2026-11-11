@@ -214,6 +214,9 @@ simulation:
       flow: false                # sim_bridge/flow_image: backward optical flow from the depth, the instances and
                                  # the objects' motion (needs depth and segmentation; simulation/sensor_flow.py)
                                  # (CameraImage, encoding label8_zlib; interfaces.sensing.labels, SemanticClass)
+    dvs:                         # an event camera on the front camera's frames: sim_bridge/dvs_events (DvsEvents)
+      enabled: false             # (needs the camera; simulation/sensor_dvs.py)
+      threshold: 0.3             # contrast threshold: a change of the log brightness by this fires an event
     imu:                         # sim_bridge/imu (ImuData) at every published vehicle state (simulation/sensor_inertial.py)
       enabled: false
       accel_noise_std: 0.05      # [m/s^2] white noise, 1 sigma per axis
