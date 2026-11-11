@@ -39,7 +39,9 @@ class CameraImage:
     holds per pixel its :class:`SemanticClass` as uint8, likewise; :func:`labels` decodes it. An
     instance image (``INSTANCE_ENCODING``, ``instance_image``, with it) holds per pixel the object's
     instance number as little-endian uint16 (``INSTANCE_*``: a traffic object, an actor, the ego;
-    0 for everything else), likewise; :func:`instances` decodes it."""
+    0 for everything else), likewise; :func:`instances` decodes it. A flow image (``FLOW_ENCODING``,
+    ``flow_image``) holds per pixel its backward optical flow [px] as two little-endian float16
+    (x right, y down), likewise; :func:`flow_px` decodes it."""
     header: Header = field(default_factory=Header)
     sensor_pose: Pose = field(default_factory=Pose)
     width: int = 0
@@ -81,6 +83,19 @@ class SemanticClass(IntEnum):
     EGO = 18               # the vehicle carrying the camera
     STATIC = 19            # other street furniture and props, a scenario's static obstacles
     OBSTACLE = 20          # a scenario's other actors
+
+
+FLOW_ENCODING = "flow2_f16_zlib"
+
+
+def flow_px(image: "CameraImage") -> np.ndarray:
+    """A flow image's backward displacements (height x width x 2, float32 [px], x right, y down:
+    where the pixel's point was in the previous frame minus where it is; NaN: not seen before)."""
+    import zlib
+    if image.encoding != FLOW_ENCODING:
+        raise ValueError(f"not a flow image: encoding {image.encoding!r}")
+    return np.frombuffer(zlib.decompress(image.data.tobytes()), dtype="<f2").reshape(image.height, image.width, 2) \
+        .astype(np.float32)
 
 
 def instances(image: "CameraImage") -> np.ndarray:

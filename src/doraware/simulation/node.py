@@ -67,6 +67,12 @@ class Bridge:
         self.imu_cfg = dict(sensors.get("imu") or {}) if (sensors.get("imu") or {}).get("enabled") else None
         self.gnss_cfg = dict(sensors.get("gnss") or {}) if (sensors.get("gnss") or {}).get("enabled") else None
         self.imu = self.gnss = None                                 # sensor_inertial.py, made with the scene
+        self.flow = None                                            # sensor_flow.py
+        if bool(cam.get("flow")):
+            if not (cam.get("enabled") and cam.get("depth") and cam.get("segmentation")):
+                raise ValueError("simulation.sensors.camera.flow needs the camera with depth and segmentation")
+            from doraware.simulation.sensor_flow import FlowCamera
+            self.flow = FlowCamera()
         # control commands (keyed by stamp); a silent controller is not waited for again
         self.commands: Dict[int, ControlCommand] = {}
         self.cmd: Optional[ControlCommand] = None
@@ -185,8 +191,8 @@ class Bridge:
         if self.coord.planner.is_tick(self.step) and self.gnss is not None:
             self.rt.send("gnss_fix", self.gnss.measure(f.vehicle_state, self.rt.header(t, "gnss_fix", frame_id="gnss")))
         if self.coord.planner.is_tick(self.step):     # ground truth in the perception contract
-            self.rt.send("ground_truth_objects", scene_objects(
-                self.scene, self.rt.header(t, "ground_truth_objects"), self.traffic))
+            gt = scene_objects(self.scene, self.rt.header(t, "ground_truth_objects"), self.traffic)
+            self.rt.send("ground_truth_objects", gt)
             lights = TrafficLights(header=self.rt.header(t, "traffic_lights"))
             if self.traffic is not None:              # the stop lines' lights (ground truth), empty without
                 lights.lane_id, lights.state = self.traffic.lights()
@@ -197,9 +203,14 @@ class Bridge:
                 self.rt.send("camera_image", dataclasses.replace(
                     image, header=self.rt.header(t, "camera_image", frame_id="camera")))
             if f.instance_image is not None:
+                inst_image = lens_depth_image(f.instance_image, *self.lens)
                 self.rt.send("instance_image", dataclasses.replace(
-                    lens_depth_image(f.instance_image, *self.lens),
-                    header=self.rt.header(t, "instance_image", frame_id="camera")))
+                    inst_image, header=self.rt.header(t, "instance_image", frame_id="camera")))
+                if self.flow is not None and f.depth_image is not None:   # from the depth, instances and motion
+                    fl = self.flow.flow(lens_depth_image(f.depth_image, *self.lens), inst_image, gt, t * 1e-9)
+                    if fl is not None:
+                        self.rt.send("flow_image", dataclasses.replace(
+                            fl, header=self.rt.header(t, "flow_image", frame_id="camera")))
             if f.segmentation_image is not None:       # exact, like the depth
                 self.rt.send("segmentation_image", dataclasses.replace(
                     lens_depth_image(f.segmentation_image, *self.lens),
