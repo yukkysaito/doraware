@@ -34,6 +34,10 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     msgs.append(("segmentation_image", CameraImage(header=Header(stamp=to_ns(t)), width=2, height=1,
                                                    encoding=LABEL_ENCODING,
                                                    data=np.frombuffer(zlib.compress(bytes([10, 13])), np.uint8).copy())))
+    msgs.append(("instance_image", CameraImage(header=Header(stamp=to_ns(t)), width=2, height=1,
+                                               encoding="instance16_zlib",
+                                               data=np.frombuffer(zlib.compress(np.array([0, 7], "<u2").tobytes()),
+                                                                  np.uint8).copy())))
     msgs.append(("lidar_points", PointCloud(header=Header(stamp=to_ns(t)), x=np.ones(3, np.float32),
                                             y=np.zeros(3, np.float32), z=np.zeros(3, np.float32),
                                             ring=np.zeros(3, np.uint8), label=np.ones(3, np.uint8))))
@@ -65,7 +69,8 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     assert s["route_lanes"] == [7, 9] and "route" not in s   # no lane map: no route observation
     assert (tmp_path / "ds" / s["camera"]).read_bytes() == bytes([0xFF, 0xD8, 0xFF, 0xD9])
     assert np.load(tmp_path / "ds" / s["depth"])["depth_cm"].tolist() == [[0, 570]]
-    assert np.load(tmp_path / "ds" / s["segmentation"])["labels"].tolist() == [[10, 13]]
+    seg = np.load(tmp_path / "ds" / s["segmentation"])
+    assert seg["labels"].tolist() == [[10, 13]] and seg["instances"].tolist() == [[0, 7]]
     z = np.load(tmp_path / "ds" / s["lidar"])
     assert z["xyz"].shape == (3, 3) and z["label"].tolist() == [1, 1, 1]
     r = np.load(tmp_path / "ds" / s["radar"])

@@ -24,7 +24,7 @@ from typing import Sequence, Tuple
 import numpy as np
 
 from doraware.interfaces import CameraImage
-from doraware.interfaces.sensing import DEPTH_ENCODING
+from doraware.interfaces.sensing import DEPTH_ENCODING, INSTANCE_ENCODING
 
 ITERATIONS = 20
 
@@ -120,7 +120,7 @@ def lens_depth_image(image: CameraImage, width: int, height: int, fov: float, di
     dist = tuple(float(c) for c in (list(dist) + [0.0] * 5)[:5])
     if not has_distortion(dist):
         return image
-    dtype = "<u2" if image.encoding == DEPTH_ENCODING else np.uint8
+    dtype = "<u2" if image.encoding in (DEPTH_ENCODING, INSTANCE_ENCODING) else np.uint8
     cm = np.frombuffer(zlib.decompress(image.data.tobytes()), dtype=dtype).reshape(image.height, image.width)
     mu, mv = _maps(width, height, float(fov), dist, image.width, image.height)
     iu = np.clip(np.rint(mu).astype(np.int64), 0, image.width - 1)

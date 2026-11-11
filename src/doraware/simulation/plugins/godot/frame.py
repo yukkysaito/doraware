@@ -354,19 +354,37 @@ def state_to_depth_image(state: Dict) -> Optional[CameraImage]:
 
 
 def state_to_segmentation_image(state: Dict) -> Optional[CameraImage]:
-    """The ``camera`` frame's ``segmentation`` (gzipped class id bytes, gui/seg_view.gd) -> a
+    """The ``camera`` frame's ``segmentation`` red bytes (the class, gui/seg_view.gd) -> a
     segmentation :class:`CameraImage` (``LABEL_ENCODING``) at the camera's pose."""
-    import base64
-    import gzip
     import zlib
     from doraware.interfaces.sensing import LABEL_ENCODING
     c = state.get("camera")
     if not c or "segmentation" not in c:
         return None
-    w, h = int(c["width"]), int(c["height"])
-    ids = np.frombuffer(gzip.decompress(base64.b64decode(c["segmentation"])), dtype=np.uint8).reshape(h, w)
-    data = np.frombuffer(zlib.compress(ids.tobytes(), 1), dtype=np.uint8).copy()
+    ids = _segmentation_rgb(c)[..., 0]
+    data = np.frombuffer(zlib.compress(np.ascontiguousarray(ids).tobytes(), 1), dtype=np.uint8).copy()
     return dataclasses.replace(state_to_camera_image(state), encoding=LABEL_ENCODING, data=data)
+
+
+def _segmentation_rgb(c: Dict) -> np.ndarray:
+    import base64
+    import gzip
+    w, h = int(c["width"]), int(c["height"])
+    return np.frombuffer(gzip.decompress(base64.b64decode(c["segmentation"])), dtype=np.uint8).reshape(h, w, 3)
+
+
+def state_to_instance_image(state: Dict) -> Optional[CameraImage]:
+    """The ``camera`` frame's ``segmentation`` green and blue bytes (the instance number) -> an
+    instance :class:`CameraImage` (``INSTANCE_ENCODING``) at the camera's pose."""
+    import zlib
+    from doraware.interfaces.sensing import INSTANCE_ENCODING
+    c = state.get("camera")
+    if not c or "segmentation" not in c:
+        return None
+    rgb = _segmentation_rgb(c)
+    inst = (rgb[..., 1].astype(np.uint16) << 8) | rgb[..., 2]
+    data = np.frombuffer(zlib.compress(inst.astype("<u2").tobytes(), 1), dtype=np.uint8).copy()
+    return dataclasses.replace(state_to_camera_image(state), encoding=INSTANCE_ENCODING, data=data)
 
 
 def state_to_operator(state: Dict, header: Optional[Header] = None) -> Optional[OperatorInput]:

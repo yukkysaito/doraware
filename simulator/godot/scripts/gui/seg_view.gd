@@ -1,7 +1,8 @@
 ## The segmentation view of the vehicle camera (GUI only, display side: it only reads the
 ## scene). Its own World3D holds a twin of every drawn mesh of the scene (sharing the mesh
 ## resources), each surface in the flat, unlit colour of its semantic class: the red channel
-## is the class id (CLASSES; interfaces.sensing.SemanticClass), the sky is SKY. A world
+## is the class id (CLASSES; interfaces.sensing.SemanticClass), the sky is SKY; green and blue
+## hold the instance number (INSTANCE_*: a traffic object, an actor, the ego; 0 for the rest). A world
 ## layer's surfaces are classed by their material's name, the street furniture by the
 ## builder that made it (street_view.gd `seg` meta), the traffic by its kind, the vehicle as
 ## EGO, the scenario's actors by their class. The twins of moving things (traffic, vehicle,
@@ -17,9 +18,14 @@ const SEG_SHADER := """
 shader_type spatial;
 render_mode unshaded, CULL, fog_disabled, shadows_disabled;
 uniform float code = 0.0;
+INST_DECL                               // the object's instance number (0: none)
+float lin(float b) {       // a byte stored as given: the inverse of the output's sRGB encoding
+	float c = b / 255.0;
+	return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
 void fragment() {
-	float c = code / 255.0;    // the stored byte is the class (the inverse of the output's sRGB encoding)
-	ALBEDO = vec3(c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4), 0.0, 0.0);
+	float hi = floor(inst / 256.0);
+	ALBEDO = vec3(lin(code), lin(hi), lin(inst - hi * 256.0));   // R: class, G and B: instance
 }
 """
 const DISCARD_SHADER := """
@@ -27,6 +33,8 @@ shader_type spatial;
 render_mode unshaded;
 void fragment() { discard; }
 """
+const INSTANCE_ACTOR := 50000      # + actor id (ground truth ACTOR_ID_OFFSET + it); traffic object k: k + 1
+const INSTANCE_EGO := 65535
 # ObjectClass (interfaces.perception) of traffic and actors -> class
 const OBJECT_CLASS := {1: "car", 2: "truck", 3: "bus", 4: "two_wheeler", 5: "two_wheeler", 6: "pedestrian",
 	7: "obstacle"}
@@ -35,8 +43,9 @@ var cam := Camera3D.new()
 var built := false
 var _mats := {}
 var _moving: Array = []          # [source, twin] pairs whose twin follows its source
-var _shader: Shader               # back faces culled
-var _shader2: Shader              # both sides (a double-sided source surface)
+var _shaders := {}                # [both sides, with an instance number] -> Shader: only an object's twins
+                                  # use an instance uniform (Godot's buffer of them is far too small for all)
+var _with_inst := false           # the twin being made has an instance number
 var _discard: ShaderMaterial
 
 
@@ -56,10 +65,12 @@ func setup(px: Vector2i, lens: Callable) -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	cam.environment = env
 	add_child(cam)
-	_shader = Shader.new()
-	_shader.code = SEG_SHADER.replace("CULL", "cull_back")
-	_shader2 = Shader.new()
-	_shader2.code = SEG_SHADER.replace("CULL", "cull_disabled")
+	for both in [false, true]:
+		for with_inst in [false, true]:
+			var sh := Shader.new()
+			sh.code = SEG_SHADER.replace("CULL", "cull_disabled" if both else "cull_back").replace("INST_DECL",
+				"instance uniform float inst = 0.0;" if with_inst else "const float inst = 0.0;")
+			_shaders[[both, with_inst]] = sh
 	_discard = ShaderMaterial.new()
 	var d := Shader.new()
 	d.code = DISCARD_SHADER
@@ -73,13 +84,13 @@ func build(gui: Node, vehicle: Node3D) -> void:
 	if gui.scene_traffic != null:
 		var t: Node = gui.scene_traffic
 		for i in t.vehicles.size():
-			_twin_tree(t.vehicles[i], OBJECT_CLASS.get(int(t.vehicle_specs[i].get("cls", 1)), "car"), true)
+			_twin_tree(t.vehicles[i], OBJECT_CLASS.get(int(t.vehicle_specs[i].get("cls", 1)), "car"), true, i + 1)
 		for j in t.pedestrians.size():
 			_twin_tree(t.pedestrians[j], "rider" if bool(t.pedestrian_specs[j].get("bike", false)) else "pedestrian",
-				true)
-	_twin_tree(vehicle, "ego", true)
+				true, t.vehicles.size() + j + 1)
+	_twin_tree(vehicle, "ego", true, INSTANCE_EGO)
 	for a in gui.scene_actors:
-		_twin_tree(a, OBJECT_CLASS.get(int(a.cls), "obstacle"), true)
+		_twin_tree(a, OBJECT_CLASS.get(int(a.cls), "obstacle"), true, INSTANCE_ACTOR + int(a.actor_id))
 
 
 ## Render with the coming frame from the camera's pose; moving twins follow their sources.
@@ -94,7 +105,7 @@ func arm(xf: Transform3D) -> void:
 	render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
-func _twin_tree(root: Node, cls: String, moving: bool) -> void:
+func _twin_tree(root: Node, cls: String, moving: bool, inst := 0) -> void:
 	if root == null:
 		return
 	var stack: Array = [[root, cls]]
@@ -103,14 +114,15 @@ func _twin_tree(root: Node, cls: String, moving: bool) -> void:
 		var n: Node = item[0]
 		var c: String = str(n.get_meta("seg")) if n.has_meta("seg") else item[1]
 		if n is GeometryInstance3D and (n as VisualInstance3D).layers & 1 != 0:
-			_twin(n, c, moving)
+			_twin(n, c, moving, inst)
 		for ch in n.get_children():
 			if ch is SubViewport:
 				continue
 			stack.append([ch, c])
 
 
-func _twin(g: GeometryInstance3D, cls: String, moving: bool) -> void:
+func _twin(g: GeometryInstance3D, cls: String, moving: bool, inst := 0) -> void:
+	_with_inst = inst > 0
 	var tw: GeometryInstance3D = null
 	if g is MeshInstance3D and (g as MeshInstance3D).mesh != null:
 		var mi := MeshInstance3D.new()
@@ -144,6 +156,8 @@ func _twin(g: GeometryInstance3D, cls: String, moving: bool) -> void:
 	if tw == null:
 		return
 	tw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if inst > 0:
+		tw.set_instance_shader_parameter("inst", float(inst))
 	tw.extra_cull_margin = g.extra_cull_margin
 	tw.custom_aabb = g.custom_aabb
 	add_child(tw)
@@ -222,10 +236,10 @@ func _class_of(g: Node, cls: String, mat_name: String) -> String:
 
 
 func _class_mat(cls: String, both_sides := false) -> ShaderMaterial:
-	var key := cls + ("/2" if both_sides else "")
+	var key := cls + ("/2" if both_sides else "") + ("/i" if _with_inst else "")
 	if not _mats.has(key):
 		var m := ShaderMaterial.new()
-		m.shader = _shader2 if both_sides else _shader
+		m.shader = _shaders[[both_sides, _with_inst]]
 		m.set_shader_parameter("code", float(CLASSES.get(cls, CLASSES.static)))
 		_mats[key] = m
 	return _mats[key]

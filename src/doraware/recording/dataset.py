@@ -20,6 +20,7 @@ Each run becomes ``<out>/<run name>/`` with
 * ``camera/<t>.jpg`` (as recorded), ``depth/<t>.npz`` (the camera's depth image: ``depth_cm``
   uint16 height x width, the distance along the optical axis in cm, 0 = out of range;
   ``sensor_pose``), ``segmentation/<t>.npz`` (``labels`` uint8 height x width, ``SemanticClass``;
+  ``instances`` uint16, the objects' instance numbers;
   ``sensor_pose``), ``lidar/<t>.npz`` (``xyz`` float32 in the sensor
   frame, ``label``, ``ring`` uint8, ``sensor_pose``), ``radar/<t>.npz`` (``range``,
   ``azimuth``, ``elevation``, ``range_rate`` float32 in the sensor frame, ``label``,
@@ -58,7 +59,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import yaml
 
-from doraware.interfaces.sensing import labels
+from doraware.interfaces.sensing import instances, labels
 from doraware.interfaces import (CameraImage, ControlCommand, PerceivedObjects, PlanningRequest, PointCloud, to_ns,
                                  RadarScan, TrafficLights, VehicleState, to_sec)
 from doraware.planning.trajectory_planning.plugins.e2e.observation import (Observation, lights_ahead, objects_in_ego,
@@ -101,7 +102,7 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
     planner whose plans become the samples' ``future`` (DAgger)."""
     run_dir, out = Path(run_dir), Path(out)
     d = read_topics(run_dir, {"camera_image": CameraImage, "depth_image": CameraImage,
-                              "segmentation_image": CameraImage, "lidar_points": PointCloud, "radar_scan": RadarScan,
+                              "segmentation_image": CameraImage, "instance_image": CameraImage, "lidar_points": PointCloud, "radar_scan": RadarScan,
                               "vehicle_state": VehicleState, "ground_truth_objects": PerceivedObjects,
                               "traffic_lights": TrafficLights, "control_command": ControlCommand,
                               "planning_request": PlanningRequest})
@@ -113,7 +114,7 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
     by_t = lambda msgs: {round(to_sec(m.header.stamp), 3): m for m in msgs}   # noqa: E731
     cams, scans, radars = by_t(d["camera_image"]), by_t(d["lidar_points"]), by_t(d["radar_scan"])
     objs, lights = by_t(d["ground_truth_objects"]), by_t(d["traffic_lights"])
-    depths, segs = by_t(d["depth_image"]), by_t(d["segmentation_image"])
+    depths, segs, insts = by_t(d["depth_image"]), by_t(d["segmentation_image"]), by_t(d["instance_image"])
     cmds = d["control_command"]
     cmd_t = np.array([to_sec(c.header.stamp) for c in cmds]) if cmds else np.zeros(0)
     route = [int(i) for i in d["planning_request"][0].route.lane_ids] if d["planning_request"] else []
@@ -161,7 +162,8 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
             if t in segs:
                 sg = segs[t]
                 p = sg.sensor_pose
-                np.savez_compressed(out / "segmentation" / f"{name}.npz", labels=labels(sg),
+                extra = {"instances": instances(insts[t])} if t in insts else {}
+                np.savez_compressed(out / "segmentation" / f"{name}.npz", labels=labels(sg), **extra,
                                     sensor_pose=np.array([p.position.x, p.position.y, p.position.z, p.yaw]))
                 sample["segmentation"] = f"segmentation/{name}.npz"
             if t in scans:

@@ -222,12 +222,16 @@ def test_a_segmentation_frame_is_decoded_to_classes():
     import gzip
     import numpy as np
     import pytest
-    from doraware.interfaces.sensing import LABEL_ENCODING, SemanticClass, labels
+    from doraware.interfaces.sensing import INSTANCE_EGO, INSTANCE_ENCODING, LABEL_ENCODING, SemanticClass, instances, labels
     ids = np.array([[10, 10, 1], [13, 17, 18]], dtype=np.uint8)
+    inst = np.array([[0, 0, 0], [301, 0, INSTANCE_EGO]], dtype=np.uint16)       # traffic object 300, the ego
+    rgb = np.stack([ids, (inst >> 8).astype(np.uint8), (inst & 255).astype(np.uint8)], axis=-1)
     state = {"time": 1.0, "camera": {"jpeg": "", "width": 3, "height": 2, "fov": 1.3, "pose": [0.0, 1.45, 0.0, 0.0],
-                                     "segmentation": base64.b64encode(gzip.compress(ids.tobytes())).decode()}}
+                                     "segmentation": base64.b64encode(gzip.compress(rgb.tobytes())).decode()}}
     im = gf.state_to_segmentation_image(state)
     assert im.encoding == LABEL_ENCODING and labels(im).tolist() == ids.tolist()
+    ins = gf.state_to_instance_image(state)
+    assert ins.encoding == INSTANCE_ENCODING and instances(ins).tolist() == inst.tolist()
     assert SemanticClass(int(labels(im)[1, 0])) == SemanticClass.CAR
     assert gf.state_to_segmentation_image({"time": 0.0}) is None
     with pytest.raises(ValueError):

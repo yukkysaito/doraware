@@ -36,7 +36,10 @@ class CameraImage:
     centimetres as little-endian uint16, row-major from the image's top row, zlib-compressed
     in ``data``; 0 means nothing within 655.35 m (the sky). :func:`depth_m` decodes it.
     A segmentation image (``encoding`` ``LABEL_ENCODING``, the simulator's ``segmentation_image``)
-    holds per pixel its :class:`SemanticClass` as uint8, likewise; :func:`labels` decodes it."""
+    holds per pixel its :class:`SemanticClass` as uint8, likewise; :func:`labels` decodes it. An
+    instance image (``INSTANCE_ENCODING``, ``instance_image``, with it) holds per pixel the object's
+    instance number as little-endian uint16 (``INSTANCE_*``: a traffic object, an actor, the ego;
+    0 for everything else), likewise; :func:`instances` decodes it."""
     header: Header = field(default_factory=Header)
     sensor_pose: Pose = field(default_factory=Pose)
     width: int = 0
@@ -49,6 +52,9 @@ class CameraImage:
 
 DEPTH_ENCODING = "depth16_cm_zlib"
 LABEL_ENCODING = "label8_zlib"
+INSTANCE_ENCODING = "instance16_zlib"
+INSTANCE_ACTOR = 50000       # instance numbers: traffic object k -> k + 1 (ground truth TRAFFIC_ID_OFFSET + k),
+INSTANCE_EGO = 65535         # actor a -> INSTANCE_ACTOR + a (ACTOR_ID_OFFSET + a), the ego; 0: no object
 
 
 class SemanticClass(IntEnum):
@@ -75,6 +81,14 @@ class SemanticClass(IntEnum):
     EGO = 18               # the vehicle carrying the camera
     STATIC = 19            # other street furniture and props, a scenario's static obstacles
     OBSTACLE = 20          # a scenario's other actors
+
+
+def instances(image: "CameraImage") -> np.ndarray:
+    """An instance image's numbers (height x width, uint16; ``INSTANCE_*``)."""
+    import zlib
+    if image.encoding != INSTANCE_ENCODING:
+        raise ValueError(f"not an instance image: encoding {image.encoding!r}")
+    return np.frombuffer(zlib.decompress(image.data.tobytes()), dtype="<u2").reshape(image.height, image.width)
 
 
 def labels(image: "CameraImage") -> np.ndarray:

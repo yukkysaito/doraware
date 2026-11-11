@@ -734,7 +734,7 @@ def test_the_depth_camera_measures_the_distance_along_its_axis():
 def test_the_segmentation_camera_classes_every_pixel():
     """With ``segmentation``, each frame comes with its classes from the same pose: the box
     ahead is a static obstacle, the sky above it SKY, the lot ROAD, and the classes are only known ones."""
-    from doraware.interfaces.sensing import LABEL_ENCODING, SemanticClass, labels
+    from doraware.interfaces.sensing import INSTANCE_EGO, LABEL_ENCODING, SemanticClass, instances, labels
     gui = make_sim("test_godot_segmentation", headless=False)
     try:
         gui.reset(scene(0.0, 0.0, 0.0, obstacles=[[8.0, 0.0, 0.0, 1.0, 6.0]]), actuator(), HZ, 0,
@@ -747,6 +747,9 @@ def test_the_segmentation_camera_classes_every_pixel():
         assert (lab[95:130, 140:180] == int(SemanticClass.STATIC)).all()     # the box's face below the horizon
         assert (lab[:5] == int(SemanticClass.SKY)).all()
         assert int(SemanticClass.ROAD) in lab[150:, :40]                       # the lot's asphalt beside the bonnet
+        inst = instances(gf.state_to_instance_image(st))
+        assert (inst[lab == int(SemanticClass.EGO)] == INSTANCE_EGO).all() and (lab == int(SemanticClass.EGO)).any()
+        assert (inst[lab != int(SemanticClass.EGO)] == 0).all()                # (no traffic or actors here)
     finally:
         gui.close()
     assert_clean_log("test_godot_segmentation")

@@ -209,7 +209,8 @@ simulation:
                                  # simulation/sensor_lens.py: the GUI renders a wider pinhole frame, remapped)
       depth: false               # also sim_bridge/depth_image: per pixel the distance along the optical axis
                                  # (CameraImage, encoding depth16_cm_zlib; interfaces.sensing.depth_m)
-      segmentation: false        # also sim_bridge/segmentation_image: per pixel its semantic class
+      segmentation: false        # also sim_bridge/segmentation_image: per pixel its semantic class (and
+                                 # sim_bridge/instance_image: its object instance, interfaces.sensing.instances)
                                  # (CameraImage, encoding label8_zlib; interfaces.sensing.labels, SemanticClass)
     imu:                         # sim_bridge/imu (ImuData) at every published vehicle state (simulation/sensor_inertial.py)
       enabled: false

@@ -137,7 +137,7 @@ static func _body_transform(vehicle: Node3D) -> Transform3D:
 ## {"jpeg": base64, "width", "height", "fov" [rad], "pose": [X, Y, Z, rot_y]} of the armed frame;
 ## with the depth view also "depth": base64 of the gzipped big-endian 16-bit centimetre codes
 ## (row-major, the image's top row first); with segmentation "segmentation": the gzipped
-## class id bytes (seg_view.gd CLASSES), likewise.
+## RGB bytes (red: the class, seg_view.gd CLASSES; green and blue: the instance), likewise.
 func frame() -> Dictionary:
 	var img := get_texture().get_image()
 	var out := {"jpeg": Marshalls.raw_to_base64(img.save_jpg_to_buffer(quality)), "width": size.x,
@@ -148,6 +148,6 @@ func frame() -> Dictionary:
 		out["depth"] = Marshalls.raw_to_base64(d.get_data().compress(FileAccess.COMPRESSION_GZIP))
 	if seg != null:
 		var s := seg.get_texture().get_image()
-		s.convert(Image.FORMAT_R8)
+		s.convert(Image.FORMAT_RGB8)
 		out["segmentation"] = Marshalls.raw_to_base64(s.get_data().compress(FileAccess.COMPRESSION_GZIP))
 	return out

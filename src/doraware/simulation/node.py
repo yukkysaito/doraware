@@ -196,6 +196,10 @@ class Bridge:
                 image = noisy_camera_image(image, self.camera_noise, self.noise_rng, self.camera_quality)   # the sensor
                 self.rt.send("camera_image", dataclasses.replace(
                     image, header=self.rt.header(t, "camera_image", frame_id="camera")))
+            if f.instance_image is not None:
+                self.rt.send("instance_image", dataclasses.replace(
+                    lens_depth_image(f.instance_image, *self.lens),
+                    header=self.rt.header(t, "instance_image", frame_id="camera")))
             if f.segmentation_image is not None:       # exact, like the depth
                 self.rt.send("segmentation_image", dataclasses.replace(
                     lens_depth_image(f.segmentation_image, *self.lens),
