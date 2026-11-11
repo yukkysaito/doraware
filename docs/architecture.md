@@ -77,7 +77,8 @@ Localization and perception are not implemented yet; of sensing, the simulator h
 (`simulation.sensors.lidar`: ray casts into the physics world, published as `PointCloud` on
 `sim_bridge/lidar_points` at `planner_hz`, headless too) and a front camera
 (`simulation.sensors.camera`: rendered by the GUI, so it needs `--gui`; `CameraImage` on
-`sim_bridge/camera_image` at `planner_hz`) and a front radar (`simulation.sensors.radar`: ray
+`sim_bridge/camera_image` at `planner_hz`; with `depth` also its depth image on `sim_bridge/depth_image`:
+the distance along the optical axis per pixel, same stamp and pose) and a front radar (`simulation.sensors.radar`: ray
 casts with the range rate from the hit body's velocity, noise and dropout; `RadarScan` on
 `sim_bridge/radar_scan` at `planner_hz`, headless too). The simulator
 currently provides ground truth in the contracts those components will use:
@@ -174,7 +175,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `VehicleSignalCommand` | `turn_indicator` (`TurnIndicator`: `OFF`/`LEFT`/`RIGHT`), `hazard_lights` |
 | `VehicleSignalStatus` | active `turn_indicator` / `hazard_lights`, instantaneous `left_lamp_on` / `right_lamp_on` |
 | `TrafficLights` | the state (`TrafficLightState`: unknown, green, yellow, red) of the light governing each stop line, keyed by the `LaneMap` lane id ending at it; the simulator publishes ground truth on `sim_bridge/traffic_lights` at `planner_hz` (empty without a world with signals), so traffic light recognition can replace it |
-| `CameraImage` (`sensing`) | a camera frame: JPEG bytes, size, horizontal field of view, the camera's map pose at the stamp (frame `camera`) |
+| `CameraImage` (`sensing`) | a camera frame: JPEG bytes, size, horizontal field of view, the camera's map pose at the stamp (frame `camera`); a depth image (`encoding` `depth16_cm_zlib`: per pixel the distance along the optical axis in cm, little-endian uint16, zlib; 0 = nothing within 655.35 m; `sensing.depth_m` decodes it to metres) |
 | `PointCloud` (`sensing`) | a LiDAR scan: points in the sensor frame (`lidar`: x forward, y left, z up; float32), `ring` (beam), `label` (`PointLabel`: what a simulated ray hit; UNKNOWN from a real sensor), the sensor's map pose at the stamp |
 | `RadarScan` (`sensing`) | a radar scan: detections in polar form in the sensor frame (`radar`): `range`, `azimuth` (+ left), `elevation`, `range_rate` (radial, negative = closing; float32), `label` (`PointLabel`), the sensor's map pose at the stamp; no ground returns, RCS, multipath or ghosts |
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |
@@ -327,7 +328,7 @@ elevation, range_rate, label, pose}` (base64 float32 / uint8; `scripts/sim/radar
 against the same bodies but the ground; the range rate from the hit body's velocity, scripted actors
 from their script and the traffic from its chunk's linear motion, minus the sensor's own velocity).
 With a `camera` in the reset (`width`, `height`, `fov_deg`, `mount`, `quality`; GUI only, a
-headless reset with one fails), the state has `camera`: `{jpeg, width, height, fov, pose}`. The
+headless reset with one fails), the state has `camera`: `{jpeg, width, height, fov, pose}` (with `depth` in the reset's camera also `depth`: gzipped big-endian 16-bit cm codes). The
 step arms the camera (`gui/sensor_camera.gd`), which is placed at the body's pose after the physics
 step and drawn with that frame; the reply waits for that frame's draw
 (`RenderingServer.frame_post_draw`; after 200 ticks without one, e.g. a hidden window, it goes without

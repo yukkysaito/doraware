@@ -184,6 +184,9 @@ class Bridge:
                 image = noisy_camera_image(f.camera_image, self.camera_noise, self.noise_rng, self.camera_quality)
                 self.rt.send("camera_image", dataclasses.replace(
                     image, header=self.rt.header(t, "camera_image", frame_id="camera")))
+            if f.depth_image is not None:              # exact (no noise model for depth)
+                self.rt.send("depth_image", dataclasses.replace(
+                    f.depth_image, header=self.rt.header(t, "depth_image", frame_id="camera")))
             if f.point_cloud is not None:             # sensors measure at the planner rate
                 self.rt.send("lidar_points", dataclasses.replace(
                     f.point_cloud, header=self.rt.header(t, "lidar_points", frame_id="lidar")))

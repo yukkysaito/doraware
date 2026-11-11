@@ -336,6 +336,23 @@ def state_to_camera_image(state: Dict) -> Optional[CameraImage]:
                        data=np.frombuffer(base64.b64decode(c["jpeg"]), dtype=np.uint8).copy())
 
 
+def state_to_depth_image(state: Dict) -> Optional[CameraImage]:
+    """The ``camera`` frame's ``depth`` (gzipped big-endian 16-bit centimetres, from
+    gui/sensor_camera.gd) -> a depth :class:`CameraImage` (``DEPTH_ENCODING``) at the camera's pose."""
+    import base64
+    import gzip
+    import zlib
+    from doraware.interfaces.sensing import DEPTH_ENCODING
+    c = state.get("camera")
+    if not c or "depth" not in c:
+        return None
+    w, h = int(c["width"]), int(c["height"])
+    cm = np.frombuffer(gzip.decompress(base64.b64decode(c["depth"])), dtype=">u2").reshape(h, w)
+    im = state_to_camera_image(state)
+    data = np.frombuffer(zlib.compress(cm.astype("<u2").tobytes(), 1), dtype=np.uint8).copy()
+    return dataclasses.replace(im, encoding=DEPTH_ENCODING, data=data)
+
+
 def state_to_operator(state: Dict, header: Optional[Header] = None) -> Optional[OperatorInput]:
     """The ``operator`` of a ``state`` reply (GUI keyboard) -> :class:`OperatorInput`
     stamped ``state.time``; None if the reply has none. Steering is +left in both frames."""

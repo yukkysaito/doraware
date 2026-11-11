@@ -205,6 +205,8 @@ simulation:
       mount: [1.8, 0.0, 1.45]    # [m] base_link x, y, z (looking forward, level)
       quality: 0.85              # JPEG quality
       noise_std: 0.0             # [8-bit levels] 1 sigma Gaussian pixel noise (simulation/sensor_noise.py; seeded)
+      depth: false               # also sim_bridge/depth_image: per pixel the distance along the optical axis
+                                 # (CameraImage, encoding depth16_cm_zlib; interfaces.sensing.depth_m)
   traffic:                       # NPC vehicles and pedestrians of worlds with a lane graph (simulation/traffic)
     vehicles: null               # null = the world's default (its definition's `traffic`), 0 = none
     pedestrians: null

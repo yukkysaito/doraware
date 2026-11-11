@@ -47,6 +47,7 @@ class SimFrame:
     operator: Optional[OperatorInput] = None # controls of a GUI input device (keyboard_operator), else None
     point_cloud: Optional[PointCloud] = None # a LiDAR scan at the end of a step that asked for one
     camera_image: Optional[CameraImage] = None   # a camera frame at the end of a step that asked for one
+    depth_image: Optional[CameraImage] = None    # ... and its depth (simulation.sensors.camera.depth)
     radar_scan: Optional[RadarScan] = None   # a radar scan at the end of a step that asked for one
 
 

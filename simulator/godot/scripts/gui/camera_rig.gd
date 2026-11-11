@@ -11,6 +11,8 @@
 ## Without mouse input every view is the default one (screenshots).
 extends Node3D
 
+const SensorCamera = preload("res://scripts/gui/sensor_camera.gd")
+
 enum Mode { TOP, CHASE, FREE, OVERVIEW }
 
 const FREE_SPEED := 8.0           # [m/s], x4 with Shift
@@ -48,6 +50,7 @@ var _pitch := -0.5
 func _ready() -> void:
 	cam.far = 2000.0
 	cam.near = 0.05
+	cam.cull_mask &= ~SensorCamera.DEPTH_LAYER      # not the depth camera's screen quad
 	add_child(cam)
 	cam.current = true
 

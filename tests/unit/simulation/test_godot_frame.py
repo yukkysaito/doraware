@@ -194,6 +194,29 @@ def test_a_camera_frame_is_decoded():
     assert gf.state_to_camera_image({"time": 0.0}) is None
 
 
+def test_a_depth_frame_is_decoded_to_metres_along_the_optical_axis():
+    """The GUI's gzipped big-endian centimetre codes -> a depth CameraImage (little-endian,
+    zlib) at the camera's pose; depth_m gives metres, NaN where nothing is in range."""
+    import base64
+    import gzip
+    import numpy as np
+    import pytest
+    from doraware.interfaces.sensing import DEPTH_ENCODING, depth_m
+    cm = np.array([[0, 1, 570, 65535], [256, 1000, 0, 2]], dtype=">u2")
+    state = {"time": 2.0, "camera": {"jpeg": "", "width": 4, "height": 2, "fov": 1.3, "pose": [1.0, 1.45, -2.0, 0.0],
+                                     "depth": base64.b64encode(gzip.compress(cm.tobytes())).decode()}}
+    im = gf.state_to_depth_image(state)
+    assert im.encoding == DEPTH_ENCODING and (im.width, im.height) == (4, 2) and im.header.stamp == 2_000_000_000
+    assert im.sensor_pose.position.y == 2.0
+    d = depth_m(im)
+    assert d.shape == (2, 4) and np.isnan(d[0, 0]) and np.isnan(d[1, 2])
+    assert d[0, 2] == pytest.approx(5.70) and d[0, 3] == pytest.approx(655.35) and d[1, 0] == pytest.approx(2.56)
+    no_depth = {"time": 2.0, "camera": {k: v for k, v in state["camera"].items() if k != "depth"}}
+    assert gf.state_to_depth_image(no_depth) is None and gf.state_to_depth_image({"time": 0.0}) is None
+    with pytest.raises(ValueError):
+        depth_m(gf.state_to_camera_image(state))
+
+
 def test_environment_and_camera_settings_are_checked_before_the_simulator_starts():
     import copy
     import pytest

@@ -704,6 +704,32 @@ def test_the_camera_renders_the_scene_at_the_step_that_asks_for_it():
     assert_clean_log("test_godot_camera")
 
 
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="GUI mode needs $DISPLAY")
+def test_the_depth_camera_measures_the_distance_along_its_axis():
+    """With ``depth``, each frame comes with its depth image from the same pose: a box face
+    5.7 m ahead of the camera reads 5.70 m wherever it is seen (a plane square to the axis),
+    the ground below it is nearer towards the bottom, the sky is out of range (NaN)."""
+    from doraware.interfaces.sensing import DEPTH_ENCODING, depth_m
+    gui = make_sim("test_godot_depth", headless=False)
+    try:
+        gui.reset(scene(0.0, 0.0, 0.0, obstacles=[[8.0, 0.0, 0.0, 1.0, 6.0]]), actuator(), HZ, 0,
+                  camera=dict(CAMERA, depth=True))
+        st = gui.step(2, 0.0, 0.0, 0, sense=True)
+        im, dm = gf.state_to_camera_image(st), gf.state_to_depth_image(st)
+        assert dm.encoding == DEPTH_ENCODING and (dm.width, dm.height) == (320, 180)
+        assert dm.sensor_pose.position.x == pytest.approx(im.sensor_pose.position.x)
+        d = depth_m(dm)
+        face = d[85:95, 140:180]                                   # the box's face round the centre
+        assert np.nanmax(np.abs(face - 5.70)) <= 0.02, face
+        assert np.isnan(d[:5]).all()                               # the sky
+        col = d[100:, 160]                                         # the ground, nearer towards the bottom
+        assert np.all(np.isfinite(col)) and np.all(np.diff(col) <= 0.01)
+        assert "depth" not in st["camera"] or gf.state_to_depth_image(gui.step(2, 0.0, 0.0, 0)) is None
+    finally:
+        gui.close()
+    assert_clean_log("test_godot_depth")
+
+
 def test_lidar_in_a_world_with_its_own_ground_sees_only_that_ground(sim, ramp_world):
     """No level plane is invented where a world has its ground: rays beyond the ramp's ground
     (40 m wide, from x = -40 to 100) return nothing."""

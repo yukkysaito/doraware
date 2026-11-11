@@ -26,7 +26,12 @@ class CameraImage:
     ``width`` x ``height`` pixels, horizontal field of view ``fov`` [rad]; ``sensor_pose``:
     the camera in the map frame at the stamp. A simulated frame is rendered at that instant
     (the GUI's renderer: no lens distortion, no motion blur), with Gaussian pixel noise when
-    configured (``simulation.sensors.camera.noise_std``)."""
+    configured (``simulation.sensors.camera.noise_std``).
+
+    A depth image (``encoding`` ``DEPTH_ENCODING``, the simulator's ``depth_image``, from the
+    camera's pose with its lens) holds per pixel the distance along the optical axis (x) in
+    centimetres as little-endian uint16, row-major from the image's top row, zlib-compressed
+    in ``data``; 0 means nothing within 655.35 m (the sky). :func:`depth_m` decodes it."""
     header: Header = field(default_factory=Header)
     sensor_pose: Pose = field(default_factory=Pose)
     width: int = 0
@@ -34,6 +39,21 @@ class CameraImage:
     fov: float = 0.0
     encoding: str = "jpeg"
     data: U8Array = field(default_factory=lambda: np.zeros(0, dtype=np.uint8))
+
+
+DEPTH_ENCODING = "depth16_cm_zlib"
+
+
+def depth_m(image: CameraImage) -> np.ndarray:
+    """A depth image's distances along the optical axis [m] (height x width, float32; NaN:
+    nothing within range)."""
+    import zlib
+    if image.encoding != DEPTH_ENCODING:
+        raise ValueError(f"not a depth image: encoding {image.encoding!r}")
+    cm = np.frombuffer(zlib.decompress(image.data.tobytes()), dtype="<u2").reshape(image.height, image.width)
+    out = cm.astype(np.float32) / 100.0
+    out[cm == 0] = np.nan
+    return out
 
 
 @dataclass
