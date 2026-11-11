@@ -123,8 +123,17 @@ doraware run --config configs/town_e2e.yaml --scenario T1 T2 T3 T4 --workers 4
 Four routes are a smoke test of the workflow, not a measure of the policy: T2 (a near
 turn across pedestrians) failed before the trajectory conversion took the heading only
 from pieces of at least 0.25 m (a route point 0.1 m beside the standing vehicle turned
-its yaw by 80 degrees; the controller crept into a pedestrian), and the policy has not
-been run on the random suite.
+its yaw by 80 degrees; the controller crept into a pedestrian).
+
+On the 31 random routes (TR-000..TR-030, `--suite random --random 31`, 2026-11-12, with the
+traffic of that day: road cyclists, taxis at the kerb, bus passengers, people entering the
+buildings, SUVs, vans and kei trucks, none of them in the training runs) the same model
+reached the goal on 25: 4 runs ended in a collision (TR-009 and TR-013, TR-014 with a car,
+TR-025 with a pedestrian; three of those routes were training routes, under the traffic of
+the day the data was recorded), TR-021 timed out short of the goal and TR-017 stopped at the
+goal on a control command timeout (the lockstep's message loss under load, not the policy).
+The baseline sees no crossing traffic before it enters the corridor (above): it is a
+workflow check and a floor for learned planners, not a safe driver.
 
 ## DAgger: the expert labels the policy's states
 
