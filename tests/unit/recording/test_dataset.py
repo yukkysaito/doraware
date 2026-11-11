@@ -1,12 +1,14 @@
 """``doraware dataset export``: samples from a (small, written here) recording."""
 import json
 import math
+import zlib
 
 import numpy as np
 
 from doraware.interfaces import (CameraImage, ControlCommand, Header, PerceivedObjects, PlanningRequest, PointCloud,
                                  RadarScan,
                                  Pose, Route, TrafficLights, Twist, Vector3, VehicleState, to_ns)
+from doraware.interfaces.sensing import DEPTH_ENCODING
 from doraware.recording.dataset import export_run
 from helpers.recording import town_request, write_mcap
 
@@ -25,6 +27,10 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     t = 1.0
     msgs.append(("camera_image", CameraImage(header=Header(stamp=to_ns(t)), width=2, height=1,
                                              data=np.array([0xFF, 0xD8, 0xFF, 0xD9], np.uint8))))
+    depth = np.array([[0, 570]], dtype="<u2")
+    msgs.append(("depth_image", CameraImage(header=Header(stamp=to_ns(t)), width=2, height=1,
+                                            encoding=DEPTH_ENCODING,
+                                            data=np.frombuffer(zlib.compress(depth.tobytes()), np.uint8).copy())))
     msgs.append(("lidar_points", PointCloud(header=Header(stamp=to_ns(t)), x=np.ones(3, np.float32),
                                             y=np.zeros(3, np.float32), z=np.zeros(3, np.float32),
                                             ring=np.zeros(3, np.uint8), label=np.ones(3, np.uint8))))
@@ -43,6 +49,7 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     _write(run / "recording.mcap", sorted(msgs, key=lambda m: m[1].header.stamp))
     meta = export_run(run, tmp_path / "ds")
     assert meta["samples"] == 1 and meta["cameras"] == 1 and meta["scans"] == 1 and meta["radar_scans"] == 1
+    assert meta["depth_images"] == 1
     assert set(meta["vehicle"]) == {"front", "rear", "width", "wheel_base"}     # for the e2e observation
     s = json.loads((tmp_path / "ds" / "samples.jsonl").read_text().splitlines()[0])
     assert s["ego"]["y"] == 2.0 and s["command"]["acceleration"] == 0.1
@@ -54,6 +61,7 @@ def test_export_writes_samples_with_ego_frame_labels_and_the_future(tmp_path):
     assert abs(s["future"][-1][1] - 9.0) < 1e-9 and abs(s["future"][-1][2]) < 1e-9   # 4.5 s at 2 m/s straight ahead
     assert s["route_lanes"] == [7, 9] and "route" not in s   # no lane map: no route observation
     assert (tmp_path / "ds" / s["camera"]).read_bytes() == bytes([0xFF, 0xD8, 0xFF, 0xD9])
+    assert np.load(tmp_path / "ds" / s["depth"])["depth_cm"].tolist() == [[0, 570]]
     z = np.load(tmp_path / "ds" / s["lidar"])
     assert z["xyz"].shape == (3, 3) and z["label"].tolist() == [1, 1, 1]
     r = np.load(tmp_path / "ds" / s["radar"])

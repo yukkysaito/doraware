@@ -732,7 +732,7 @@ doraware run --config configs/town.yaml --suite random --random 50   # TR-000 ..
 
 **Data for learning** (E2E driving, perception, prediction): run random routes with the sensors on
 (the camera needs `--gui`) and export the recordings with `doraware dataset export <run dirs> --out
-<dir>` (`recording/dataset.py`): per sensor tick a camera frame, a LiDAR scan (`.npz`: points in the
+<dir>` (`recording/dataset.py`): per sensor tick a camera frame (and its depth image), a LiDAR scan (`.npz`: points in the
 sensor frame, labels, rings, sensor pose), the ego state and control command, the ground truth
 objects in the ego frame, the route's light states and the ego's actual next 3 s (the planning
 label). LiDAR noise: `simulation.sensors.lidar.range_noise` / `dropout` (seeded by the run's seed).

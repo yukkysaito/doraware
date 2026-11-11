@@ -6,7 +6,7 @@ perception, prediction), one sample per sensor tick.
 Each run becomes ``<out>/<run name>/`` with
 
 * ``samples.jsonl``: one JSON line per tick with a camera frame, a LiDAR or a radar scan:
-  ``t`` [s, sim]; ``camera`` / ``lidar`` / ``radar``: file names (or null); ``ego``: map pose
+  ``t`` [s, sim]; ``camera`` / ``depth`` / ``lidar`` / ``radar``: file names (or null); ``ego``: map pose
   (x, y, yaw of base_link), speed, steering angle, acceleration; ``command``: the
   control command in force; ``objects``: ground truth in the **ego frame** (base_link:
   x forward, y left) with class, box, yaw and velocity; ``lights``: the light of every
@@ -16,7 +16,9 @@ Each run becomes ``<out>/<run name>/`` with
   and what the e2e planner's policies observe (``planning/trajectory_planning/plugins/
   e2e/observation.py``, built by the same functions as online): ``route`` (the route
   centreline ahead in the ego frame), ``goal`` (distance along it), ``lights_ahead``;
-* ``camera/<t>.jpg`` (as recorded), ``lidar/<t>.npz`` (``xyz`` float32 in the sensor
+* ``camera/<t>.jpg`` (as recorded), ``depth/<t>.npz`` (the camera's depth image: ``depth_cm``
+  uint16 height x width, the distance along the optical axis in cm, 0 = out of range;
+  ``sensor_pose``), ``lidar/<t>.npz`` (``xyz`` float32 in the sensor
   frame, ``label``, ``ring`` uint8, ``sensor_pose``), ``radar/<t>.npz`` (``range``,
   ``azimuth``, ``elevation``, ``range_rate`` float32 in the sensor frame, ``label``,
   ``sensor_pose``);
@@ -47,6 +49,7 @@ import argparse
 import json
 import math
 import sys
+import zlib
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -94,7 +97,7 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
     """Export one run (see the module doc); ``relabel``: the name of an expert trajectory
     planner whose plans become the samples' ``future`` (DAgger)."""
     run_dir, out = Path(run_dir), Path(out)
-    d = read_topics(run_dir, {"camera_image": CameraImage, "lidar_points": PointCloud, "radar_scan": RadarScan,
+    d = read_topics(run_dir, {"camera_image": CameraImage, "depth_image": CameraImage, "lidar_points": PointCloud, "radar_scan": RadarScan,
                               "vehicle_state": VehicleState, "ground_truth_objects": PerceivedObjects,
                               "traffic_lights": TrafficLights, "control_command": ControlCommand,
                               "planning_request": PlanningRequest})
@@ -106,6 +109,7 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
     by_t = lambda msgs: {round(to_sec(m.header.stamp), 3): m for m in msgs}   # noqa: E731
     cams, scans, radars = by_t(d["camera_image"]), by_t(d["lidar_points"]), by_t(d["radar_scan"])
     objs, lights = by_t(d["ground_truth_objects"]), by_t(d["traffic_lights"])
+    depths = by_t(d["depth_image"])
     cmds = d["control_command"]
     cmd_t = np.array([to_sec(c.header.stamp) for c in cmds]) if cmds else np.zeros(0)
     route = [int(i) for i in d["planning_request"][0].route.lane_ids] if d["planning_request"] else []
@@ -128,6 +132,8 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
     (out / "lidar").mkdir(exist_ok=True)
     if radars:
         (out / "radar").mkdir(exist_ok=True)
+    if depths:
+        (out / "depth").mkdir(exist_ok=True)
     n = 0
     with open(out / "samples.jsonl", "w", encoding="utf-8") as f:
         for t in sorted(set(cams) | set(scans) | set(radars)):
@@ -135,10 +141,17 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
             s = states[k]
             x, y, yaw = st_xy[k]
             name = f"{t:010.3f}"
-            sample = {"t": t, "camera": None, "lidar": None, "radar": None}
+            sample = {"t": t, "camera": None, "depth": None, "lidar": None, "radar": None}
             if t in cams:
                 (out / "camera" / f"{name}.jpg").write_bytes(cams[t].data.astype(np.uint8).tobytes())
                 sample["camera"] = f"camera/{name}.jpg"
+            if t in depths:
+                dm = depths[t]
+                p = dm.sensor_pose
+                cm = np.frombuffer(zlib.decompress(dm.data.tobytes()), dtype="<u2").reshape(dm.height, dm.width)
+                np.savez_compressed(out / "depth" / f"{name}.npz", depth_cm=cm,
+                                    sensor_pose=np.array([p.position.x, p.position.y, p.position.z, p.yaw]))
+                sample["depth"] = f"depth/{name}.npz"
             if t in scans:
                 pc = scans[t]
                 p = pc.sensor_pose
@@ -197,7 +210,7 @@ def export_run(run_dir: Path, out: Path, relabel: Optional[str] = None) -> Dict:
     meta = {"run": str(run_dir), "scenario": scen.get("scenario_id", run_dir.name),
             "outcome": result.get("outcome"), "labels": f"expert:{relabel}" if relabel else "driven",
             "world": scen.get("world", ""), "attribution": scen.get("attribution", []), "samples": n,
-            "cameras": len(cams), "scans": len(scans), "radar_scans": len(radars),
+            "cameras": len(cams), "depth_images": len(depths), "scans": len(scans), "radar_scans": len(radars),
             "sensors": (cfg.get("simulation") or {}).get("sensors", {}),
             "future": {"step": FUTURE_STEP, "horizon": FUTURE_HORIZON},
             "vehicle": vehicle_size(d["planning_request"][0].vehicle) if d["planning_request"] else {},
