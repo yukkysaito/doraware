@@ -18,7 +18,9 @@ snapshot, then all moves (so the vehicles' order does not matter).
   ``T_GAP``; it waits before the zone (far turns wait inside the junction);
 * routes: at each junction a random movement allowed from its lane (seeded per vehicle);
 * lane changes (roads with lanes side by side, away from the junctions): to pass a
-  stopped ego vehicle or a slow vehicle, where the lane beside has room.
+  stopped ego vehicle or a slow vehicle, where the lane beside has room;
+* buses: keep to the kerb lane (change only into a lane with bus stops) and stand
+  ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``.
 
 Pedestrians (a tenth of them cyclists: faster, riding on the sidewalks as in Japan, by
 the same rules) walk the sidewalks, cross at crosswalks only on the walk signal (with
@@ -75,6 +77,9 @@ LC_SLOW = 6.0             # [s] behind a slow vehicle this long: pass it
 LC_COOLDOWN = 10.0        # [s] between lane changes of a vehicle
 LC_RATE = 1.0             # [m/s] lateral speed of a lane change
 EGO_MARGIN = 0.4          # [m] lateral margin to the ego box
+BUS_DWELL = 15.0          # [s] a bus stands this long at a stop
+BUS_RESERVE = 120.0       # [s] a stop it served is not served again for this long
+BUS_STOP_GAP = 0.3        # [m] a bus's middle stands this close behind the stop's mark
 
 VEHICLE_TYPES = (       # kind, class, length, width, height, share
     ("sedan", ObjectClass.CAR, 4.5, 1.76, 1.45, 0.40),
@@ -139,6 +144,9 @@ class Vehicle:
     from_lane: int = -1            # the lane it is changing from (still partly in it)
     blocked: float = 0.0           # [s] held up behind a stopped ego vehicle or a slow vehicle
     cooldown: float = 0.0          # [s] until it may change lanes again
+    served: Dict[Tuple[int, float], float] = field(default_factory=dict)   # bus: stop -> when it left it
+    at_stop: Optional[Tuple[int, float]] = None   # bus: the stop it stands at
+    dwell: float = 0.0             # [s] bus: standing at that stop so far
 
 
 @dataclass
@@ -284,6 +292,13 @@ class TrafficModel:
         ped_v = [self._ped_speed(p, by_edge[(p.edge, p.forward)], ego, t) for p in self.pedestrians]
         for v, a in zip(self.vehicles, accs):
             self._advance(v, a, dt)
+            if v.at_stop is not None:                # a bus at its stop: passengers on and off
+                v.dwell += dt
+                if v.dwell >= BUS_DWELL:
+                    v.served[v.at_stop] = t + dt
+                    v.at_stop, v.dwell = None, 0.0
+            else:
+                v.dwell = 0.0
         for p, sp in zip(self.pedestrians, ped_v):
             self._walk(p, sp, dt, t + dt)
         self.t = t + dt
@@ -296,6 +311,15 @@ class TrafficModel:
         ln = self.net.lanes[v.lane]
         if (not ln.adjacent or v.lat != 0.0 or v.cooldown > 0.0 or v.s < 10.0 or ln.length - v.s < 35.0):
             v.blocked = 0.0
+            return
+        if v.kind == "bus":                          # a bus keeps to the kerb lane with the stops
+            v.blocked = 0.0
+            if not ln.stops:
+                for target in sorted(ln.adjacent):
+                    if self.net.lanes[target].stops and self._lane_has_room(v, target, ego):
+                        v.from_lane, v.lane, v.lat = v.lane, target, -ln.adjacent[target]
+                        v.route, v.cooldown = [], LC_COOLDOWN
+                        return
             return
         front = v.length / 2
         held = False
@@ -404,6 +428,18 @@ class TrafficModel:
                 w = ahead[0]
                 obstacles.append((off + w.s - w.length / 2 - front, w.v, MIN_GAP))
                 break
+        # a bus: the next stop on its lane it has not served lately (its middle at the stop)
+        if v.kind == "bus":
+            v.at_stop = None
+            for lid, off in path:
+                key = next(((lid, st) for st in lanes[lid].stops if off + st > -1.0 and
+                            t - v.served.get((lid, st), -1e9) > BUS_RESERVE), None)
+                if key is not None:
+                    gap = off + key[1]
+                    obstacles.append((gap, 0.0, BUS_STOP_GAP))
+                    if gap < BUS_STOP_GAP + 0.5 and v.v < 0.05:
+                        v.at_stop = key
+                    break
         # signals at stop lines (road lanes ending at a signalised junction)
         for lid, off in path:
             ln = lanes[lid]

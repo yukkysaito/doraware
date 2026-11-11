@@ -338,3 +338,30 @@ def test_ground_truth_yaw_rates_follow_the_turns(net):
             assert o["yaw_rate"][i] == pytest.approx(dyaw / DT)
             seen = max(seen, abs(o["yaw_rate"][i]))
     assert seen > 0.2, "no vehicle turned"
+
+
+def test_a_bus_stands_at_its_stop_then_drives_on_and_cars_do_not_stop_there():
+    """A stop on a road lane: a bus coming along it stops with its middle at the stop, stands
+    BUS_DWELL there, then drives on past it; a car on the same lane does not stop."""
+    import random as _random
+    from doraware.simulation.traffic.model import BUS_DWELL, BUS_STOP_GAP, Vehicle
+    n = _net()
+    ln = max((q for q in n.lanes if q.kind == "road" and q.index >= 0), key=lambda q: q.length)
+    ln.stops = [40.0]
+    for kind, should_stop in (("bus", True), ("sedan", False)):
+        m = TrafficModel(n, 0, 0, 0)
+        size = (9.0, 2.3, 3.0) if kind == "bus" else (4.5, 1.76, 1.45)
+        v = Vehicle(0, kind, 3 if kind == "bus" else 1, *size, 0, ln.id, 6.0, 6.0, 1.0, _random.Random(0))
+        v.pose = ln.pose(v.s)
+        m.vehicles = [v]
+        stood, s_stood = 0.0, None
+        for _ in range(int(40 / DT)):
+            m.step(DT)
+            if v.lane == ln.id and v.v < 0.05 and 30.0 < v.s < 50.0:      # standing at the stop (not a light)
+                stood += DT
+                s_stood = v.s
+        if should_stop:
+            assert stood >= BUS_DWELL - 0.1 and abs(s_stood - 40.0) < BUS_STOP_GAP + 0.6, (stood, s_stood)
+            assert v.lane != ln.id or v.s > 45.0                   # drove on
+        else:
+            assert stood == 0.0

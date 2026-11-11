@@ -371,6 +371,8 @@ def test_the_town_world_is_prepared_and_drives_with_traffic(tmp_path, monkeypatc
     assert {layer.kind for layer in m.layers} == {"roads", "other", "buildings"}
     t = json.loads((directory / m.traffic).read_text())
     assert t["frame"] == "map" and t["lanes"] and t["walkways"]["edges"]
+    assert sum(len(ln.get("stops", [])) for ln in t["lanes"]) == len(json.loads((directory / m.furniture).read_text())
+                                                                      ["bus_stops"])     # every stop on a lane
     definition = yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())
     cfg = load_config()
     b = CityScenarios().build("town", 0, cfg)

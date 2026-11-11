@@ -48,6 +48,7 @@ class Lane:
     adjacent: Dict[int, float] = field(default_factory=dict)   # lanes beside it (same road and direction) -> offset, + left
     conflicts: List[Tuple[int, float, float, float, float, bool]] = field(default_factory=list)
     crossings: List[Tuple[int, float, float, np.ndarray]] = field(default_factory=list)  # crosswalk, s0, s1, point
+    stops: List[float] = field(default_factory=list)   # bus stops: arc lengths where a bus's middle stands
 
     @property
     def length(self) -> float:
@@ -169,7 +170,8 @@ def parse_network(d: dict) -> TrafficNetwork:
         lanes.append(Lane(int(x["id"]), p, s, h, _curve_speed(p, s, h, float(x["speed_limit"])), float(x["width"]),
                           float(x["speed_limit"]), str(x["kind"]), str(x.get("group", "")), str(x.get("turn", "")),
                           [int(v) for v in x["successors"]], [int(v) for v in x["predecessors"]],
-                          int(x.get("road", -1)), int(x.get("index", 0)), int(x.get("junction", -1))))
+                          int(x.get("road", -1)), int(x.get("index", 0)), int(x.get("junction", -1)),
+                          stops=sorted(float(v) for v in x.get("stops", []))))
         if lanes[-1].id != len(lanes) - 1:
             raise ValueError("traffic network: lane ids must be 0..n-1 in order")
     by_road: Dict[int, List[Lane]] = {}

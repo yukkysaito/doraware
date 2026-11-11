@@ -72,6 +72,19 @@ MATERIALS = {
 }
 
 
+def bus_stop_lanes(net, bus_stops) -> dict:
+    """Each bus stop on the road lane nearest it (the kerb-side lane of that side): lane id ->
+    the arc lengths of its stops."""
+    roads = [ln for ln in net.lanes if ln.kind == "road" and ln.index >= 0]
+    lines = [shapely.LineString(ln.points) for ln in roads]
+    out: dict = {}
+    for x, y, *_ in bus_stops:
+        p = shapely.Point(x, y)
+        k = min(range(len(roads)), key=lambda i: lines[i].distance(p))
+        out.setdefault(roads[k].id, []).append(lines[k].project(p))
+    return out
+
+
 class TownSource:
     def __init__(self, params: Dict[str, Any], definition: Dict[str, Any]):
         self.params = TownParams.parse(params)
@@ -145,7 +158,8 @@ class TownSource:
                 surfaces.append({"id": f"{cls}_{k}", "class": cls, "points": [list(c) for c in g.exterior.coords[:-1]],
                                  "holes": [[list(c) for c in h.coords[:-1]] for h in g.interiors]})
         (out_dir / "surfaces.json").write_text(json.dumps({"frame": "map", "polygons": surfaces}), encoding="utf-8")
-        (out_dir / "traffic.json").write_text(json.dumps(to_json(net, layout.walkways_json())), encoding="utf-8")
+        stops = bus_stop_lanes(net, furniture["bus_stops"])
+        (out_dir / "traffic.json").write_text(json.dumps(to_json(net, layout.walkways_json(), stops)), encoding="utf-8")
         (out_dir / "furniture.json").write_text(json.dumps(furniture), encoding="utf-8")
         return WorldManifest(
             name=self.definition["name"], title=self.definition["title"], origin_lat=0.0, origin_lon=0.0,

@@ -579,15 +579,18 @@ def _toward(ln: Lane, jn: Junction) -> bool:
     return np.hypot(b[0] - jn.x, b[1] - jn.y) < np.hypot(a[0] - jn.x, a[1] - jn.y)
 
 
-def to_json(net: Network, walkways: Optional[dict] = None) -> dict:
+def to_json(net: Network, walkways: Optional[dict] = None, stops: Optional[Dict[int, List[float]]] = None) -> dict:
     """The world's ``traffic.json`` (worlds/manifest.py): the lane graph, crosswalks,
-    conflicts, signal plans and the pedestrian walkways, map frame."""
+    conflicts, signal plans and the pedestrian walkways, map frame; ``stops``: the bus stops
+    along road lanes (lane id -> arc lengths where a bus's middle stands)."""
+    stops = stops or {}
     r2 = lambda a: [[round(float(x), 3), round(float(y), 3)] for x, y in a]   # noqa: E731
     return {
         "format": 1, "frame": "map", "drive_side": net.params.drive_side,
         "lanes": [{"id": ln.id, "points": r2(ln.points), "width": ln.width, "speed_limit": round(ln.speed_limit, 3),
                    "kind": ln.kind, "road": ln.road, "junction": ln.junction, "index": ln.index, "turn": ln.turn,
-                   "group": ln.group, "successors": ln.successors, "predecessors": ln.predecessors}
+                   "group": ln.group, "successors": ln.successors, "predecessors": ln.predecessors,
+                   **({"stops": [round(float(v), 3) for v in stops[ln.id]]} if ln.id in stops else {})}
                   for ln in net.lanes],
         "conflicts": [{"a": c.a, "b": c.b, "a_s": [round(v, 3) for v in c.a_s], "b_s": [round(v, 3) for v in c.b_s],
                        "merge": c.merge} for c in net.conflicts],
