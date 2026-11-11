@@ -5,12 +5,14 @@ Converts between interface types (map frame) and the Godot protocol
 """
 from __future__ import annotations
 
+import math
 from typing import Any, Dict, Optional
 
 import doraware.simulation.plugins.godot.frame as gf
 from doraware.interfaces import ControlCommand, SimulationScene, VehicleSignalCommand
 from doraware.simulation.backend import SimFrame, TrafficAgents, TrafficFrame, VizFrame
 from doraware.simulation.plugins.godot.client import GodotSimulator
+from doraware.simulation.sensor_lens import has_distortion, render_size
 
 
 def to_frame(state: Dict[str, Any]) -> SimFrame:
@@ -47,6 +49,10 @@ class GodotBackend:
         self.radar = {k: v for k, v in radar.items() if k != "enabled"} if radar.get("enabled") else None
         camera = dict((cfg["simulation"].get("sensors") or {}).get("camera") or {})
         self.camera = {k: v for k, v in camera.items() if k != "enabled"} if camera.get("enabled") else None
+        if self.camera is not None and has_distortion(self.camera.get("distortion") or []):
+            w, h, fov = render_size(int(self.camera.get("width", 640)), int(self.camera.get("height", 360)),
+                                    math.radians(float(self.camera.get("fov_deg", 75.0))), self.camera["distortion"])
+            self.camera.update(width=w, height=h, fov_deg=math.degrees(fov))   # the pinhole render the lens needs
         env = dict(cfg["simulation"].get("environment") or {})
         if env.get("time_of_day", "day") not in TIMES_OF_DAY or env.get("weather", "clear") not in WEATHERS:
             raise ValueError(f"simulation.environment: time_of_day in {TIMES_OF_DAY}, weather in {WEATHERS}")

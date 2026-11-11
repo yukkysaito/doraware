@@ -26,7 +26,10 @@ class CameraImage:
     ``width`` x ``height`` pixels, horizontal field of view ``fov`` [rad]; ``sensor_pose``:
     the camera in the map frame at the stamp. A simulated frame is rendered at that instant
     (the GUI's renderer: no lens distortion, no motion blur), with Gaussian pixel noise when
-    configured (``simulation.sensors.camera.noise_std``).
+    configured (``simulation.sensors.camera.noise_std``). The lens: focal length
+    ``width / 2 / tan(fov / 2)`` in both axes, the principal point at the image centre and the
+    Brown-Conrady (OpenCV) ``distortion`` [k1, k2, p1, p2, k3] (zero: a pinhole;
+    ``simulation.sensors.camera.distortion``, ``simulation/sensor_lens.py``).
 
     A depth image (``encoding`` ``DEPTH_ENCODING``, the simulator's ``depth_image``, from the
     camera's pose with its lens) holds per pixel the distance along the optical axis (x) in
@@ -39,6 +42,7 @@ class CameraImage:
     fov: float = 0.0
     encoding: str = "jpeg"
     data: U8Array = field(default_factory=lambda: np.zeros(0, dtype=np.uint8))
+    distortion: F32Array = field(default_factory=lambda: np.zeros(5, dtype=np.float32))   # k1, k2, p1, p2, k3
 
 
 DEPTH_ENCODING = "depth16_cm_zlib"

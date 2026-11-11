@@ -11,6 +11,7 @@ each chunk's start, and handed to the backend as poses."""
 from __future__ import annotations
 
 import dataclasses
+import math
 import os
 import time
 from typing import Callable, Dict, Optional
@@ -26,6 +27,7 @@ from doraware.simulation.traffic import ego_box, make_traffic
 from doraware.simulation.coordinator import StepCoordinator
 from doraware.simulation.ground_truth import scene_objects
 from doraware.simulation.registry import make_simulator
+from doraware.simulation.sensor_lens import lens_camera_image, lens_depth_image
 from doraware.simulation.sensor_noise import noisy_camera_image
 
 INPUTS = {"scene": SimulationScene, "control_command": ControlCommand, "scenario_done": ScenarioDone,
@@ -59,6 +61,8 @@ class Bridge:
         cam = sensors.get("camera") or {}
         self.camera_noise = float(cam.get("noise_std", 0.0))       # sensor_noise.py
         self.camera_quality = float(cam.get("quality", 0.85))
+        self.lens = (int(cam.get("width", 640)), int(cam.get("height", 360)), math.radians(float(cam.get("fov_deg", 75.0))),
+                     [float(c) for c in (cam.get("distortion") or [])])   # sensor_lens.py
         self.noise_rng = np.random.default_rng([self.seed, 0x6E015E])
         # control commands (keyed by stamp); a silent controller is not waited for again
         self.commands: Dict[int, ControlCommand] = {}
@@ -181,12 +185,13 @@ class Bridge:
                 lights.lane_id, lights.state = self.traffic.lights()
             self.rt.send("traffic_lights", lights)
             if f.camera_image is not None:
-                image = noisy_camera_image(f.camera_image, self.camera_noise, self.noise_rng, self.camera_quality)
+                image = lens_camera_image(f.camera_image, *self.lens, self.camera_quality)   # the optics, then
+                image = noisy_camera_image(image, self.camera_noise, self.noise_rng, self.camera_quality)   # the sensor
                 self.rt.send("camera_image", dataclasses.replace(
                     image, header=self.rt.header(t, "camera_image", frame_id="camera")))
             if f.depth_image is not None:              # exact (no noise model for depth)
                 self.rt.send("depth_image", dataclasses.replace(
-                    f.depth_image, header=self.rt.header(t, "depth_image", frame_id="camera")))
+                    lens_depth_image(f.depth_image, *self.lens), header=self.rt.header(t, "depth_image", frame_id="camera")))
             if f.point_cloud is not None:             # sensors measure at the planner rate
                 self.rt.send("lidar_points", dataclasses.replace(
                     f.point_cloud, header=self.rt.header(t, "lidar_points", frame_id="lidar")))
