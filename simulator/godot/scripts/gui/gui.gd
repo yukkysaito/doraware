@@ -185,7 +185,8 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	# build a new one for the new body
 	car = VehicleView.new()
 	vehicle.add_child(car)
-	car.build(vp, VehicleView.PAINT, scene.get("world", {}).get("models", {}))
+	var city: bool = not scene.get("world", {}).is_empty()   # in a city: a test car's dark grey, not the lot's blue
+	car.build(vp, VehicleView.CITY_PAINT if city else VehicleView.PAINT, scene.get("world", {}).get("models", {}))
 	for a in actors:
 		_build_actor_visual(a)
 	_trail.clear()

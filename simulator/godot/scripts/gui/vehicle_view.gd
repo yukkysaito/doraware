@@ -9,6 +9,7 @@ const CarBody = preload("res://scripts/gui/car_body.gd")
 const CAR_PAINT = preload("res://scripts/gui/car_paint.gdshader")
 
 const PAINT := Color(0.16, 0.42, 0.86)
+const CITY_PAINT := Color(0.20, 0.21, 0.23)     # dark grey metallic (the camera sees its bonnet)
 const GLASS := Color(0.06, 0.08, 0.12)        # tinted and opaque: the body has no interior
 const TRIM := Color(0.07, 0.07, 0.08)
 const AMBER := Color(1.0, 0.58, 0.05)
