@@ -66,6 +66,7 @@ nodes:
       planning_result: {source: planner/planning_result, queue_size: 10}
       vehicle_signal_command: {source: signal_decider/vehicle_signal_command, queue_size: 100000}
     outputs: [vehicle_state, vehicle_signal_status, ground_truth_objects, traffic_lights, lidar_points, camera_image, depth_image,
+              segmentation_image,
               radar_scan, imu, gnss_fix, operator_input, sim_status, diagnostics]
 
   - id: evaluator

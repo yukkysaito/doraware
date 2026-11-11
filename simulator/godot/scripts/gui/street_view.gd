@@ -110,18 +110,34 @@ func build(furniture: Dictionary, night := false, models: Dictionary = {}) -> vo
 		c.free()
 	_lamps.clear()
 	_flashing.clear()
+	var n := get_child_count()
 	_build_trees(furniture.get("trees", []))
+	n = _tag(n, "vegetation")
 	_build_lights(furniture.get("lights", []), models)
 	_build_bollards(furniture.get("bollards", []), models)
+	n = _tag(n, "pole")
 	_build_doors(furniture.get("doors", []), models)
+	n = _tag(n, "building")
 	if night:
 		_light_up(furniture.get("lights", []))
+	n = _tag(n, "pole")
 	_build_poles(furniture.get("poles", []), furniture.get("wires", []))
+	n = _tag(n, "pole")
 	for s in furniture.get("signals", []):
 		_build_signal(s)
+	n = _tag(n, "traffic_light")
 	_build_bicycles(furniture.get("bicycles", []))
 	_build_props(furniture, models)
+	n = _tag(n, "static")
 	_build_facades(furniture.get("facades", []), models)
+	_tag(n, "building")
+
+
+## The semantic class of the children added since child `from` (sensor_camera.gd segmentation).
+func _tag(from: int, cls: String) -> int:
+	for i in range(from, get_child_count()):
+		get_child(i).set_meta("seg", cls)
+	return get_child_count()
 
 
 func _process(delta: float) -> void:

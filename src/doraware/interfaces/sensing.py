@@ -34,7 +34,9 @@ class CameraImage:
     A depth image (``encoding`` ``DEPTH_ENCODING``, the simulator's ``depth_image``, from the
     camera's pose with its lens) holds per pixel the distance along the optical axis (x) in
     centimetres as little-endian uint16, row-major from the image's top row, zlib-compressed
-    in ``data``; 0 means nothing within 655.35 m (the sky). :func:`depth_m` decodes it."""
+    in ``data``; 0 means nothing within 655.35 m (the sky). :func:`depth_m` decodes it.
+    A segmentation image (``encoding`` ``LABEL_ENCODING``, the simulator's ``segmentation_image``)
+    holds per pixel its :class:`SemanticClass` as uint8, likewise; :func:`labels` decodes it."""
     header: Header = field(default_factory=Header)
     sensor_pose: Pose = field(default_factory=Pose)
     width: int = 0
@@ -46,6 +48,41 @@ class CameraImage:
 
 
 DEPTH_ENCODING = "depth16_cm_zlib"
+LABEL_ENCODING = "label8_zlib"
+
+
+class SemanticClass(IntEnum):
+    """Semantic class of a pixel of a segmentation image (``LABEL_ENCODING``; Cityscapes-like
+    names; the simulator's gui/seg_view.gd CLASSES)."""
+    NONE = 0
+    ROAD = 1
+    SIDEWALK = 2           # sidewalks, kerbs, paved plazas
+    BUILDING = 3           # walls, roofs, doors, awnings, shop signs
+    WALL = 4               # fences, block walls, guard fences
+    POLE = 5               # street lights, utility poles, bollards
+    TRAFFIC_LIGHT = 6      # signal heads with their poles
+    TRAFFIC_SIGN = 7
+    VEGETATION = 8         # trees (their crowns' dense core), hedges
+    TERRAIN = 9            # grass, gardens, bare ground
+    SKY = 10
+    PEDESTRIAN = 11
+    RIDER = 12             # a cyclist with the bicycle
+    CAR = 13
+    TRUCK = 14
+    BUS = 15
+    TWO_WHEELER = 16       # motorcycles, scooters, road cyclists
+    ROAD_LINE = 17         # road markings
+    EGO = 18               # the vehicle carrying the camera
+    STATIC = 19            # other street furniture and props, a scenario's static obstacles
+    OBSTACLE = 20          # a scenario's other actors
+
+
+def labels(image: "CameraImage") -> np.ndarray:
+    """A segmentation image's classes (height x width, uint8, :class:`SemanticClass`)."""
+    import zlib
+    if image.encoding != LABEL_ENCODING:
+        raise ValueError(f"not a segmentation image: encoding {image.encoding!r}")
+    return np.frombuffer(zlib.decompress(image.data.tobytes()), dtype=np.uint8).reshape(image.height, image.width)
 
 
 @dataclass

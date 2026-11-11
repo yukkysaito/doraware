@@ -55,6 +55,16 @@ def test_a_line_in_the_pinhole_render_lands_where_the_model_puts_it():
     assert lens_camera_image(im, W, H, FOV, [0.0] * 5, 0.95) is im   # no distortion: as rendered
 
 
+def test_a_segmentation_image_is_remapped_without_blending_classes():
+    from doraware.interfaces.sensing import LABEL_ENCODING, labels
+    w, h, fov = render_size(W, H, FOV, BARREL)
+    ids = np.where(np.arange(w)[None, :] < w // 2, 1, 13).repeat(h, 0).astype(np.uint8)
+    img = CameraImage(width=w, height=h, fov=fov, encoding=LABEL_ENCODING,
+                      data=np.frombuffer(zlib.compress(ids.tobytes()), np.uint8).copy())
+    out = labels(lens_depth_image(img, W, H, FOV, BARREL))
+    assert out.shape == (H, W) and set(np.unique(out).tolist()) == {1, 13}
+
+
 def test_a_depth_image_is_remapped_without_blending_depths():
     w, h, fov = render_size(W, H, FOV, BARREL)
     cm = np.where(np.arange(w)[None, :] < w // 2, 500, 2000).repeat(h, 0).astype("<u2")

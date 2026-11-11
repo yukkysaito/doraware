@@ -353,6 +353,22 @@ def state_to_depth_image(state: Dict) -> Optional[CameraImage]:
     return dataclasses.replace(im, encoding=DEPTH_ENCODING, data=data)
 
 
+def state_to_segmentation_image(state: Dict) -> Optional[CameraImage]:
+    """The ``camera`` frame's ``segmentation`` (gzipped class id bytes, gui/seg_view.gd) -> a
+    segmentation :class:`CameraImage` (``LABEL_ENCODING``) at the camera's pose."""
+    import base64
+    import gzip
+    import zlib
+    from doraware.interfaces.sensing import LABEL_ENCODING
+    c = state.get("camera")
+    if not c or "segmentation" not in c:
+        return None
+    w, h = int(c["width"]), int(c["height"])
+    ids = np.frombuffer(gzip.decompress(base64.b64decode(c["segmentation"])), dtype=np.uint8).reshape(h, w)
+    data = np.frombuffer(zlib.compress(ids.tobytes(), 1), dtype=np.uint8).copy()
+    return dataclasses.replace(state_to_camera_image(state), encoding=LABEL_ENCODING, data=data)
+
+
 def state_to_operator(state: Dict, header: Optional[Header] = None) -> Optional[OperatorInput]:
     """The ``operator`` of a ``state`` reply (GUI keyboard) -> :class:`OperatorInput`
     stamped ``state.time``; None if the reply has none. Steering is +left in both frames."""

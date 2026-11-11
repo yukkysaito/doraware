@@ -7,7 +7,11 @@
 ## axis of every pixel (a full-screen quad reads the depth buffer, DEPTH_SHADER) into its red
 ## and green channels as centimetres (high, low byte; 0: nothing within DEPTH_MAX), in a
 ## plain environment (no tone mapping, glow or fog to change the code).
+## With `segmentation`, a third view (seg_view.gd, its own world of class-coloured twins)
+## renders each pixel's semantic class from the same pose.
 extends SubViewport
+
+const SegView = preload("res://scripts/gui/seg_view.gd")
 
 const DEPTH_LAYER := 1 << 19             # visual layer of the depth view's screen quad (no other camera sees it)
 const DEPTH_MAX := 655.35                # [m] the largest depth a 16-bit centimetre code holds
@@ -41,6 +45,7 @@ var mount := Vector3(1.8, 1.45, 0.0)      # Godot vehicle-local (x forward, y up
 var cam := Camera3D.new()
 var depth_view: SubViewport = null
 var depth_cam: Camera3D = null
+var seg: SubViewport = null
 var _pose := [0.0, 0.0, 0.0, 0.0]
 
 
@@ -56,6 +61,10 @@ func setup(cfg: Dictionary) -> void:
 	add_child(cam)
 	if bool(cfg.get("depth", false)):
 		_setup_depth()
+	if bool(cfg.get("segmentation", false)):
+		seg = SegView.new()
+		add_child(seg)
+		seg.setup(size, _lens)
 
 
 func _lens(c: Camera3D) -> void:
@@ -111,6 +120,10 @@ func arm(vehicle: Node3D) -> void:
 	if depth_view != null:
 		depth_cam.global_transform = cam.global_transform
 		depth_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if seg != null:
+		if not seg.built:
+			seg.build(get_parent(), vehicle)
+		seg.arm(cam.global_transform)
 
 
 ## The vehicle's pose in the physics server (the node's transform follows it a step later).
@@ -123,7 +136,8 @@ static func _body_transform(vehicle: Node3D) -> Transform3D:
 
 ## {"jpeg": base64, "width", "height", "fov" [rad], "pose": [X, Y, Z, rot_y]} of the armed frame;
 ## with the depth view also "depth": base64 of the gzipped big-endian 16-bit centimetre codes
-## (row-major, the image's top row first).
+## (row-major, the image's top row first); with segmentation "segmentation": the gzipped
+## class id bytes (seg_view.gd CLASSES), likewise.
 func frame() -> Dictionary:
 	var img := get_texture().get_image()
 	var out := {"jpeg": Marshalls.raw_to_base64(img.save_jpg_to_buffer(quality)), "width": size.x,
@@ -132,4 +146,8 @@ func frame() -> Dictionary:
 		var d := depth_view.get_texture().get_image()
 		d.convert(Image.FORMAT_RG8)
 		out["depth"] = Marshalls.raw_to_base64(d.get_data().compress(FileAccess.COMPRESSION_GZIP))
+	if seg != null:
+		var s := seg.get_texture().get_image()
+		s.convert(Image.FORMAT_R8)
+		out["segmentation"] = Marshalls.raw_to_base64(s.get_data().compress(FileAccess.COMPRESSION_GZIP))
 	return out

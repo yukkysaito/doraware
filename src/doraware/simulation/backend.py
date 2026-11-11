@@ -48,6 +48,7 @@ class SimFrame:
     point_cloud: Optional[PointCloud] = None # a LiDAR scan at the end of a step that asked for one
     camera_image: Optional[CameraImage] = None   # a camera frame at the end of a step that asked for one
     depth_image: Optional[CameraImage] = None    # ... and its depth (simulation.sensors.camera.depth)
+    segmentation_image: Optional[CameraImage] = None   # ... and its classes (camera.segmentation)
     radar_scan: Optional[RadarScan] = None   # a radar scan at the end of a step that asked for one
 
 

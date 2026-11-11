@@ -78,7 +78,9 @@ Localization and perception are not implemented yet; of sensing, the simulator h
 `sim_bridge/lidar_points` at `planner_hz`, headless too) and a front camera
 (`simulation.sensors.camera`: rendered by the GUI, so it needs `--gui`; `CameraImage` on
 `sim_bridge/camera_image` at `planner_hz`; with `depth` also its depth image on `sim_bridge/depth_image`:
-the distance along the optical axis per pixel, same stamp and pose; with a `distortion` the GUI renders a
+the distance along the optical axis per pixel, same stamp and pose; with `segmentation` its semantic classes on
+`sim_bridge/segmentation_image` (`gui/seg_view.gd`: a world of class-coloured twins of the scene; pedestrians in
+their rest pose, tree crowns without their leaf cards); with a `distortion` the GUI renders a
 wider pinhole frame and the sim bridge remaps both through the lens, `simulation/sensor_lens.py`) and a front radar (`simulation.sensors.radar`: ray
 casts with the range rate from the hit body's velocity, noise and dropout; `RadarScan` on
 `sim_bridge/radar_scan` at `planner_hz`, headless too), an IMU (`simulation.sensors.imu`: the vehicle state's
@@ -179,7 +181,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `VehicleSignalCommand` | `turn_indicator` (`TurnIndicator`: `OFF`/`LEFT`/`RIGHT`), `hazard_lights` |
 | `VehicleSignalStatus` | active `turn_indicator` / `hazard_lights`, instantaneous `left_lamp_on` / `right_lamp_on` |
 | `TrafficLights` | the state (`TrafficLightState`: unknown, green, yellow, red) of the light governing each stop line, keyed by the `LaneMap` lane id ending at it; the simulator publishes ground truth on `sim_bridge/traffic_lights` at `planner_hz` (empty without a world with signals), so traffic light recognition can replace it |
-| `CameraImage` (`sensing`) | a camera frame: JPEG bytes, size, horizontal field of view, the camera's map pose at the stamp (frame `camera`), the lens' `distortion` [k1, k2, p1, p2, k3] (Brown-Conrady; focal length `width / 2 / tan(fov / 2)`, principal point at the centre); a depth image (`encoding` `depth16_cm_zlib`: per pixel the distance along the optical axis in cm, little-endian uint16, zlib; 0 = nothing within 655.35 m; `sensing.depth_m` decodes it to metres) |
+| `CameraImage` (`sensing`) | a camera frame: JPEG bytes, size, horizontal field of view, the camera's map pose at the stamp (frame `camera`), the lens' `distortion` [k1, k2, p1, p2, k3] (Brown-Conrady; focal length `width / 2 / tan(fov / 2)`, principal point at the centre); a depth image (`encoding` `depth16_cm_zlib`: per pixel the distance along the optical axis in cm, little-endian uint16, zlib; 0 = nothing within 655.35 m; `sensing.depth_m` decodes it to metres); a segmentation image (`encoding` `label8_zlib`: per pixel its `SemanticClass` as uint8, zlib; `sensing.labels`) |
 | `PointCloud` (`sensing`) | a LiDAR scan: points in the sensor frame (`lidar`: x forward, y left, z up; float32), `ring` (beam), `label` (`PointLabel`: what a simulated ray hit; UNKNOWN from a real sensor), the sensor's map pose at the stamp |
 | `RadarScan` (`sensing`) | a radar scan: detections in polar form in the sensor frame (`radar`): `range`, `azimuth` (+ left), `elevation`, `range_rate` (radial, negative = closing; float32), `label` (`PointLabel`), the sensor's map pose at the stamp; no ground returns, RCS, multipath or ghosts |
 | `ImuData` (`sensing`) | an inertial measurement (frame `imu`: base_link axes): the specific force [m/s²] (acceleration minus gravity: +9.81 up at rest) and the angular velocity [rad/s] |
@@ -334,7 +336,8 @@ elevation, range_rate, label, pose}` (base64 float32 / uint8; `scripts/sim/radar
 against the same bodies but the ground; the range rate from the hit body's velocity, scripted actors
 from their script and the traffic from its chunk's linear motion, minus the sensor's own velocity).
 With a `camera` in the reset (`width`, `height`, `fov_deg`, `mount`, `quality`; GUI only, a
-headless reset with one fails), the state has `camera`: `{jpeg, width, height, fov, pose}` (with `depth` in the reset's camera also `depth`: gzipped big-endian 16-bit cm codes). The
+headless reset with one fails), the state has `camera`: `{jpeg, width, height, fov, pose}` (with `depth` in the reset's camera also `depth`: gzipped big-endian 16-bit cm codes; with `segmentation`
+`segmentation`: gzipped class id bytes). The
 step arms the camera (`gui/sensor_camera.gd`), which is placed at the body's pose after the physics
 step and drawn with that frame; the reply waits for that frame's draw
 (`RenderingServer.frame_post_draw`; after 200 ticks without one, e.g. a hidden window, it goes without

@@ -154,6 +154,8 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Reset: rebuild the world, the car model and the actor models for the new scene.
 func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Array = [],
 		keyboard_operator: bool = false, traffic: Node = null) -> void:
+	scene_actors = actors
+	scene_traffic = traffic
 	world.build(scene, vp, vehicle.global_transform)
 	# the lane map stands in for a road surface; a world has its own roads and markings
 	# (the overlay over them drew every lane edge, also those crossing the junctions)
@@ -202,6 +204,8 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 
 
 var sensor_camera: SubViewport = null
+var scene_actors: Array = []        # the scenario's actor bodies (the segmentation camera classes them)
+var scene_traffic: Node = null      # sim/traffic.gd of the scene, or null
 var _rain: GPUParticles3D = null
 
 

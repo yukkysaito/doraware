@@ -119,6 +119,7 @@ func _build_world(world: Dictionary, b: Vector4) -> void:
 	grid = null
 	_load_textures(world.get("textures", {}))
 	var ground := D.box(Vector3(b.y - b.x + 600.0, 0.02, b.w - b.z + 600.0), _ground_mat(CITY_GROUND))
+	ground.set_meta("seg", "terrain")                 # the semantic class (gui/seg_view.gd)
 	var ground_y := -0.03
 	failed_layers.clear()
 	for layer in world.get("layers", []):
@@ -507,9 +508,11 @@ func _build_lot(x0: float, x1: float, z0: float, z1: float, cx: float, cz: float
 	# ground: darker surroundings, asphalt inside the map bounds
 	var outer := D.box(Vector3(x1 - x0 + 200.0, 0.02, z1 - z0 + 200.0), _ground_mat(SURROUND))
 	outer.position = Vector3(cx, -0.03, cz)
+	outer.set_meta("seg", "terrain")
 	_root.add_child(outer)
 	var inner := D.box(Vector3(x1 - x0, 0.02, z1 - z0), _ground_mat(ASPHALT))
 	inner.position = Vector3(cx, -0.015, cz)
+	inner.set_meta("seg", "road")                     # the lot: drivable
 	_root.add_child(inner)
 
 	# grid (1 m minor, 5 m major) and the map bounds as a painted double line
@@ -540,6 +543,7 @@ func _build_obstacles_and_markers(scene: Dictionary, vp: Dictionary, start: Tran
 		var size := Vector3(float(ob.length), h, float(ob.width))
 		var mi := D.box(size, ob_mat)
 		mi.transform = Transform3D(Basis(Vector3.UP, rot), Vector3(float(ob.x), h / 2.0, float(ob.z)))
+		mi.set_meta("seg", "static")
 		_root.add_child(mi)
 		eb.rect_outline(Vector3(float(ob.x), 0.0, float(ob.z)), rot, size.x, size.z, 0.05, h + 0.004, OBSTACLE_EDGE)
 	_commit(eb)

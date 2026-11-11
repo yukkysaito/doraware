@@ -24,6 +24,7 @@ from typing import Sequence, Tuple
 import numpy as np
 
 from doraware.interfaces import CameraImage
+from doraware.interfaces.sensing import DEPTH_ENCODING
 
 ITERATIONS = 20
 
@@ -114,14 +115,16 @@ def lens_camera_image(image: CameraImage, width: int, height: int, fov: float, d
 
 
 def lens_depth_image(image: CameraImage, width: int, height: int, fov: float, dist: Sequence[float]) -> CameraImage:
-    """The depth image (``DEPTH_ENCODING``) of a pinhole render through the same lens (nearest pixel)."""
+    """The depth (``DEPTH_ENCODING``, uint16) or segmentation (``LABEL_ENCODING``, uint8) image of a
+    pinhole render through the same lens (nearest pixel: no depths or classes blended)."""
     dist = tuple(float(c) for c in (list(dist) + [0.0] * 5)[:5])
     if not has_distortion(dist):
         return image
-    cm = np.frombuffer(zlib.decompress(image.data.tobytes()), dtype="<u2").reshape(image.height, image.width)
+    dtype = "<u2" if image.encoding == DEPTH_ENCODING else np.uint8
+    cm = np.frombuffer(zlib.decompress(image.data.tobytes()), dtype=dtype).reshape(image.height, image.width)
     mu, mv = _maps(width, height, float(fov), dist, image.width, image.height)
     iu = np.clip(np.rint(mu).astype(np.int64), 0, image.width - 1)
     iv = np.clip(np.rint(mv).astype(np.int64), 0, image.height - 1)
-    data = np.frombuffer(zlib.compress(cm[iv, iu].astype("<u2").tobytes(), 1), np.uint8).copy()
+    data = np.frombuffer(zlib.compress(cm[iv, iu].astype(dtype).tobytes(), 1), np.uint8).copy()
     return dataclasses.replace(image, width=width, height=height, fov=float(fov),
                                distortion=np.array(dist, np.float32), data=data)

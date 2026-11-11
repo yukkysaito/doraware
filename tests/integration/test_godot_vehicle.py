@@ -730,6 +730,28 @@ def test_the_depth_camera_measures_the_distance_along_its_axis():
     assert_clean_log("test_godot_depth")
 
 
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="GUI mode needs $DISPLAY")
+def test_the_segmentation_camera_classes_every_pixel():
+    """With ``segmentation``, each frame comes with its classes from the same pose: the box
+    ahead is a static obstacle, the sky above it SKY, the lot ROAD, and the classes are only known ones."""
+    from doraware.interfaces.sensing import LABEL_ENCODING, SemanticClass, labels
+    gui = make_sim("test_godot_segmentation", headless=False)
+    try:
+        gui.reset(scene(0.0, 0.0, 0.0, obstacles=[[8.0, 0.0, 0.0, 1.0, 6.0]]), actuator(), HZ, 0,
+                  camera=dict(CAMERA, segmentation=True))
+        st = gui.step(2, 0.0, 0.0, 0, sense=True)
+        seg = gf.state_to_segmentation_image(st)
+        assert seg.encoding == LABEL_ENCODING and (seg.width, seg.height) == (320, 180)
+        lab = labels(seg)
+        assert set(np.unique(lab).tolist()) <= {int(c) for c in SemanticClass}
+        assert (lab[95:130, 140:180] == int(SemanticClass.STATIC)).all()     # the box's face below the horizon
+        assert (lab[:5] == int(SemanticClass.SKY)).all()
+        assert int(SemanticClass.ROAD) in lab[150:, :40]                       # the lot's asphalt beside the bonnet
+    finally:
+        gui.close()
+    assert_clean_log("test_godot_segmentation")
+
+
 def test_lidar_in_a_world_with_its_own_ground_sees_only_that_ground(sim, ramp_world):
     """No level plane is invented where a world has its ground: rays beyond the ramp's ground
     (40 m wide, from x = -40 to 100) return nothing."""

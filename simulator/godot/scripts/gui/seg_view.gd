@@ -1,0 +1,231 @@
+## The segmentation view of the vehicle camera (GUI only, display side: it only reads the
+## scene). Its own World3D holds a twin of every drawn mesh of the scene (sharing the mesh
+## resources), each surface in the flat, unlit colour of its semantic class: the red channel
+## is the class id (CLASSES; interfaces.sensing.SemanticClass), the sky is SKY. A world
+## layer's surfaces are classed by their material's name, the street furniture by the
+## builder that made it (street_view.gd `seg` meta), the traffic by its kind, the vehicle as
+## EGO, the scenario's actors by their class. The twins of moving things (traffic, vehicle,
+## actors) follow their source at every frame the camera renders; leaf cards are left out
+## (a crown is its dense core).
+extends SubViewport
+
+const CLASSES := {"none": 0, "road": 1, "sidewalk": 2, "building": 3, "wall": 4, "pole": 5,
+	"traffic_light": 6, "traffic_sign": 7, "vegetation": 8, "terrain": 9, "sky": 10, "pedestrian": 11,
+	"rider": 12, "car": 13, "truck": 14, "bus": 15, "two_wheeler": 16, "road_line": 17, "ego": 18,
+	"static": 19, "obstacle": 20}
+const SEG_SHADER := """
+shader_type spatial;
+render_mode unshaded, CULL, fog_disabled, shadows_disabled;
+uniform float code = 0.0;
+void fragment() {
+	float c = code / 255.0;    // the stored byte is the class (the inverse of the output's sRGB encoding)
+	ALBEDO = vec3(c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4), 0.0, 0.0);
+}
+"""
+const DISCARD_SHADER := """
+shader_type spatial;
+render_mode unshaded;
+void fragment() { discard; }
+"""
+# ObjectClass (interfaces.perception) of traffic and actors -> class
+const OBJECT_CLASS := {1: "car", 2: "truck", 3: "bus", 4: "two_wheeler", 5: "two_wheeler", 6: "pedestrian",
+	7: "obstacle"}
+
+var cam := Camera3D.new()
+var built := false
+var _mats := {}
+var _moving: Array = []          # [source, twin] pairs whose twin follows its source
+var _shader: Shader               # back faces culled
+var _shader2: Shader              # both sides (a double-sided source surface)
+var _discard: ShaderMaterial
+
+
+func setup(px: Vector2i, lens: Callable) -> void:
+	size = px
+	own_world_3d = true
+	render_target_update_mode = SubViewport.UPDATE_DISABLED
+	msaa_3d = Viewport.MSAA_DISABLED
+	screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+	use_taa = false
+	use_debanding = false
+	lens.call(cam)
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	var c := CLASSES.sky / 255.0
+	env.background_color = Color(c, 0, 0)          # the background is stored as given (not sRGB-encoded)
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	cam.environment = env
+	add_child(cam)
+	_shader = Shader.new()
+	_shader.code = SEG_SHADER.replace("CULL", "cull_back")
+	_shader2 = Shader.new()
+	_shader2.code = SEG_SHADER.replace("CULL", "cull_disabled")
+	_discard = ShaderMaterial.new()
+	var d := Shader.new()
+	d.code = DISCARD_SHADER
+	_discard.shader = d
+
+
+## The twins of the scene (once, at the first frame: the world is loaded by then).
+func build(gui: Node, vehicle: Node3D) -> void:
+	built = true
+	_twin_tree(gui.world, "", false)
+	if gui.scene_traffic != null:
+		var t: Node = gui.scene_traffic
+		for i in t.vehicles.size():
+			_twin_tree(t.vehicles[i], OBJECT_CLASS.get(int(t.vehicle_specs[i].get("cls", 1)), "car"), true)
+		for j in t.pedestrians.size():
+			_twin_tree(t.pedestrians[j], "rider" if bool(t.pedestrian_specs[j].get("bike", false)) else "pedestrian",
+				true)
+	_twin_tree(vehicle, "ego", true)
+	for a in gui.scene_actors:
+		_twin_tree(a, OBJECT_CLASS.get(int(a.cls), "obstacle"), true)
+
+
+## Render with the coming frame from the camera's pose; moving twins follow their sources.
+func arm(xf: Transform3D) -> void:
+	cam.global_transform = xf
+	for p in _moving:
+		var src: GeometryInstance3D = p[0]
+		var tw: GeometryInstance3D = p[1]
+		if is_instance_valid(src):
+			tw.global_transform = src.global_transform
+			tw.visible = src.is_visible_in_tree()
+	render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _twin_tree(root: Node, cls: String, moving: bool) -> void:
+	if root == null:
+		return
+	var stack: Array = [[root, cls]]
+	while not stack.is_empty():
+		var item: Array = stack.pop_back()
+		var n: Node = item[0]
+		var c: String = str(n.get_meta("seg")) if n.has_meta("seg") else item[1]
+		if n is GeometryInstance3D and (n as VisualInstance3D).layers & 1 != 0:
+			_twin(n, c, moving)
+		for ch in n.get_children():
+			if ch is SubViewport:
+				continue
+			stack.append([ch, c])
+
+
+func _twin(g: GeometryInstance3D, cls: String, moving: bool) -> void:
+	var tw: GeometryInstance3D = null
+	if g is MeshInstance3D and (g as MeshInstance3D).mesh != null:
+		var mi := MeshInstance3D.new()
+		var mesh: Mesh = (g as MeshInstance3D).mesh
+		mi.mesh = mesh
+		for i in mesh.get_surface_count():
+			mi.set_surface_override_material(i, _surface_mat(g, mesh, i, cls))
+		tw = mi
+	elif g is MultiMeshInstance3D and (g as MultiMeshInstance3D).multimesh != null:
+		var src: MultiMesh = (g as MultiMeshInstance3D).multimesh
+		var mmi := MultiMeshInstance3D.new()
+		if src.mesh != null and _has_cutout(src.mesh):            # leaf cards: a copy without them
+			var mm := MultiMesh.new()
+			mm.transform_format = src.transform_format
+			mm.use_colors = src.use_colors
+			mm.use_custom_data = src.use_custom_data
+			var mesh: Mesh = src.mesh.duplicate()
+			for i in mesh.get_surface_count():
+				mesh.surface_set_material(i, _surface_mat(g, src.mesh, i, cls))
+			mm.mesh = mesh
+			mm.instance_count = src.instance_count
+			mm.buffer = src.buffer
+			mmi.multimesh = mm
+		else:
+			mmi.multimesh = src
+			var mo: Material = g.material_override
+			if mo == null and src.mesh != null and src.mesh.get_surface_count() > 0:
+				mo = src.mesh.surface_get_material(0)
+			mmi.material_override = _class_mat(_class_of(g, cls, ""), _double_sided(mo))
+		tw = mmi
+	if tw == null:
+		return
+	tw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	tw.extra_cull_margin = g.extra_cull_margin
+	tw.custom_aabb = g.custom_aabb
+	add_child(tw)
+	tw.global_transform = g.global_transform
+	tw.visible = g.is_visible_in_tree()
+	if moving:
+		_moving.append([g, tw])
+
+
+func _surface_mat(g: GeometryInstance3D, mesh: Mesh, i: int, cls: String) -> Material:
+	var m: Material = null
+	if g is MeshInstance3D:
+		m = (g as MeshInstance3D).get_active_material(i)
+	if m == null:
+		m = mesh.surface_get_material(i)
+	if _cutout(m):
+		return _discard
+	return _class_mat(_class_of(g, cls, m.resource_name if m != null else ""), _double_sided(m))
+
+
+static func _double_sided(m: Material) -> bool:
+	if m is BaseMaterial3D:
+		return (m as BaseMaterial3D).cull_mode == BaseMaterial3D.CULL_DISABLED
+	if m is ShaderMaterial and (m as ShaderMaterial).shader != null:
+		return (m as ShaderMaterial).shader.code.contains("cull_disabled")
+	return false
+
+
+static func _cutout(m: Material) -> bool:
+	return m is ShaderMaterial and (m as ShaderMaterial).shader != null and \
+		(m as ShaderMaterial).shader.code.contains("ALPHA_SCISSOR_THRESHOLD")
+
+
+static func _has_cutout(mesh: Mesh) -> bool:
+	for i in mesh.get_surface_count():
+		if _cutout(mesh.surface_get_material(i)):
+			return true
+	return false
+
+
+## A node's class: its subtree's (`cls`), else its surface material's name, else its layer's.
+func _class_of(g: Node, cls: String, mat_name: String) -> String:
+	if cls != "":
+		return cls
+	var m := mat_name
+	if m.begins_with("marking"):
+		return "road_line"
+	if m in ["road_carriageway", "road_parking"] or m.begins_with("road_surface"):
+		return "road"
+	if m in ["road_sidewalk", "kerb", "tactile", "ground_paving"]:
+		return "sidewalk"
+	if m in ["ground_grass", "ground_garden"] or m.begins_with("terrain"):
+		return "terrain"
+	if m in ["ground_hedge", "hedge"]:
+		return "vegetation"
+	if m in ["fence", "block_wall"]:
+		return "wall"
+	if m.begins_with("sign_busstop") or m.begins_with("sign_timetable"):
+		return "traffic_sign"
+	if m.begins_with("bench") or m.begins_with("shelter") or m.begins_with("vending") or m in ["sign_vending", "recycle_bin"]:
+		return "static"
+	if m.begins_with("urban_") or m.begins_with("wall_") or m.begins_with("roof_") or m.begins_with("awning") \
+			or m.begins_with("sign_") or m in ["cornice", "balcony"]:
+		return "building"
+	var p: Node = g
+	while p != null:                                 # a world layer: roads, buildings, terrain, ...
+		var name := str(p.name)
+		if name in ["buildings", "building"]:
+			return "building"
+		if name in ["roads", "road"]:
+			return "road"
+		if name in ["terrain", "ground", "blocks"]:
+			return "terrain"
+		p = p.get_parent()
+	return "static"
+
+
+func _class_mat(cls: String, both_sides := false) -> ShaderMaterial:
+	var key := cls + ("/2" if both_sides else "")
+	if not _mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = _shader2 if both_sides else _shader
+		m.set_shader_parameter("code", float(CLASSES.get(cls, CLASSES.static)))
+		_mats[key] = m
+	return _mats[key]

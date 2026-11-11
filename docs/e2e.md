@@ -64,7 +64,8 @@ state, the control command, ground truth objects in the ego frame, the route's l
 states, the observation fields (`route`, `goal`, `lights_ahead`) and the label
 `future`: the ego's actual positions and yaws in its ego frame every 0.5 s for 5 s (the
 trajectory horizon; shorter at the end of a run). Sensor data goes to files
-(`camera/*.jpg`, `depth/*.npz` (the camera's depth image in cm, with `simulation.sensors.camera.depth`), `lidar/*.npz` in the sensor frame with labels and rings, `radar/*.npz` in polar
+(`camera/*.jpg`, `depth/*.npz` (the camera's depth image in cm, with `simulation.sensors.camera.depth`), `segmentation/*.npz` (its
+classes, with `segmentation`), `lidar/*.npz` in the sensor frame with labels and rings, `radar/*.npz` in polar
 form with labels), the run's
 scenario, outcome, sensor configuration and vehicle size to `meta.json`.
 `doraware dataset train` uses only runs whose outcome is `goal_reached` (an expert

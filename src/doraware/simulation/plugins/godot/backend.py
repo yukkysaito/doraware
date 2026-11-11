@@ -24,7 +24,8 @@ def to_frame(state: Dict[str, Any]) -> SimFrame:
                     ground_misses=int(state.get("ground_misses", 0)),
                     operator=gf.state_to_operator(state), point_cloud=gf.state_to_point_cloud(state),
                     camera_image=gf.state_to_camera_image(state),
-                    depth_image=gf.state_to_depth_image(state), radar_scan=gf.state_to_radar_scan(state))
+                    depth_image=gf.state_to_depth_image(state),
+                    segmentation_image=gf.state_to_segmentation_image(state), radar_scan=gf.state_to_radar_scan(state))
 
 
 CAMERAS = {"top": 0, "chase": 1, "free": 2, "overview": 3}    # gui/camera_rig.gd modes
