@@ -229,8 +229,8 @@ def lamps(ob, k, mats):
     deck = interp(top, 0.035)
     for s in (1, -1):
         shell(ob, "lamp_head", mats["lamp_head"], (0.5, 0.46, 0.075), (x1, s * (hw - 0.25), nose - 0.075), (s * 0.18, 0, 0))   # slim, swept
-        shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.6, 0.1, 0.1),
-              (x1 - 0.05, s * (hw - 0.02), nose - 0.09), (s * 0.12, 0, 0))
+        shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.6, 0.34, 0.028),     # a strip under the
+              (x1, s * (hw - 0.27), nose - 0.13), (s * 0.18, 0, 0))                               # head lamp
         if k.get("hatch"):                                        # tall lamps beside the tailgate
             shell(ob, "lamp_brake", mats["lamp_brake"], (0.3, 0.2, 0.3), (x0, s * (hw - 0.05), k["belt"] - 0.02))
             shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.2, 0.07),
