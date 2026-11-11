@@ -425,7 +425,8 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   1 chase, 2 free or 3 overview (`simulation.screenshot_times` /
   `screenshot_cameras`); `hud` false (`screenshot_hud`) leaves out the HUD and the overlays;
   `pose` [X, Y, Z, rot_y, rot_x] (Godot frame; `simulation.screenshot_pose` [x, y, z, yaw_deg,
-  pitch_deg] in the map frame, for the free camera) puts the free camera there first.
+  pitch_deg] in the map frame, for the free camera) puts the free camera there first (and waits 45
+  frames: after such a jump the global illumination (SDFGI) is black until it converges).
 * The Godot scripts are split into `scripts/sim/` (vehicle, actuators, tires:
   deterministic physics) and `scripts/gui/` (world, car model, overlays, HUD, app menu,
   cameras). The GUI only reads the simulation, so GUI and headless runs are

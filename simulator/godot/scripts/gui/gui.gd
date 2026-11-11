@@ -57,6 +57,7 @@ const POINT_COLORS := [Color(0.8, 0.8, 0.8), Color(0.35, 0.4, 0.45), Color(0.3, 
 var _trail: Array[Vector3] = []           # world points of the rear axle
 var _overlay_mat := D.vertex_color_mat()
 var _shots: Array = []        # pending screenshots: [path, camera]
+const SHOT_SETTLE_POSED := 45 # frames before a shot from a camera put somewhere else (SDFGI is black there at first)
 var _shot_frames := 0
 var _shot_restore := -1
 var _shot_hud := true          # the HUD's visibility before a shot without it
@@ -380,6 +381,8 @@ func _process(_delta: float) -> void:
 			hud.visible = false
 			rig.cam.cull_mask &= ~WorldView.OVERLAY
 		_shot_frames = 3          # let the camera, lights and HUD settle
+		if pose.size() == 5:
+			_shot_frames = SHOT_SETTLE_POSED   # a jump: the global illumination (SDFGI) re-converges
 		return
 	_shot_frames -= 1
 	if _shot_frames == 0:
