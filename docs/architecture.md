@@ -400,7 +400,8 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   `pedestrians` (`{id, height, look}`) and their first poses; every `step` carries `traffic`
   with the poses at the end of its `n` steps: `v` rows `[x, z, rot_y, speed, lights]` (lights:
   bit 0 brake, bits 1-2 indicator 1 left / 2 right / 3 hazards), `p` rows `[x, z, rot_y, speed, y]` (`y`:
-  the ground under a pedestrian, e.g. a raised sidewalk), and `signals` (`{group: [vehicle,
+  the ground under a pedestrian, e.g. a raised sidewalk; below -10 m: aboard a bus, the body moved
+  there at once and not drawn), and `signals` (`{group: [vehicle,
   pedestrian]}` states, only when they changed; the GUI lights the lamps). Bodies move linearly
   to those poses within the step (before Jolt integrates it, like the actors); a contact with
   the ego vehicle is a collision (`npc_<kind>_<id>`, `pedestrian_<id>`). Traffic in a world

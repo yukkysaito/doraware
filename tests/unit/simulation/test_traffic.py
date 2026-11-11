@@ -426,6 +426,55 @@ def test_taxis_stop_at_the_kerb_mid_block_with_their_hazards_on_and_move_on(net)
     assert all(v.pull == 0.0 or v.kerb_stop is not None or v.v > 0.0 for v in taxis)
 
 
+def test_pedestrians_wait_at_bus_stops_board_the_bus_and_get_off_at_another_stop():
+    """At a bus standing at its stop, passengers who got on elsewhere get off first, then those
+    waiting there get on, one every BOARD_STEP; aboard they are out of the world (no ground
+    truth, their row under the ground). Those waiting stand still beside the walking line,
+    facing the road, for BUS_PATIENCE at most."""
+    import random as _random
+    from doraware.simulation.traffic.model import BOARD_STEP, BUS_PATIENCE, HIDDEN_Z, Vehicle
+    from doraware.worlds.plugins.town.furniture import _bus_stops
+    from doraware.worlds.plugins.town.source import bus_stop_lanes
+    p = TownParams.parse({"grid_x": [-90, 0, 90], "grid_y": [-90, 0, 90], "arterial_x": [1], "arterial_y": [],
+                          "attribution": ["test"]})
+    n = build_network(p)
+    net = parse_network(to_json(n, build_layout(n).walkways_json(), bus_stop_lanes(n, _bus_stops(n))))
+    m = TrafficModel(net, 0, 40, 0)
+    assert len(m._bus_stops) >= 2
+    (lid, st), edge, _, (wx, wy, face) = m._bus_stops[0]
+    a = m._stop_index[(lid, st)]
+    waiting = m.pedestrians[:3]
+    rider = m.pedestrians[3]
+    for i, q in enumerate(waiting):                   # walking up to the stop
+        q.bus_stop, q.edge, q.forward, q.waiting, q.bike, q.v_des = a, edge, True, False, False, 1.3
+        q.s = m._stop_s(q) - 1.0 - 0.5 * i
+    rider.aboard, rider.from_stop = 99, 1 - a
+    bus = Vehicle(99, "bus", int(ObjectClass.BUS), 9.0, 2.3, 3.0, 0, lid, 4.6, 0.0, 1.0, _random.Random(0))
+    bus.pose = net.lanes[lid].pose(bus.s)
+    m.vehicles = [bus]
+    events = []
+    for _ in range(int(60 / DT)):
+        before = {q.id: q.aboard for q in m.pedestrians}
+        m.step(DT)
+        for q in m.pedestrians:
+            if before[q.id] != q.aboard:
+                assert bus.at_stop == (lid, st) and bus.v < 0.05
+                events.append((round(m.t, 2), q.id, "on" if q.aboard >= 0 else "off"))
+            if q.at_bus_stop:
+                assert q.v == 0.0 and q.stop_wait <= BUS_PATIENCE + DT and q.z == net.walkways.kerb
+                if q.stop_wait >= 1.0:                     # aside at the spot, facing the road
+                    assert abs(math.remainder(q.pose[2] - face, 2 * math.pi)) < 1e-6
+                    assert math.hypot(q.pose[0] - wx, q.pose[1] - wy) < 1.6
+        o = m.objects()
+        assert set(o["object_id"].tolist()) == {0} | {1 + q.id for q in m.pedestrians if q.aboard < 0}
+        rows = m.frame(False).pedestrians
+        assert all((rows[q.id][4] == HIDDEN_Z) == (q.aboard >= 0) for q in m.pedestrians)
+    kinds = [e[2] for e in events]
+    assert kinds == ["off", "on", "on", "on"], events             # off first, then the three waiting
+    assert all(b[0] - a_[0] >= BOARD_STEP - 1e-6 for a_, b in zip(events, events[1:]))
+    assert events[0][1] == rider.id and all(q.aboard == 99 and q.from_stop == a for q in waiting)
+
+
 def test_a_vehicle_at_its_stop_line_waits_for_an_ego_finishing_a_turn_across_its_path(net):
     """The ego's motion is extrapolated along its turn (speed and yaw rate): a car sweeping
     round through the junction onto a connector is waited for at the stop line, where a

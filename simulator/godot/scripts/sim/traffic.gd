@@ -4,7 +4,8 @@
 ## (like the actors, before Jolt integrates the step), so a state at time T shows the
 ## traffic at T. Contacts with the ego vehicle count as collisions (group "actor").
 ## Rows (Godot frame): vehicles [X, Z, rot_y, speed, lights], pedestrians [X, Z, rot_y, speed, Y]
-## (Y: the ground under a pedestrian, e.g. a raised sidewalk).
+## (Y: the ground under a pedestrian, e.g. a raised sidewalk; below HIDDEN_BELOW: aboard a bus,
+## the body out of the way under the ground).
 extends Node3D
 
 var vehicles: Array[AnimatableBody3D] = []
@@ -19,6 +20,7 @@ var _to: Array[Vector3] = []
 var _y: PackedFloat64Array = []     # height of each body's ground (pedestrians on sidewalks)
 var _n := 1
 var _k := 0
+const HIDDEN_BELOW := -10.0     # [m] a pedestrian row's Y below this: aboard a bus (simulation/traffic HIDDEN_Z)
 var step_dt := 0.01                 # [s] the physics step (main.gd sets it): velocities of the chunk
 
 
@@ -76,8 +78,12 @@ func set_target(msg: Dictionary, n: int) -> void:
 	_y.resize(count)
 	for j in mini(pedestrian_rows.size(), pedestrians.size()):
 		var r: Array = pedestrian_rows[j]
-		_to[vehicles.size() + j] = Vector3(float(r[0]), float(r[1]), float(r[2]))
-		_y[vehicles.size() + j] = float(r[4]) if r.size() > 4 else 0.0
+		var i := vehicles.size() + j
+		var y := float(r[4]) if r.size() > 4 else 0.0
+		_to[i] = Vector3(float(r[0]), float(r[1]), float(r[2]))
+		if (y < HIDDEN_BELOW) != (_y[i] < HIDDEN_BELOW):
+			_from[i] = _to[i]               # boarding or leaving a bus: there at once, no sweep across
+		_y[i] = y
 	_n = maxi(n, 1)
 	_k = 0
 

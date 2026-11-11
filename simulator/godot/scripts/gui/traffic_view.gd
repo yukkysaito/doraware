@@ -85,6 +85,9 @@ func _process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	for j in mini(_peds.size(), prow.size()):
 		var p: Dictionary = _peds[j]
+		p.body.visible = prow[j].size() < 5 or float(prow[j][4]) > -10.0   # not aboard a bus
+		if not p.body.visible:
+			continue
 		var speed := float(prow[j][3])
 		var amp := clampf(speed / 1.3, 0.0, 1.0)
 		p.amp = lerpf(p.amp, amp, clampf(delta * 6.0, 0.0, 1.0))
