@@ -26,9 +26,9 @@ from mathutils import Vector
 # roof end, windscreen base), waistline height, clearance
 KINDS = {
     "sedan": dict(L=4.5, W=1.76, H=1.45, wb=2.7, r=0.31, belt=0.92, clear=0.17,
-                  top=[(0.0, 0.70), (0.025, 0.96), (0.19, 1.0), (0.31, 1.40), (0.6, 1.45), (0.75, 1.0),
-                       (0.95, 0.84), (1.0, 0.70)],
-                  glass=(0.205, 0.33, 0.6, 0.745)),
+                  top=[(0.0, 0.72), (0.025, 0.96), (0.17, 1.0), (0.31, 1.40), (0.58, 1.45), (0.76, 0.98),
+                       (0.93, 0.85), (1.0, 0.66)],                    # a raked screen, the bonnet falling to the nose
+                  glass=(0.185, 0.33, 0.58, 0.755)),
     "taxi": dict(L=4.4, W=1.70, H=1.52, wb=2.68, r=0.30, belt=0.93, clear=0.17,
                  top=[(0.0, 0.70), (0.025, 0.95), (0.19, 0.99), (0.31, 1.46), (0.62, 1.52), (0.75, 1.0),
                       (0.95, 0.84), (1.0, 0.70)],
@@ -91,8 +91,8 @@ def body(k, mats):
     for f in xs:
         x = -L / 2 + f * L
         top = interp(k["top"], f)
-        end = min(f, 1 - f) / 0.06
-        plan = 0.86 + 0.14 * min(end, 1.0) ** 0.5             # rounded corners in plan
+        end = min(f, 1 - f) / 0.11
+        plan = 0.78 + 0.22 * min(end, 1.0) ** 0.6             # rounded corners in plan (a curved nose and tail)
         hw = W / 2 * plan
         cabin = rw0 <= f <= ws0
         ytop = max(top, belt + 0.02)
