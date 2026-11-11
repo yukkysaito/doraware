@@ -733,6 +733,15 @@ doraware run --config configs/town.yaml --suite fixed            # all four, hea
 doraware run --config configs/town.yaml --suite random --random 50   # TR-000 ...: seeded random routes
 ```
 
+**Sensors in a city model** (a digital twin of a real place): the same sensors run in the PLATEAU
+worlds. A scripted drive in `kamata` (`--config configs/drive.yaml --scenario kamata --gui --set
+dataflow=dataflows/manual_scripted.yml simulation.keyboard_operator=false "teleop.script=[{t: 0.0, gear:
+DRIVE}, {t: 1.0, accelerator: 0.3}, {t: 12.0, accelerator: 0.0, brake: 0.4}]"` with the sensors enabled)
+drove 44 m without a collision: the GNSS fixes are in the real latitude and longitude (35.5627 N,
+139.7172 E at the start, 0.9 m from the true position with its 0.5 m noise), the IMU reads the
+acceleration, and the camera's segmentation classes the PLATEAU roads (painted on the terrain),
+sidewalks and buildings, its flow follows the drive. The city models have no traffic yet (no lane graph).
+
 **Data for learning** (E2E driving, perception, prediction): run random routes with the sensors on
 (the camera needs `--gui`) and export the recordings with `doraware dataset export <run dirs> --out
 <dir>` (`recording/dataset.py`): per sensor tick a camera frame (and its depth image), a LiDAR scan (`.npz`: points in the
