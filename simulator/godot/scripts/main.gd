@@ -317,9 +317,10 @@ func _reset(msg: Dictionary) -> void:
 	if world_ground != null and reset_error == "" and not vehicle.follow_ground():
 		reset_error = "no world ground below the start pose"
 	if world_ground != null and reset_error == "" and (not obstacles.is_empty() or not actors.is_empty()
-			or traffic != null):
+			or (traffic != null and not traffic.vehicles.is_empty())):
 		# they stand at height 0, not on the world's ground: refuse rather than simulate a different scene
-		reset_error = "obstacles, actors and traffic do not follow a world's ground yet (docs/worlds.md, limitations)"
+		# (pedestrians are fine: their rows carry the height of their ground, simulation/traffic/city.py)
+		reset_error = "obstacles, actors and traffic vehicles do not follow a world's ground yet (docs/worlds.md, limitations)"
 	if reset_error != "":
 		push_error("doraware_sim: " + reset_error)
 	vehicle.body_entered.connect(_on_body_entered)

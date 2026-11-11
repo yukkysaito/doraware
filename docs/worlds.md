@@ -483,9 +483,12 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   intersection, sidewalk and island only), and city furniture (`frn`) is not read yet. Markings
   would come from a lane map ("Towards autonomous driving in a world"), not be invented. The ground
   outside the roads is painted a neutral paving grey (the data does not say what it is).
-* Scripted actors and the scenario's static obstacles do not follow a world's ground yet, so a scene
-  with a world ground and either is refused at reset (instead of simulating them at height 0); the
-  city scenarios use neither today. Needed before traffic is added to worlds.
+* Scripted actors, the scenario's static obstacles and traffic vehicles do not follow a world's ground
+  yet, so a scene with a world ground and any of them is refused at reset (instead of simulating them
+  at height 0); the city scenarios use none of them today. Pedestrians do: a city model with sidewalk
+  surfaces takes `simulation.traffic.pedestrians` (vehicles 0): `simulation/traffic/city.py` walks
+  each sidewalk as a loop 0.8 m inside its outline at the ground's height (`ground.bin`) plus 0.15 m;
+  no crosswalks (the data has none), so they keep to their sidewalk. Vehicles need a lane graph.
 * The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
   0.15 m) and records it (`deck_room` in the manifest); a drive with a taller vehicle is refused at
   start (`worlds/check.py`).
@@ -740,7 +743,8 @@ DRIVE}, {t: 1.0, accelerator: 0.3}, {t: 12.0, accelerator: 0.0, brake: 0.4}]"` w
 drove 44 m without a collision: the GNSS fixes are in the real latitude and longitude (35.5627 N,
 139.7172 E at the start, 0.9 m from the true position with its 0.5 m noise), the IMU reads the
 acceleration, and the camera's segmentation classes the PLATEAU roads (painted on the terrain),
-sidewalks and buildings, its flow follows the drive. The city models have no traffic yet (no lane graph).
+sidewalks and buildings, its flow follows the drive. With `simulation.traffic.vehicles=0
+simulation.traffic.pedestrians=400` people walk its sidewalks (below); vehicle traffic needs a lane graph.
 
 **Data for learning** (E2E driving, perception, prediction): run random routes with the sensors on
 (the camera needs `--gui`) and export the recordings with `doraware dataset export <run dirs> --out

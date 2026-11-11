@@ -1229,6 +1229,8 @@ class TrafficModel:
     def _ped_z(self, p: Pedestrian) -> float:
         e = self.net.walkways.edges[p.edge]
         s = p.s if p.forward else e["ss"][-1] - p.s
+        if e.get("zs") is not None:                       # a city model's walkway: its own heights
+            return float(np.interp(s, e["ss"], e["zs"]))
         return self.net.walkways.kerb if any(a - 1e-6 <= s <= b + 1e-6 for a, b in e["raised"]) else 0.0
 
     # ------------------------------------------------------------------ outputs

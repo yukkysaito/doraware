@@ -34,10 +34,16 @@ def make_traffic(scene: SimulationScene):
             raise ValueError("traffic needs a world with a lane graph (SimulationScene.world)")
         return None
     directory, manifest = require_world(scene.world)
-    if not manifest.traffic:
+    if manifest.traffic:
+        net = load_network(directory / manifest.traffic)
+    elif scene.traffic_pedestrians > 0 and scene.traffic_vehicles == 0 and manifest.surfaces and manifest.ground:
+        from doraware.simulation.traffic.city import sidewalk_network   # a city model: people on its sidewalks
+        net = sidewalk_network(directory / manifest.surfaces, directory / manifest.ground)
+    else:
         if wants:
-            raise ValueError(f"world {scene.world!r} has no lane graph for traffic")
+            raise ValueError(f"world {scene.world!r} has no lane graph for traffic (a city model with sidewalks "
+                             "takes pedestrians only: simulation.traffic.vehicles=0)")
         return None
     start = VehicleState(pose=Pose.from_xyyaw(scene.initial_pose.x, scene.initial_pose.y, scene.initial_pose.yaw))
-    return TrafficModel(load_network(directory / manifest.traffic), scene.traffic_vehicles,
-                        scene.traffic_pedestrians, scene.traffic_seed, ego_box(start, scene.vehicle))
+    return TrafficModel(net, scene.traffic_vehicles, scene.traffic_pedestrians, scene.traffic_seed,
+                        ego_box(start, scene.vehicle))

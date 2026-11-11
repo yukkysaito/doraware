@@ -31,8 +31,8 @@ GRID_RESOLUTION = 1.0     # [m] the (empty) static map of the request; the world
 
 def traffic_counts(definition: dict, manifest, cfg: dict) -> Tuple[int, int]:
     """NPC vehicles and pedestrians of a drive: ``simulation.traffic`` (null: the world
-    definition's ``traffic`` defaults). A world without a lane graph has none; asking
-    for traffic there is an error."""
+    definition's ``traffic`` defaults). A world without a lane graph has no vehicles (asking
+    for them is an error); a city model with sidewalk surfaces can have pedestrians on them."""
     defaults = definition.get("traffic") or {}
     tc = cfg["simulation"]["traffic"]
     out = []
@@ -41,7 +41,8 @@ def traffic_counts(definition: dict, manifest, cfg: dict) -> Tuple[int, int]:
         n = int(defaults.get(key, 0) if n is None else n)
         if n < 0:
             raise ValueError(f"simulation.traffic.{key} must be >= 0")
-        if n and not manifest.traffic:
+        sidewalks = key == "pedestrians" and bool(manifest.surfaces and manifest.ground)   # simulation/traffic/city.py
+        if n and not manifest.traffic and not sidewalks:
             if tc.get(key) is not None:
                 raise ValueError(f"world {definition['name']!r} has no lane graph for traffic "
                                  f"(simulation.traffic.{key}={n})")

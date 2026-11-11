@@ -220,6 +220,7 @@ def parse_network(d: dict) -> TrafficNetwork:
         edges.append({"a": int(e["a"]), "b": int(e["b"]), "kind": e["kind"], "crosswalk": int(e.get("crosswalk", -1)),
                       "points": p, "s": s, "xs": p[:, 0].tolist(), "ys": p[:, 1].tolist(), "ss": s.tolist(),
                       "raised": [tuple(r) for r in e.get("raised", [])],
+                      "zs": [float(v) for v in e["z"]] if e.get("z") else None,   # heights per point (a city model)
                       "weight": float(e.get("weight", 1.0))})
         at_node.setdefault(int(e["a"]), []).append(k)
         at_node.setdefault(int(e["b"]), []).append(k)
