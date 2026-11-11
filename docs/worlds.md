@@ -85,7 +85,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
 * **Land use and buildings** (`buildings.py`): downtown towers on podiums (some glass curtain
   walls) in varied forms (`tower_form`): boxes, setbacks (two tiers stepping in), chamfered or rounded
   corners, a crown (a narrower top with a spire) or a twisting glass tower (3.8 m slabs turned
-  90 to 130 degrees in all, their floor edges standing out), each tier within the footprint, mid-rise perimeter blocks, houses with gable roofs, a park, a parking lot with painted
+  90 to 130 degrees in all, their floor edges standing out), each tier within the footprint, mid-rise perimeter blocks, houses with gable roofs (tiles in four colours, eaves and verges over the walls with fascia boards), a park, a parking lot with painted
   bays (a `parking` surface, for parking scenarios later), a belt of buildings around the town.
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.

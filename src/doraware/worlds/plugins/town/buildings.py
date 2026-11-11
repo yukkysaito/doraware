@@ -39,7 +39,12 @@ CLASSIC_STYLES = ("stone", "granite")   # the classic facades' walls (window typ
 CLASSIC_SHARE = 0.15                    # share of the mixed and outer buildings with a classic facade
 URBAN = ("tile", "white", "concrete", "brick", "dark", "cream", "red_brick", "sand", "slate", "terracotta", "sage")
 HOUSES = ("house_white", "house_beige", "house_grey", "house_brown")
-ROOFS = {"flat": (0.42, 0.43, 0.44), "tile_roof": (0.24, 0.26, 0.30), "rooftop": (0.66, 0.67, 0.68)}
+ROOFS = {"flat": (0.42, 0.43, 0.44), "tile_roof": (0.24, 0.26, 0.30), "rooftop": (0.66, 0.67, 0.68),
+         "tile_roof_1": (0.33, 0.22, 0.17), "tile_roof_2": (0.22, 0.28, 0.36), "tile_roof_3": (0.15, 0.15, 0.16)}
+TILE_ROOFS = ("roof_tile_roof", "roof_tile_roof_1", "roof_tile_roof_2", "roof_tile_roof_3")   # 瓦: grey, brown, blue, black
+EAVE = 0.45                      # [m] a gable roof's eaves out past the long walls
+VERGE = 0.3                      # [m] ... and past the gable ends
+SOFFIT = 0.12                    # [m] the roof's thickness at its edges (the underside of the eaves)
 DETAILS = {"balcony": (0.80, 0.80, 0.78), "awning_0": (0.45, 0.06, 0.05), "awning_1": (0.08, 0.25, 0.12),
            "awning_2": (0.06, 0.10, 0.28), "awning_3": (0.70, 0.62, 0.45), "awning_4": (0.30, 0.30, 0.30),
            "sign_0": (0.85, 0.10, 0.08), "sign_1": (0.08, 0.30, 0.75), "sign_2": (0.95, 0.75, 0.10),
@@ -495,8 +500,15 @@ def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: st
     m0, m1 = (c[0] + c[3]) / 2, (c[1] + c[2]) / 2                 # ridge ends
     ridge = eave + rise
     p = lambda xy, h: [float(xy[0]), float(xy[1]), h]            # noqa: E731
-    slopes = [[p(c[0], eave), p(c[1], eave), p(m1, ridge), p(m0, ridge)],
-              [p(c[2], eave), p(c[3], eave), p(m0, ridge), p(m1, ridge)]]
+    ue = e0 / np.linalg.norm(e0)                                 # along the ridge
+    uc = e1 / short                                              # across it (c[0]-c[1] side to c[2]-c[3])
+    low = eave - EAVE * rise / (short / 2)                       # the eaves' edge, on the slope's plane
+    centre = np.mean(c, axis=0)
+    roof = TILE_ROOFS[int(abs(centre[0] * 7.31 + centre[1] * 3.17)) % len(TILE_ROOFS)]
+    slopes = [[p(c[0] - uc * EAVE - ue * VERGE, low), p(c[1] - uc * EAVE + ue * VERGE, low),
+               p(m1 + ue * VERGE, ridge), p(m0 - ue * VERGE, ridge)],
+              [p(c[2] + uc * EAVE + ue * VERGE, low), p(c[3] + uc * EAVE - ue * VERGE, low),
+               p(m0 - ue * VERGE, ridge), p(m1 + ue * VERGE, ridge)]]
     for q in slopes:
         q = np.array(q)
         n = np.cross(q[1] - q[0], q[3] - q[0])
@@ -504,7 +516,20 @@ def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: st
         if n[2] < 0:
             q = q[::-1]
             n = -n
-        mesh.add("roof_tile_roof", q, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(n, (4, 1)), q[:, :2])
+        mesh.add(roof, q, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(n, (4, 1)), q[:, :2])
+        under = q - np.array([0.0, 0.0, SOFFIT])                 # the underside, seen from the street
+        mesh.add("balcony", under[::-1], np.array([[0, 1, 2], [0, 2, 3]]), np.tile(-n, (4, 1)), under[::-1, :2])
+        for i in range(4):                                       # the roof's edges (fascia boards)
+            a, b = q[i], q[(i + 1) % 4]
+            side = np.array([a, b, b - [0, 0, SOFFIT], a - [0, 0, SOFFIT]])
+            sn = np.cross(side[1] - side[0], side[3] - side[0])
+            if np.linalg.norm(sn) < 1e-9:
+                continue
+            sn /= np.linalg.norm(sn)
+            mid = (a + b) / 2
+            if np.dot(sn[:2], mid[:2] - centre) < 0:
+                side, sn = side[::-1], -sn
+            mesh.add("balcony", side, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(sn, (4, 1)), side[:, [0, 2]])
     for a, b, m in ((c[1], c[2], m1), (c[3], c[0], m0)):        # gable ends
         t = np.array([p(a, eave), p(b, eave), p(m, ridge)])
         n = np.cross(t[1] - t[0], t[2] - t[0])
