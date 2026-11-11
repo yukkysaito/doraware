@@ -81,7 +81,7 @@ Localization and perception are not implemented yet; of sensing, the simulator h
 the distance along the optical axis per pixel, same stamp and pose; with `segmentation` its semantic classes on
 `sim_bridge/segmentation_image` and the objects' instances on `sim_bridge/instance_image`, with `flow` the backward optical flow on
 `sim_bridge/flow_image` (`simulation/sensor_flow.py`: from the depth, the instances, the objects' motion and the
-camera's previous pose; rigid objects, a level camera) (`gui/seg_view.gd`: a world of class-coloured twins of the scene; pedestrians in
+camera's previous pose; rigid objects, a level camera; `motion_blur` [s] blurs the frame along it over the shutter) (`gui/seg_view.gd`: a world of class-coloured twins of the scene; pedestrians in
 their rest pose, tree crowns without their leaf cards); with a `distortion` the GUI renders a
 wider pinhole frame and the sim bridge remaps both through the lens, `simulation/sensor_lens.py`) and a front radar (`simulation.sensors.radar`: ray
 casts with the range rate from the hit body's velocity, noise and dropout; `RadarScan` on

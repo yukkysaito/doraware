@@ -75,6 +75,35 @@ def backward_flow(depth: np.ndarray, inst: np.ndarray, pose: Sequence[float], pr
     return flow
 
 
+def motion_blurred(image: CameraImage, flow: np.ndarray, shutter: float, quality: float, taps: int = 8) -> CameraImage:
+    """``image`` (JPEG) exposed over ``shutter`` (a fraction of the frame interval, before the
+    frame's instant): each pixel the mean of ``taps`` samples along its backward ``flow`` scaled by
+    the shutter (where its point was during the exposure; sampled from this frame, bilinear).
+    The image itself if the shutter is 0."""
+    import io
+    from PIL import Image
+    if shutter <= 0.0 or image.encoding != "jpeg" or not len(image.data):
+        return image
+    px = np.asarray(Image.open(io.BytesIO(image.data.astype(np.uint8).tobytes())).convert("RGB"), np.float32)
+    h, w = px.shape[:2]
+    v, u = np.mgrid[0:h, 0:w].astype(np.float32)
+    fx = np.nan_to_num(flow[..., 0]) * shutter
+    fy = np.nan_to_num(flow[..., 1]) * shutter
+    acc = np.zeros_like(px)
+    for k in range(taps):
+        a = k / max(taps - 1, 1)
+        su = np.clip(u + fx * a, 0.0, w - 1.001)
+        sv = np.clip(v + fy * a, 0.0, h - 1.001)
+        u0, v0 = su.astype(np.int64), sv.astype(np.int64)
+        du, dv = (su - u0)[..., None], (sv - v0)[..., None]
+        acc += (px[v0, u0] * (1 - du) + px[v0, u0 + 1] * du) * (1 - dv) + \
+               (px[v0 + 1, u0] * (1 - du) + px[v0 + 1, u0 + 1] * du) * dv
+    out = io.BytesIO()
+    Image.fromarray(np.clip(acc / taps + 0.5, 0, 255).astype(np.uint8)).save(
+        out, format="JPEG", quality=int(round(100 * min(max(quality, 0.01), 1.0))))
+    return dataclasses.replace(image, data=np.frombuffer(out.getvalue(), np.uint8).copy())
+
+
 def object_motion(objects: Optional[PerceivedObjects]) -> Dict[int, Tuple[float, ...]]:
     """Instance number -> (x, y, vx, vy, yaw_rate) of the ground truth objects (traffic, actors)."""
     out: Dict[int, Tuple[float, ...]] = {}
@@ -97,6 +126,7 @@ class FlowCamera:
 
     def __init__(self) -> None:
         self.prev: Optional[Tuple[Tuple[float, float, float, float], float]] = None
+        self.last_dt = 0.0                                  # [s] the interval of the last flow
 
     def flow(self, depth_image: CameraImage, instance_image: CameraImage, objects: Optional[PerceivedObjects],
              stamp: float) -> Optional[CameraImage]:
@@ -104,6 +134,7 @@ class FlowCamera:
         prev, self.prev = self.prev, (pose, stamp)
         if prev is None or stamp <= prev[1]:
             return None                                     # the first frame has no previous one
+        self.last_dt = stamp - prev[1]
         fl = backward_flow(depth_m(depth_image), instances(instance_image).astype(np.int64), pose, prev[0],
                            depth_image.fov, list(depth_image.distortion), object_motion(objects), stamp - prev[1])
         data = np.frombuffer(zlib.compress(fl.astype("<f2").tobytes(), 1), np.uint8).copy()

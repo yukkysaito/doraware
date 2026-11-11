@@ -27,6 +27,8 @@ from doraware.simulation.traffic import ego_box, make_traffic
 from doraware.simulation.coordinator import StepCoordinator
 from doraware.simulation.ground_truth import scene_objects
 from doraware.simulation.registry import make_simulator
+from doraware.interfaces.sensing import flow_px
+from doraware.simulation.sensor_flow import motion_blurred
 from doraware.simulation.sensor_lens import lens_camera_image, lens_depth_image
 from doraware.simulation.sensor_noise import noisy_camera_image
 
@@ -75,9 +77,12 @@ class Bridge:
                 raise ValueError("simulation.sensors.dvs needs the camera (simulation.sensors.camera.enabled)")
             from doraware.simulation.sensor_dvs import Dvs
             self.dvs = Dvs(float(dvs.get("threshold", 0.3)))
-        if bool(cam.get("flow")):
+        self.publish_flow = bool(cam.get("flow"))
+        self.motion_blur = float(cam.get("motion_blur", 0.0) or 0.0)   # [s] the shutter (blur along the flow)
+        if self.publish_flow or self.motion_blur > 0.0:
             if not (cam.get("enabled") and cam.get("depth") and cam.get("segmentation")):
-                raise ValueError("simulation.sensors.camera.flow needs the camera with depth and segmentation")
+                raise ValueError("simulation.sensors.camera.flow and motion_blur need the camera with depth and "
+                                 "segmentation")
             from doraware.simulation.sensor_flow import FlowCamera
             self.flow = FlowCamera()
         # control commands (keyed by stamp); a silent controller is not waited for again
@@ -204,8 +209,16 @@ class Bridge:
             if self.traffic is not None:              # the stop lines' lights (ground truth), empty without
                 lights.lane_id, lights.state = self.traffic.lights()
             self.rt.send("traffic_lights", lights)
+            depth = lens_depth_image(f.depth_image, *self.lens) if f.depth_image is not None else None
+            inst_image = lens_depth_image(f.instance_image, *self.lens) if f.instance_image is not None else None
+            fl = None
+            if self.flow is not None and depth is not None and inst_image is not None:   # depth, instances, motion
+                fl = self.flow.flow(depth, inst_image, gt, t * 1e-9)
             if f.camera_image is not None:
                 image = lens_camera_image(f.camera_image, *self.lens, self.camera_quality)   # the optics, then
+                if self.motion_blur > 0.0 and fl is not None:   # the shutter (sensor_flow.py), then
+                    image = motion_blurred(image, flow_px(fl), self.motion_blur / self.flow.last_dt,
+                                           self.camera_quality)
                 if self.dvs is not None:                 # (the event camera sees the frames before the noise)
                     ev = self.dvs.events(image, self.rt.header(t, "dvs_events", frame_id="camera"))
                     if ev is not None:
@@ -213,22 +226,18 @@ class Bridge:
                 image = noisy_camera_image(image, self.camera_noise, self.noise_rng, self.camera_quality)   # the sensor
                 self.rt.send("camera_image", dataclasses.replace(
                     image, header=self.rt.header(t, "camera_image", frame_id="camera")))
-            if f.instance_image is not None:
-                inst_image = lens_depth_image(f.instance_image, *self.lens)
+            if inst_image is not None:
                 self.rt.send("instance_image", dataclasses.replace(
                     inst_image, header=self.rt.header(t, "instance_image", frame_id="camera")))
-                if self.flow is not None and f.depth_image is not None:   # from the depth, instances and motion
-                    fl = self.flow.flow(lens_depth_image(f.depth_image, *self.lens), inst_image, gt, t * 1e-9)
-                    if fl is not None:
-                        self.rt.send("flow_image", dataclasses.replace(
-                            fl, header=self.rt.header(t, "flow_image", frame_id="camera")))
+            if fl is not None and self.publish_flow:
+                self.rt.send("flow_image", dataclasses.replace(fl, header=self.rt.header(t, "flow_image", frame_id="camera")))
             if f.segmentation_image is not None:       # exact, like the depth
                 self.rt.send("segmentation_image", dataclasses.replace(
                     lens_depth_image(f.segmentation_image, *self.lens),
                     header=self.rt.header(t, "segmentation_image", frame_id="camera")))
-            if f.depth_image is not None:              # exact (no noise model for depth)
+            if depth is not None:                      # exact (no noise model for depth)
                 self.rt.send("depth_image", dataclasses.replace(
-                    lens_depth_image(f.depth_image, *self.lens), header=self.rt.header(t, "depth_image", frame_id="camera")))
+                    depth, header=self.rt.header(t, "depth_image", frame_id="camera")))
             if f.point_cloud is not None:             # sensors measure at the planner rate
                 self.rt.send("lidar_points", dataclasses.replace(
                     f.point_cloud, header=self.rt.header(t, "lidar_points", frame_id="lidar")))

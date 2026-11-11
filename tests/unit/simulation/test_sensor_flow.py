@@ -56,3 +56,25 @@ def test_instances_map_to_the_ground_truth_objects():
                          yaw_rate=np.zeros(3))
     m = object_motion(o)
     assert set(m) == {50004, 10} and m[10][2] == 2.0                # an actor, traffic object 9; not obstacle 3
+
+
+def test_motion_blur_smears_along_the_flow_over_the_shutter():
+    """A white line on black with a flow of 20 px to the right over the frame interval; a shutter
+    of half the interval smears it over 10 px (the pixels whose point passed it), no shutter not at all."""
+    import io
+    from PIL import Image
+    from doraware.interfaces import CameraImage
+    from doraware.simulation.sensor_flow import motion_blurred
+    px = np.zeros((20, 64, 3), np.uint8)
+    px[:, 40:42] = 255
+    buf = io.BytesIO()
+    Image.fromarray(px).save(buf, format="JPEG", quality=98)
+    im = CameraImage(width=64, height=20, data=np.frombuffer(buf.getvalue(), np.uint8).copy())
+    flow = np.zeros((20, 64, 2), np.float32)
+    flow[..., 0] = 20.0
+    assert motion_blurred(im, flow, 0.0, 0.98) is im
+    row = np.asarray(Image.open(io.BytesIO(motion_blurred(im, flow, 0.5, 0.98).data.tobytes())).convert("L"),
+                     float)[10]
+    lit = np.nonzero(row > 20)[0]
+    assert lit.min() >= 28 and lit.min() <= 32 and lit.max() <= 43           # smeared about 10 px back along it
+    assert row[30:41].max() < 200                                            # dimmer: spread over the shutter

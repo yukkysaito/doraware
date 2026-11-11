@@ -213,6 +213,8 @@ simulation:
                                  # (CameraImage, encoding depth16_cm_zlib; interfaces.sensing.depth_m)
       segmentation: false        # also sim_bridge/segmentation_image: per pixel its semantic class (and
                                  # sim_bridge/instance_image: its object instance, interfaces.sensing.instances)
+      motion_blur: 0.0           # [s] the shutter: the frame blurred along the optical flow over it (0: none;
+                                 # needs depth and segmentation, simulation/sensor_flow.py)
       flow: false                # sim_bridge/flow_image: backward optical flow from the depth, the instances and
                                  # the objects' motion (needs depth and segmentation; simulation/sensor_flow.py)
                                  # (CameraImage, encoding label8_zlib; interfaces.sensing.labels, SemanticClass)
