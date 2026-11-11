@@ -194,6 +194,7 @@ def world_request(directory, manifest) -> Dict:
             "lights": [[float(t[0]), float(-t[1]), _wrap(t[2]), int(t[3]) if len(t) > 3 else 0]
                        for t in f.get("lights", [])],
             "bollards": [[float(t[0]), float(-t[1])] for t in f.get("bollards", [])],
+            "doors": [[float(t[0]), float(-t[1]), float(t[2]), float(-t[3]), str(t[4])] for t in f.get("doors", [])],
             "signals": [{"group": str(g["group"]), "kind": str(g["kind"]), "x": float(g["x"]), "y": float(g["z"]),
                          "z": float(-g["y"]), "rot_y": _wrap(g["yaw"]),
                          "pole": [float(g["pole"][0]), float(-g["pole"][1])]} for g in f.get("signals", [])],

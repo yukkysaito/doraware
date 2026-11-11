@@ -91,7 +91,11 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
   Street-facing facades get balconies (apartment blocks), shop awnings, vertical signboards and,
   on a fifth of the mixed, residential and outer buildings, vending machines in the setback (display
-  only); the local streets have utility poles with wires (電柱), a third of them street trees; the
+  only). Urban buildings have an entrance in the middle bay of their street wall and houses a front
+  door; houses stand behind a block wall (ブロック塀) open at a gate with posts before the door
+  (collision footprints; the doors are drawn by the GUI as Blender models of `doraware world assets`:
+  glass double doors under a steel canopy, a wooden door under a small canopy). The local streets
+  have utility poles with wires (電柱), a third of them street trees; the
   arterials have white pedestrian guard fences along both kerbs, open at crosswalks, driveways,
   street lights and bus stops, and bus stops (a shelter with a bench on the kerb side of the
   sidewalk, a pole with the stop's sign and timetable) on both sides of every other arterial street;
@@ -199,7 +203,8 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   `$DORAWARE_CACHE_DIR/models/props`): the street lights (a tapered steel pole on a base cover, an arm
   curving out to a slim LED luminaire), the arterials' banners (two brackets and a cloth banner facing
   along the street, in one of five colours per light) and the bollards (stainless, a domed cap, two
-  reflective bands). Without them the GUI draws simple poles and posts (and no banners).
+  reflective bands), the entrances and the house doors. Without them the GUI draws simple poles and
+  posts (and no banners or doors).
 * **Trees** (GUI): a dense darker core and leaf cards round it, the leaves cut out by a shader
   (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
   bounced off streets and walls) to SSAO, SSIL and SSR.

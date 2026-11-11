@@ -10,7 +10,13 @@ it when Blender is installed):
   (street_view.gd) expect;
 * banner: two brackets on the pole and a fabric banner hanging between them, facing along the
   street (the GUI tints it per light);
-* bollard: a stainless steel bollard (車止め) with a domed cap and two reflective bands.
+* bollard: a stainless steel bollard (車止め) with a domed cap and two reflective bands;
+* entrance: a building's entrance on its street wall: glass double doors in an aluminium frame,
+  a steel canopy on tie rods, a threshold step;
+* house_door: a house's front door: a wooden door in its frame, a small canopy, a lamp, a step.
+
+The entrance and the house door stand on the wall with their own axes: +X along the wall,
++Y up, +Z out of it (the origin on the wall at the floor).
 
 Axes (glTF): +X the arm's direction (out over the road), +Y up, the origin at the pole's
 foot on the sidewalk. Node names the GUI uses: banner (tinted), lamp (the lens); the other
@@ -21,7 +27,7 @@ import sys
 
 import bpy
 
-KINDS = ("street_light", "banner", "bollard")
+KINDS = ("street_light", "banner", "bollard", "entrance", "house_door")
 ARM_OUT, HEAD_Y = 1.75, 8.1          # [m] street_view.gd: the lamp head 1.75 m out, 8.1 m up
 
 
@@ -156,9 +162,57 @@ def bollard():
          "band")
 
 
+def _wall_box(x0, x1, y0, y1, out0, out1, mat, bevel=0.0):
+    """A box on a wall: x along it, y up, out0..out1 out of it (Blender -Y; glTF +Z)."""
+    return box(x0, x1, -out1, -out0, y0, y1, mat, bevel)
+
+
+def entrance():
+    alu = material("aluminium", (0.16, 0.17, 0.18), 0.8, 0.35)
+    glass = material("glass", (0.05, 0.07, 0.08), 0.2, 0.05)
+    steel = material("steel", (0.55, 0.56, 0.58), 0.7, 0.4)
+    step = material("step", (0.52, 0.52, 0.50), 0.0, 0.8)
+    frame = [_wall_box(-1.2, -1.12, 0.0, 2.45, 0.0, 0.1, alu), _wall_box(1.12, 1.2, 0.0, 2.45, 0.0, 0.1, alu),
+             _wall_box(-1.2, 1.2, 2.37, 2.45, 0.0, 0.1, alu), _wall_box(-0.03, 0.03, 0.0, 2.37, 0.0, 0.08, alu)]
+    for x in (-0.12, 0.08):                                                     # door pulls
+        frame.append(_wall_box(x, x + 0.04, 0.85, 1.55, 0.08, 0.13, steel))
+    join(frame, "frame")
+    join([_wall_box(-1.12, -0.03, 0.0, 2.37, 0.03, 0.05, glass), _wall_box(0.03, 1.12, 0.0, 2.37, 0.03, 0.05, glass)],
+         "glass")
+    parts = [_wall_box(-1.7, 1.7, 2.8, 2.92, 0.0, 1.45, steel, bevel=0.01)]       # the canopy
+    top, tip = (0.0, 3.6), (1.3, 2.92)                                          # (out, up): wall -> canopy edge
+    ln = math.hypot(tip[0] - top[0], tip[1] - top[1])
+    for x in (-1.4, 1.4):                                                       # its tie rods
+        cylinder(0.012, 0.012, 0.0, ln, steel, verts=8)
+        ob = bpy.context.active_object
+        ob.rotation_euler = (math.atan2(tip[0] - top[0], tip[1] - top[1]), 0.0, 0.0)   # its axis to -Y (out), down
+        ob.location = (x, -(top[0] + tip[0]) / 2.0, (top[1] + tip[1]) / 2.0)
+        bpy.context.view_layer.objects.active = ob
+        bpy.ops.object.transform_apply(rotation=True, location=True)
+        parts.append(ob)
+    join(parts, "canopy")
+    join([_wall_box(-1.5, 1.5, -0.15, 0.0, 0.0, 0.7, step, bevel=0.01)], "step")
+
+
+def house_door():
+    wood = material("wood", (0.30, 0.18, 0.10), 0.0, 0.55)
+    frame_m = material("door_frame", (0.85, 0.84, 0.80), 0.0, 0.5)
+    metal = material("metal", (0.6, 0.6, 0.62), 0.8, 0.3)
+    lamp = material("lamp", (0.95, 0.92, 0.8), 0.0, 0.3, emission=(0.0, 0.0, 0.0))
+    step = material("step", (0.55, 0.54, 0.52), 0.0, 0.85)
+    join([_wall_box(-0.55, -0.47, 0.0, 2.18, 0.0, 0.07, frame_m), _wall_box(0.47, 0.55, 0.0, 2.18, 0.0, 0.07, frame_m),
+          _wall_box(-0.55, 0.55, 2.1, 2.18, 0.0, 0.07, frame_m)], "door_frame")
+    join([_wall_box(-0.47, 0.47, 0.0, 2.1, 0.0, 0.04, wood, bevel=0.005)], "door")
+    join([_wall_box(0.3, 0.34, 0.85, 1.25, 0.04, 0.09, metal), _wall_box(0.78, 0.92, 1.75, 1.95, 0.0, 0.1, lamp)],
+         "fittings")
+    join([_wall_box(-0.8, 0.8, 2.35, 2.43, 0.0, 0.85, frame_m, bevel=0.01)], "canopy")
+    join([_wall_box(-0.75, 0.75, -0.15, 0.0, 0.0, 0.55, step, bevel=0.01)], "step")
+
+
 def build(kind, out_dir):
     clear_scene()
-    {"street_light": street_light, "banner": banner, "bollard": bollard}[kind]()
+    {"street_light": street_light, "banner": banner, "bollard": bollard, "entrance": entrance,
+     "house_door": house_door}[kind]()
     bpy.ops.export_scene.gltf(filepath=f"{out_dir}/{kind}.glb", export_format="GLB", export_yup=True,
                               export_apply=True, use_selection=False)
 

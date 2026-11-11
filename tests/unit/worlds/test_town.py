@@ -277,7 +277,18 @@ def test_urban_facades_lay_out_whole_bays_per_wall(town):
     assert facade_u(2.0, 3.0)[1] == 0                          # shorter than a bay: none
     p, net, lay = town
     mesh = Builder()
-    _, _, facades = building_meshes(plan_buildings(lay.blocks, p.seed), mesh, p.seed)
+    buildings = plan_buildings(lay.blocks, p.seed)
+    _, _, facades, doors, walls = building_meshes(buildings, mesh, p.seed)
+    houses = [b for b in buildings if b.kind == "residential"]
+    assert "entrance" in {d[4] for d in doors} and len(walls) == 2 * sum(d[4] == "house" for d in doors)
+    for x, y, ux, uy, _ in doors:                       # on a building's wall, along it
+        assert min(b.footprint.exterior.distance(shapely.Point(x, y)) for b in buildings
+                   if b.podium is None) < 0.05 or any(b.podium[0].exterior.distance(shapely.Point(x, y)) < 0.05
+                                                       for b in buildings if b.podium)
+        assert abs(np.hypot(ux, uy) - 1.0) < 1e-9
+    for x0, y0, x1, y1 in walls:                        # the block walls stand off the houses
+        run = shapely.LineString([(x0, y0), (x1, y1)])
+        assert all(run.distance(h.footprint) > 1.0 for h in houses)
     assert facades and all(r[8] >= 1 and 0 <= r[6] <= 3 and r[5] > r[4] for r in facades)
     assert any(r[6] == 3 for r in facades)                     # some classic facades
     for r in facades:
@@ -321,6 +332,27 @@ def test_downtown_towers_take_varied_forms_within_their_footprints():
                 yaws = [np.arctan2(*np.diff(np.asarray(t[0].exterior.coords)[:2], axis=0)[0][::-1]) for t in tiers]
                 assert abs(yaws[-1] - yaws[0]) > np.radians(30)
     assert seen == set(FORMS)
+
+
+def test_houses_get_front_doors_and_block_walls_with_gates():
+    # the built-in town (it has residential blocks): a door on each house's street side and a block
+    # wall in front, open at the gate before the door; the walls are collision footprints
+    from doraware.worlds.plugins.town.buildings import GATE, building_meshes
+    from doraware.worlds.plugins.town.furniture import furniture_footprints
+    from doraware.worlds.plugins.town.meshkit import Builder
+    p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
+    buildings = plan_buildings(build_layout(build_network(p)).blocks, p.seed)
+    _, _, _, doors, walls = building_meshes(buildings, Builder(), p.seed)
+    houses = [d for d in doors if d[4] == "house"]
+    assert len(houses) == sum(b.kind == "residential" and b.street is not None    # (a front of 4 m at least)
+                              and np.linalg.norm(b.street[1] - b.street[0]) >= 4.0 for b in buildings) > 50
+    for k, (x, y, ux, uy, _) in enumerate(houses):
+        a, b = np.asarray(walls[2 * k][2:]), np.asarray(walls[2 * k + 1][:2])
+        assert np.linalg.norm(b - a) == pytest.approx(GATE)            # the gate, in front of the door
+        mid = (a + b) / 2 - np.array([x, y])
+        assert abs(mid[0] * ux + mid[1] * uy) < 1e-6
+    fps = furniture_footprints({"trees": [], "lights": [], "signals": [], "house_walls": walls})
+    assert sum(fp["kind"] == "house_wall" for fp in fps) == len(walls)
 
 
 def test_generation_is_deterministic():

@@ -236,11 +236,41 @@ def tower_form(bd: Building, base: float, top: float, rng: random.Random) -> Tup
     return "box", [(fp, base, top)]
 
 
-def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], List[list],
-                                                                                    List[list]]:
+HOUSE_WALL = (1.6, 1.1, 0.12)   # [m] a house's block wall: out from its front, height, thickness
+GATE = 1.3                       # [m] the gap in it in front of the door
+
+
+def _doors(bd: Building) -> Tuple[List[list], List[list]]:
+    """The door on the street side ([x, y, ux, uy, kind] on the wall, (ux, uy) along it
+    counter-clockwise; kind ``entrance`` (urban: in the middle bay of its row) or ``house``)
+    and a house's block wall in front ([x0, y0, x1, y1] runs, open at the gate)."""
+    if bd.street is None:
+        return [], []
+    a, b = bd.street
+    length = float(np.linalg.norm(b - a))
+    if length < 4.0:
+        return [], []
+    u = (b - a) / length
+    out = np.array([u[1], -u[0]])
+    if bd.kind == "residential":
+        s = 0.35 * length
+        p = a + u * s
+        doors = [[float(p[0]), float(p[1]), float(u[0]), float(u[1]), "house"]]
+        w0, w1 = a + out * HOUSE_WALL[0] - u * 0.6, b + out * HOUSE_WALL[0] + u * 0.6
+        g0, g1 = p + out * HOUSE_WALL[0] - u * GATE / 2, p + out * HOUSE_WALL[0] + u * GATE / 2
+        walls = [[float(w0[0]), float(w0[1]), float(g0[0]), float(g0[1])],
+                 [float(g1[0]), float(g1[1]), float(w1[0]), float(w1[1])]]
+        return doors, walls
+    _, n, margin = facade_u(length, BAY)
+    s = margin + (n // 2 + 0.5) * BAY if n else length / 2
+    p = a + u * s
+    return [[float(p[0]), float(p[1]), float(u[0]), float(u[1]), "entrance"]], []
+
+
+def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], ...]:
     """The buildings' meshes; returns the parked bicycles in front of them, the air
-    conditioner units on their walls and the urban facades' rows of window bays (drawn by
-    the GUI)."""
+    conditioner units on their walls, the urban facades' rows of window bays, the doors on
+    their street sides (drawn by the GUI) and the houses' block walls (in the mesh too)."""
     rng = random.Random(seed * 31337)
     vrng = random.Random(seed * 52361)         # its own stream: the other details stay as they were
     brng = random.Random(seed * 71993)
@@ -250,8 +280,19 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
     bikes: List[list] = []
     aircons: List[list] = []
     facades: List[list] = []
+    doors: List[list] = []
+    walls: List[list] = []
     z = KERB_HEIGHT
     for bd in buildings:
+        dr, wl = _doors(bd)
+        doors += dr
+        walls += wl
+        for x0, y0, x1, y1 in wl:                           # block walls with gate posts at the gate
+            run = shapely.LineString([(x0, y0), (x1, y1)]).buffer(HOUSE_WALL[2] / 2, cap_style="flat")
+            mesh.prism("block_wall", "block_wall", run, z, z + HOUSE_WALL[1])
+        for k in range(0, len(wl), 2):
+            for x, y in (wl[k][2:4], wl[k + 1][:2]) if k + 1 < len(wl) else ():
+                mesh.box("block_wall", x, y, 0.0, 0.3, 0.3, z, z + HOUSE_WALL[1] + 0.25)
         taken = _vending(mesh, bd, z, vrng)
         bikes += _bicycles(bd, brng, taken)
         aircons += _aircons(bd, KERB_HEIGHT, arng)
@@ -310,7 +351,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 if c.contains(shapely.Point(px, py)):
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
-    return bikes, aircons, facades
+    return bikes, aircons, facades, doors, walls
 
 
 def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:

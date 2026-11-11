@@ -13,7 +13,8 @@ poles are collision footprints like the buildings'.
      "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
      "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]], "hydrants": [[x, y, yaw]],
      "aircons": [[x, y, z, yaw]], "bollards": [[x, y]],
-     "facades": [[x0, y0, x1, y1, z0, z1, windows, margin, bays, r, g, b]]}
+     "facades": [[x0, y0, x1, y1, z0, z1, windows, margin, bays, r, g, b]],
+     "doors": [[x, y, ux, uy, "entrance" | "house"]], "house_walls": [[x0, y0, x1, y1], ...]}
 
 The GUI draws bicycles, hydrants, air conditioner units and the park's bins (as the CC0
 models of `doraware world assets` when downloaded, else simple shapes). ``facades`` are the
@@ -21,7 +22,10 @@ urban walls' rows of window bays (``buildings._facades``): the GUI sets window t
 and shop fronts on them (Blender models of `doraware world assets`) where the facade shader
 draws the windows.
 
-A street light's ``banner`` is 1 on the arterials (the GUI hangs a banner on it). ``bollards``
+``doors`` stand on the buildings' street walls ((ux, uy) along the wall; it faces right of that):
+an urban building's entrance in the middle bay, a house's front door; ``house_walls`` are the
+block walls in front of the houses, open at their gates (collision footprints; buildings.py meshes
+them). A street light's ``banner`` is 1 on the arterials (the GUI hangs a banner on it). ``bollards``
 stand at both ends of the crosswalks, beside them (collision footprints).
 
 ``hedges`` are low clipped hedges in the arterials' tree strips, between neighbouring
@@ -365,6 +369,11 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
     for k, h in enumerate(f.get("hydrants", [])):
         square(h[0], h[1], 0.3, "hydrant", k)
         out[-1]["top"] = KERB_HEIGHT + 0.8
+    for k, (x0, y0, x1, y1) in enumerate(f.get("house_walls", [])):     # block walls in front of houses
+        c = ((x0 + x1) / 2, (y0 + y1) / 2)
+        out.append({"id": f"house_wall_{k}", "kind": "house_wall",
+                    "points": _rect(c, math.atan2(y1 - y0, x1 - x0), math.hypot(x1 - x0, y1 - y0), 0.12),
+                    "base": 0.0, "top": KERB_HEIGHT + 1.1})
     for k, b in enumerate(f.get("bollards", [])):
         square(b[0], b[1], 0.12, "bollard", k)
         out[-1]["top"] = KERB_HEIGHT + 0.84

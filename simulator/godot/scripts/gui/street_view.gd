@@ -113,6 +113,7 @@ func build(furniture: Dictionary, night := false, models: Dictionary = {}) -> vo
 	_build_trees(furniture.get("trees", []))
 	_build_lights(furniture.get("lights", []), models)
 	_build_bollards(furniture.get("bollards", []), models)
+	_build_doors(furniture.get("doors", []), models)
 	if night:
 		_light_up(furniture.get("lights", []))
 	_build_poles(furniture.get("poles", []), furniture.get("wires", []))
@@ -387,6 +388,21 @@ func _build_bollards(rows: Array, models: Dictionary) -> void:
 	if models.has("bollard") and _instance_parts(str(models["bollard"].get("path", "")), xfs, []):
 		return
 	_instance_mesh(_cyl(0.06, 0.06, 0.8), _mat(Color(0.7, 0.71, 0.72), 0.3, 0.8), xfs, Vector3(0, 0.4, 0))
+
+
+## Doors on the buildings' street walls: entrances and house doors, the Blender models of
+## `doraware world assets` (+X along the wall, +Z out of it); without them: none (the facade
+## shader's shop fronts and windows stay).
+func _build_doors(rows: Array, models: Dictionary) -> void:
+	var by_kind := {"entrance": [], "house": []}
+	for r in rows:
+		var d := Vector3(float(r[2]), 0.0, float(r[3])).normalized()
+		var basis := Basis(d, Vector3.UP, Vector3(-d.z, 0.0, d.x))
+		by_kind[str(r[4])].append(Transform3D(basis, Vector3(float(r[0]), KERB, float(r[1]))))
+	for kind in by_kind:
+		var role := "entrance" if kind == "entrance" else "house_door"
+		if models.has(role) and not by_kind[kind].is_empty():
+			_instance_parts(str(models[role].get("path", "")), by_kind[kind], [])
 
 
 ## A glTF model's meshes at every transform (one MultiMesh each); its tinted parts (nodes named

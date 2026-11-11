@@ -104,7 +104,7 @@ VEHICLE_KINDS = ("sedan", "taxi", "kei", "minivan", "truck", "bus")
 VEHICLE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_vehicles.py"
 FACADE_KINDS = ("window_0", "window_1", "window_2", "window_3", "shop", "shop_classic")
 FACADE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_facades.py"
-PROP_KINDS = ("street_light", "banner", "bollard")
+PROP_KINDS = ("street_light", "banner", "bollard", "entrance", "house_door")
 PROP_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_props.py"
 
 
@@ -164,7 +164,8 @@ def build_facades(root: Optional[Path] = None, log: Callable[[str], None] = prin
 
 def build_props(root: Optional[Path] = None, log: Callable[[str], None] = print, blender: str = "blender",
                 run=None) -> int:
-    """Build the town's street lights, banners and bollards (tools/blender/make_props.py) as
+    """Build the town's street lights, banners, bollards, entrances and house doors
+    (tools/blender/make_props.py) as
     ``build_vehicles`` does; without them the GUI draws simple street lights and bollards."""
     return _build_blender(PROP_SCRIPT, PROP_KINDS, props_dir(root), "props",
                           "the GUI draws simple street lights and bollards", log, blender, run)
