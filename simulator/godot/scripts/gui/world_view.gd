@@ -329,7 +329,7 @@ static func _load_gltf(path: String) -> Node3D:
 ## Photo textures offered with the world (worlds/textures.py: role -> {albedo, normal, rough,
 ## scale}): loaded once (mipmapped), with each albedo's mean colour (the shaders tint by it,
 ## so the generated colours stay). Without them the surfaces stay procedural.
-static var textures := {}           # role -> {albedo: Texture2D, rough: Texture2D, scale, mean: Vector3}
+static var textures := {}           # role -> {albedo, rough, normal: Texture2D, scale, mean: Vector3}
 
 
 static func _load_textures(spec: Dictionary) -> void:
@@ -337,7 +337,9 @@ static func _load_textures(spec: Dictionary) -> void:
 		if textures.has(role):
 			continue
 		var t := {"scale": float(spec[role].get("scale", 2.0))}
-		for k in ["albedo", "rough"]:
+		for k in ["albedo", "rough", "normal"]:
+			if k == "normal" and str(spec[role].get(k, "")) == "":
+				continue                         # (optional)
 			var img := Image.load_from_file(str(spec[role].get(k, "")))
 			if img == null or img.is_empty():
 				push_error("world: cannot load texture %s" % str(spec[role].get(k, "")))
@@ -354,12 +356,16 @@ static func _load_textures(spec: Dictionary) -> void:
 			textures[role] = t
 
 
-## A photo texture into a shader (use_tex, tex_albedo, tex_rough, tex_scale, tex_mean).
+## A photo texture into a shader (use_tex, tex_albedo, tex_rough, tex_scale, tex_mean; with its
+## normal map tex_normal and use_normal).
 static func _apply_texture(sm: ShaderMaterial, role: String) -> void:
 	var t: Dictionary = textures.get(role, {})
 	if t.is_empty():
 		return
 	sm.set_shader_parameter("use_tex", 1.0)
+	if t.has("normal"):
+		sm.set_shader_parameter("tex_normal", t.normal)
+		sm.set_shader_parameter("use_normal", 1.0)
 	sm.set_shader_parameter("tex_albedo", t.albedo)
 	sm.set_shader_parameter("tex_rough", t.rough)
 	sm.set_shader_parameter("tex_scale", t.scale)

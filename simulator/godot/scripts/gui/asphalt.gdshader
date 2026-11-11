@@ -13,6 +13,9 @@ uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D tex_rough : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_scale = 2.0;             // [m] per tile
 uniform vec3 tex_mean = vec3(0.5);         // its mean colour (linear)
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;   // OpenGL (+Y up)
+uniform float use_normal = 0.0;            // 1: the photo's normal map lights its relief
+uniform float normal_strength = 0.8;
 
 varying vec3 wpos;
 
@@ -38,6 +41,13 @@ float fbm(vec2 p) {
 	return s;
 }
 
+
+// The photo's normal map on a horizontal surface (u along world +X, the image's up along -Z).
+vec3 ground_normal(vec2 q, float strength) {
+	vec3 nm = texture(tex_normal, q).xyz * 2.0 - 1.0;
+	return normalize(vec3(nm.x * strength, nm.z, -nm.y * strength));
+}
+
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -51,6 +61,9 @@ void fragment() {
 		vec3 t = texture(tex_albedo, p / tex_scale).rgb;
 		col = base_color * t / max(tex_mean, vec3(0.02));
 		photo_rough = texture(tex_rough, p / tex_scale).r;
+		if (use_normal > 0.5) {
+			NORMAL = normalize((VIEW_MATRIX * vec4(ground_normal(p / tex_scale, normal_strength * (1.0 - 0.6 * wet)), 0.0)).xyz);
+		}
 	} else {                                // aggregate: fine speckle and grain
 		col *= 0.72 + 0.62 * grain * grain;
 	}

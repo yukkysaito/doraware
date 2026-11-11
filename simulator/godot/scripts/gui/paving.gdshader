@@ -13,6 +13,9 @@ uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D tex_rough : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_scale = 2.0;             // [m] per tile
 uniform vec3 tex_mean = vec3(0.5);         // its mean colour (linear)
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;   // OpenGL (+Y up)
+uniform float use_normal = 0.0;            // 1: the photo's normal map lights its relief
+uniform float normal_strength = 1.0;
 
 varying vec3 wpos;
 
@@ -39,6 +42,11 @@ void fragment() {
 		vec2 q = wpos.xz / tex_scale;
 		a = base_color * texture(tex_albedo, q).rgb / max(tex_mean, vec3(0.02));
 		rough = texture(tex_rough, q).r;
+		if (use_normal > 0.5) {
+			vec3 nm = texture(tex_normal, q).xyz * 2.0 - 1.0;
+			vec3 wn = normalize(vec3(nm.x * normal_strength, nm.z, -nm.y * normal_strength));
+			NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+		}
 	}
 	ALBEDO = a * mix(1.0, 0.6, wet);
 	ROUGHNESS = mix(rough, 0.22, wet);

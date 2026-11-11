@@ -26,6 +26,9 @@ uniform sampler2D tex_albedo : source_color, filter_linear_mipmap_anisotropic, r
 uniform sampler2D tex_rough : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float tex_scale = 2.0;             // [m] per tile
 uniform vec3 tex_mean = vec3(0.5);         // its mean colour (linear)
+uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;   // OpenGL (+Y up)
+uniform float use_normal = 0.0;            // 1: the photo's normal map lights its relief
+uniform float normal_strength = 1.0;
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -144,6 +147,13 @@ void fragment() {
 	col = mix(col, glass * recess, glass_mask * open * seen);
 	col = mix(col, wall_tint * 0.55, reveal);             // the reveal, in the wall's shade
 	ALBEDO = col;
+	if (use_tex > 0.5 && use_normal > 0.5) {    // the photo's relief on the wall (not in the openings)
+		vec3 nm = texture(tex_normal, vec2(u, h) / tex_scale).xyz * 2.0 - 1.0;
+		vec3 wn = normalize(t * nm.x * normal_strength - vec3(0.0, 1.0, 0.0) * nm.y * normal_strength
+			+ n * max(nm.z, 0.1));
+		vec3 nv = normalize((VIEW_MATRIX * vec4(normalize(mix(n, wn, vertical * (1.0 - open))), 0.0)).xyz);
+		NORMAL = FRONT_FACING ? nv : -nv;
+	}
 	float on = step(1.0 - lit * 0.45, hash(cell * 1.7 + floor(t.xz * 3.0) + 3.1));
 	if (shop) { on = step(0.2, lit); }
 	EMISSION = glass_mask * open * on * vec3(1.0, 0.82, 0.55) * 0.45 * lit + fascia * sign_col * 0.25 * lit;

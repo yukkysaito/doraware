@@ -167,7 +167,7 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   `/models`, never into the repository; fire hydrants, air conditioner units and the park's bins are
   drawn as those models, else as simple shapes):
   the GUI then draws carriageways with photo asphalt, sidewalks with photo pavers and walls with photo
-  plaster, brick, concrete or tiles (colour and roughness, tinted to the generated colours; windows,
+  plaster, brick, concrete or tiles (colour, roughness and the normal map's relief, tinted to the generated colours; windows,
   shop fronts, patches and manholes stay procedural on top). Without them it draws its procedural
   surfaces. The camera sensor renders the same. Hedges have a leafy shader (`hedge.gdshader`).
 * **Car models** (optional, built by `doraware world assets` when Blender is installed): the
