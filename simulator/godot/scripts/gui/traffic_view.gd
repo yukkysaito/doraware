@@ -1,6 +1,6 @@
 ## Visual models of the world's traffic (display only), attached to the kinematic
 ## bodies of sim/traffic.gd: vehicles by kind (sedan, kei car, minivan, taxi, box truck,
-## bus, scooter; meshes built once per kind and shared) with paint from a Japanese street's
+## bus, scooter, a road cyclist; meshes built once per kind and shared) with paint from a Japanese street's
 ## palette, spinning wheels, brake lights and blinking indicators from the simulated
 ## state; pedestrians with clothes by their look and a walking animation driven by
 ## their speed (a skinned body on a skeleton: hips, knees, shoulders, elbows). Body origin: the box centre on the ground, local +X forward.
@@ -67,6 +67,12 @@ func _process(delta: float) -> void:
 		c.spin += speed * delta / c.r
 		for w in c.wheels:
 			w.rotation.z = -c.spin
+		if c.has("legs"):                                 # a road cyclist pedals (a crank turn per 4.5 m)
+			c.phase += speed * delta / 4.5 * TAU
+			for k in 2:
+				var ph: float = c.phase + PI * k
+				c.legs[k].rotation.z = 0.75 + 0.38 * sin(ph)
+				c.knees[k].rotation.z = -1.25 + 0.45 * cos(ph)
 		var braking := (lights & 1) != 0
 		for b in c.brake:
 			b.material_override = _light("brake_on" if braking else "brake_off")
@@ -256,6 +262,10 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	var kind := str(spec.get("kind", "sedan"))
 	if kind == "scooter":
 		return _scooter(body, spec)
+	if kind == "bicycle":                                # a road cyclist: the sidewalk cyclists' bicycle and rider
+		var b := _cyclist(body, {"look": int(spec.get("color", 0))})
+		return {"wheels": b.wheels, "brake": [], "ind_l": [], "ind_r": [], "r": 0.335, "spin": 0.0,
+			"legs": b.legs, "knees": b.knees, "phase": b.phase}
 	if _models.has("car_" + kind):
 		var r := _car_model(body, spec)
 		if not r.is_empty():

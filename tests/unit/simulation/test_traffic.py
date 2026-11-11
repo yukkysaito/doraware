@@ -365,3 +365,91 @@ def test_a_bus_stands_at_its_stop_then_drives_on_and_cars_do_not_stop_there():
             assert v.lane != ln.id or v.s > 45.0                   # drove on
         else:
             assert stood == 0.0
+
+
+def test_road_cyclists_ride_at_the_kerb_at_a_cycling_speed_and_cars_pass_them(net):
+    """ROAD_CYCLISTS of the vehicles are cyclists on the kerb lanes of the multi-lane roads:
+    ground truth class BICYCLE, at the kerb edge of their lane, never faster than their own
+    top speed, never changing lanes; the cars held up behind them pass in the lane beside."""
+    from doraware.simulation.traffic.model import KERB_GAP, ROAD_CYCLE_SPEED, ROAD_CYCLISTS
+    m = TrafficModel(net, 50, 0, 1)
+    bikes = [v for v in m.vehicles if v.kind == "bicycle"]
+    assert len(m.vehicles) == 50 and len(bikes) == round(50 * ROAD_CYCLISTS)
+    assert all(v.lane in m._kerb and v.cls == int(ObjectClass.BICYCLE) for v in bikes)
+    assert all(ROAD_CYCLE_SPEED[0] <= v.vmax <= ROAD_CYCLE_SPEED[1] for v in bikes)
+    passed, was = 0, {v.id: v.from_lane for v in m.vehicles}
+    for k in range(int(180 / DT)):
+        m.step(DT)
+        for b in bikes:
+            assert b.v <= b.vmax + 1e-6 and b.lat == 0.0 and b.from_lane == -1
+            ln = net.lanes[b.lane]
+            x, y, yaw = ln.pose(b.s)
+            left = -(b.pose[0] - x) * math.sin(yaw) + (b.pose[1] - y) * math.cos(yaw)
+            assert abs(left - (ln.width / 2 - KERB_GAP - b.width / 2)) < 1e-6      # kerb on the left
+        for v in m.vehicles:
+            if v.kind != "bicycle" and v.from_lane != -1 and was[v.id] == -1:
+                passed += any(b.lane == v.from_lane and 0.0 < b.s - v.s < 35.0 for b in bikes)
+            was[v.id] = v.from_lane
+        if k % 5 == 0:
+            for b in bikes:
+                for v in m.vehicles:
+                    if v is not b and abs(v.pose[0] - b.pose[0]) < 8 and abs(v.pose[1] - b.pose[1]) < 8:
+                        assert not _box_hits_quad(_box(v), _box(b).corners(), -0.05), f"{v.id} hits cyclist {b.id}"
+    assert passed > 0, "no car passed a road cyclist"
+
+
+def test_a_vehicle_at_its_stop_line_waits_for_an_ego_finishing_a_turn_across_its_path(net):
+    """The ego's motion is extrapolated along its turn (speed and yaw rate): a car sweeping
+    round through the junction onto a connector is waited for at the stop line, where a
+    straight extrapolation (its heading now) would miss it."""
+    import random as _random
+    from doraware.simulation.traffic.model import Vehicle
+    m = TrafficModel(net, 0, 0, 0)
+    ln = next(q for q in net.lanes if q.kind == "connector" and q.turn == "straight" and q.length > 15.0)
+    k = len(ln.points) // 2
+    px, py = ln.points[k]
+    speed, rate, T = 3.0, 0.45, 3.0
+    yaw = float(ln.heading[k]) + math.pi / 2                    # across the connector there
+    x, y = float(px), float(py)
+    for _ in range(int(T / 0.01)):                              # back along the arc to where it is now
+        x, y = x - math.cos(yaw) * speed * 0.01, y - math.sin(yaw) * speed * 0.01
+        yaw -= rate * 0.01
+    v = Vehicle(0, "sedan", 1, 4.5, 1.76, 1.45, 0, ln.predecessors[0], 0.0, 0.0, 1.0, _random.Random(0))
+    front, off = v.length / 2, v.length / 2 + 3.0              # its front 3 m before the line
+    turning = Ego(x, y, yaw, 4.9, 1.9, speed, rate)
+    straight = Ego(x, y, yaw, 4.9, 1.9, speed, 0.0)
+    assert m._ego_crossing(v, ln, off, front, straight, m.t) is None
+    ob = m._ego_crossing(v, ln, off, front, turning, m.t)
+    assert ob is not None and abs(ob[0] - 2.5) < 1e-9 and ob[1] == 0.0
+
+
+def test_a_vehicle_on_a_new_green_waits_for_a_stopped_ego_still_clearing_the_junction(net):
+    """A stopped ego still in the junction from before this vehicle's green (clearing it) is
+    assumed to move off on its steering's turn: the vehicle waits at the stop line if that
+    crosses its path. A stopped ego that entered on this green (e.g. waiting to turn) is not."""
+    import random as _random
+    from doraware.simulation.traffic.model import EGO_RESTART, Vehicle
+    m = TrafficModel(net, 0, 0, 0)
+    ln = next(q for q in net.lanes if q.kind == "connector" and q.turn == "straight" and q.length > 15.0
+              and q.predecessors and net.lanes[q.predecessors[0]].group)
+    group = net.lanes[ln.predecessors[0]].group
+    t = next(float(t) for t in np.arange(0.0, 300.0, 0.5) if net.signals.green_since(group, t) is not None)
+    since = net.signals.green_since(group, t)
+    k = len(ln.points) // 2
+    px, py = ln.points[k]
+    rate, T = 0.3, 1.5
+    yaw = float(ln.heading[k]) + math.pi / 2
+    x, y = float(px), float(py)
+    for _ in range(int(T / 0.01)):                              # back along its restart arc
+        x, y = x - math.cos(yaw) * EGO_RESTART * 0.01, y - math.sin(yaw) * EGO_RESTART * 0.01
+        yaw -= rate * 0.01
+    ego = Ego(x, y, yaw, 4.9, 1.9, 0.0, 0.0, rate / EGO_RESTART)
+    v = Vehicle(0, "sedan", 1, 4.5, 1.76, 1.45, 0, ln.predecessors[0], 0.0, 0.0, 1.0, _random.Random(0))
+    front, off = v.length / 2, v.length / 2 + 3.0
+    m._track_ego(ego, since - 5.0)                              # in the junction before the green
+    assert ln.junction in m._ego_entered
+    ob = m._ego_crossing(v, ln, off, front, ego, t)
+    assert ob is not None and abs(ob[0] - 2.5) < 1e-9
+    m._track_ego(None, since)
+    m._track_ego(ego, since + 0.1)                              # entered on this green
+    assert m._ego_crossing(v, ln, off, front, ego, max(t, since + 0.5)) is None

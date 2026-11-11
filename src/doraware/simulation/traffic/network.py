@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -98,6 +98,16 @@ class Signals:
         if g.yellow[0] <= c < g.yellow[1]:
             return YELLOW
         return RED
+
+    def green_since(self, group: str, t: float) -> Optional[float]:
+        """When the current green of a vehicle signal group began, or None (not green, no group)."""
+        g = self.groups.get(group)
+        if g is None:
+            return None
+        c = self._t(g, t)
+        if g.green[0] <= c < g.green[1]:
+            return t - (c - g.green[0])
+        return None
 
     def pedestrian(self, group: str, t: float) -> int:
         """WALK / FLASH / STOP of the pedestrian signals walked with a group."""

@@ -8,7 +8,7 @@ from doraware.interfaces import SimulationScene, VehicleParameters, VehicleState
 
 
 def ego_box(state: VehicleState, vp: VehicleParameters):
-    """The ego vehicle's box (centre, size, speed) from its base_link state."""
+    """The ego vehicle's box (centre, size, speed, yaw rate, steering curvature) from its base_link state."""
     from doraware.simulation.traffic.model import Ego
     x, y, yaw = state.pose.xyyaw()
     fwd = (vp.wheel_base + vp.front_overhang - vp.rear_overhang) / 2.0
@@ -16,7 +16,8 @@ def ego_box(state: VehicleState, vp: VehicleParameters):
     c, s = math.cos(yaw), math.sin(yaw)
     return Ego(x + c * fwd - s * left, y + s * fwd + c * left, yaw,
                vp.wheel_base + vp.front_overhang + vp.rear_overhang,
-               vp.wheel_tread + vp.left_overhang + vp.right_overhang, state.speed)
+               vp.wheel_tread + vp.left_overhang + vp.right_overhang, state.speed, float(state.twist.angular.z),
+               math.tan(state.steering_angle) / vp.wheel_base)
 
 
 def make_traffic(scene: SimulationScene):

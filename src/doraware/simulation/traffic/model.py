@@ -11,7 +11,8 @@ snapshot, then all moves (so the vehicles' order does not matter).
   cannot stop comfortably on yellow goes), conflicting junction traffic it must yield
   to, pedestrians on crosswalks it crosses, a full exit lane (no blocking of the
   junction), the ego vehicle in its corridor or about to cross its path through a
-  junction (waited for at the stop line, not inside the junction), and the curve speed ahead;
+  junction or still clearing it when their green begins (waited for at the stop line, not inside
+  the junction), and the curve speed ahead;
 * junctions: priority by movement (straight > near turn > far turn); among equals
   the one that reaches the conflict first (then the lower id). A vehicle yields if a
   vehicle is inside the conflict zone, or a priority vehicle will reach it within
@@ -20,7 +21,11 @@ snapshot, then all moves (so the vehicles' order does not matter).
 * lane changes (roads with lanes side by side, away from the junctions): to pass a
   stopped ego vehicle or a slow vehicle, where the lane beside has room;
 * buses: keep to the kerb lane (change only into a lane with bus stops) and stand
-  ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``.
+  ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``;
+* road cyclists (``ROAD_CYCLISTS`` of the vehicles, their own random stream): on the kerb
+  lanes of the roads with lanes side by side, at the kerb edge of the lane, at a cycling
+  speed; they never change lanes and turn where they stay on kerb lanes if they can
+  (else into the street there); the vehicles behind pass them in the lane beside.
 
 Pedestrians (a tenth of them cyclists: faster, riding on the sidewalks as in Japan, by
 the same rules) walk the sidewalks, cross at crosswalks only on the walk signal (with
@@ -73,10 +78,17 @@ SIDESTEP = 0.8            # [m/s] sideways pace of a detour (and back to the wal
 CYCLISTS = 0.1            # share of the people on the sidewalks who ride a bicycle (as in Japan, on the sidewalk)
 CYCLE_SPEED = (3.0, 4.2)  # [m/s]
 BIKE_SIZE = (1.8, 0.6)    # [m] length, width of a cyclist's box
+ROAD_CYCLISTS = 0.06      # share of the vehicles that are road cyclists (on the kerb lanes of multi-lane roads)
+ROAD_CYCLE_SPEED = (4.0, 5.5)   # [m/s]
+KERB_GAP = 0.5            # [m] between a road cyclist's box and the lane's kerb edge
 LC_SLOW = 6.0             # [s] behind a slow vehicle this long: pass it
+LC_BIKE = 1.5             # [s] behind a road cyclist this long: pass it ...
+LC_BIKE_START = 3.0       # [m] ... this far into the lane at least
+LC_BIKE_REST = 20.0       # [m] ... with this much of it left at least
 LC_COOLDOWN = 10.0        # [s] between lane changes of a vehicle
 LC_RATE = 1.0             # [m/s] lateral speed of a lane change
 EGO_MARGIN = 0.4          # [m] lateral margin to the ego box
+EGO_RESTART = 2.0         # [m/s] a stopped ego clearing a junction is assumed to move off at this speed
 BUS_DWELL = 15.0          # [s] a bus stands this long at a stop
 BUS_RESERVE = 120.0       # [s] a stop it served is not served again for this long
 BUS_STOP_GAP = 0.3        # [m] a bus's middle stands this close behind the stop's mark
@@ -95,13 +107,15 @@ TURN_WEIGHTS = {"straight": 0.6, "near": 0.2, "far": 0.2, "": 1.0}
 
 @dataclass
 class Ego:
-    """The ego vehicle's box (centre, map frame) and speed."""
+    """The ego vehicle's box (centre, map frame), speed and yaw rate."""
     x: float
     y: float
     yaw: float
     length: float
     width: float
     speed: float
+    yaw_rate: float = 0.0          # [rad/s] (its motion is extrapolated along the turn)
+    curvature: float = 0.0         # [1/m] of its steering (the turn it restarts on when stopped)
 
     def corners(self) -> np.ndarray:
         c, s = math.cos(self.yaw), math.sin(self.yaw)
@@ -147,6 +161,7 @@ class Vehicle:
     served: Dict[Tuple[int, float], float] = field(default_factory=dict)   # bus: stop -> when it left it
     at_stop: Optional[Tuple[int, float]] = None   # bus: the stop it stands at
     dwell: float = 0.0             # [s] bus: standing at that stop so far
+    vmax: float = math.inf         # [m/s] its own top speed (a road cyclist)
 
 
 @dataclass
@@ -189,10 +204,23 @@ class TrafficModel:
         self._zone_cache: Dict[Tuple[int, int], float] = {}
         self._ring_lanes = {j: [ln.id for ln in net.lanes if ln.kind == "connector" and ln.junction == j]
                             for j in net.ring_capacity}
-        self._spawn_vehicles(vehicles, ego)
+        jpts: Dict[int, List[np.ndarray]] = {}
+        for ln in net.lanes:
+            if ln.kind == "connector" and ln.junction >= 0:
+                jpts.setdefault(ln.junction, []).append(ln.points)
+        self._junction_pts = {j: np.vstack(p) for j, p in jpts.items()}
+        self._junction_disc = {j: (p.mean(axis=0), float(np.max(np.hypot(*(p - p.mean(axis=0)).T))))
+                               for j, p in self._junction_pts.items()}
+        self._ego_entered: Dict[int, float] = {}     # junction -> when the ego box entered it (while in it)
+        side = 1.0 if net.drive_side == "left" else -1.0     # + left: the kerb side
+        self._kerb_side = side
+        self._kerb = {ln.id for ln in net.road_lanes if ln.adjacent and all(o * side < 0 for o in ln.adjacent.values())}
+        bikes = round(vehicles * ROAD_CYCLISTS) if self._kerb else 0   # among the vehicles
+        self._spawn_vehicles(vehicles - bikes, ego)
+        self._spawn_road_cyclists(bikes, ego, random.Random(seed * 1_000_003 + 29))
         self._spawn_pedestrians(pedestrians, ego)
         for v in self.vehicles:
-            v.pose = net.lanes[v.lane].pose(v.s)
+            v.pose = self._vehicle_pose(v)
         for p in self.pedestrians:
             p.pose = self._ped_pose(p)
             p.z = self._ped_z(p)
@@ -228,6 +256,46 @@ class TrafficModel:
                                          v0, rng.uniform(0.85, 1.08), rng))
             placed.setdefault(ln.id, []).append((s, L))
             at.append((x, y, L))
+
+    def _spawn_road_cyclists(self, n: int, ego: Optional[Ego], rng: random.Random) -> None:
+        lanes = [self.net.lanes[k] for k in sorted(self._kerb) if self.net.lanes[k].length > 15.0]
+        if not lanes or n <= 0:
+            return
+        weights = [ln.length for ln in lanes]
+        L, W = BIKE_SIZE
+        tries, placed = 0, 0
+        while placed < n and tries < n * 200:
+            tries += 1
+            ln = rng.choices(lanes, weights)[0]
+            s = rng.uniform(L / 2 + 1.0, ln.length - 30.0)
+            x, y, _ = ln.pose(s)
+            if ego is not None and float(ego.distance(np.array([[x, y]]))[0]) < 15.0 + L / 2:
+                continue
+            if any(math.hypot(x - q[0], y - q[1]) < (L + w.length) / 2 + 7.0
+                   for w, q in ((w, self._vehicle_pose(w)) for w in self.vehicles)):
+                continue
+            vr = random.Random(rng.getrandbits(32))
+            vmax = vr.uniform(*ROAD_CYCLE_SPEED)
+            v = Vehicle(len(self.vehicles), "bicycle", int(ObjectClass.BICYCLE), L, W, 1.7, vr.randrange(1 << 16),
+                        ln.id, s, vmax, 1.0, vr, vmax=vmax)
+            v.pose = self._vehicle_pose(v)
+            self.vehicles.append(v)
+            placed += 1
+
+    def _edge(self, v: Vehicle) -> float:
+        """[m] a road cyclist's offset from its lane's centre line to the kerb side (+ left)."""
+        if v.kind != "bicycle":
+            return 0.0
+        return self._kerb_side * max(self.net.lanes[v.lane].width / 2 - KERB_GAP - v.width / 2, 0.0)
+
+    def _vehicle_pose(self, v: Vehicle, lat_rate: float = 0.0) -> Tuple[float, float, float]:
+        x, y, yaw = self.net.lanes[v.lane].pose(v.s)
+        lat = v.lat + self._edge(v)
+        if lat != 0.0:
+            x, y = x - math.sin(yaw) * lat, y + math.cos(yaw) * lat
+        if lat_rate != 0.0:
+            yaw += math.atan2(lat_rate, max(v.v, 2.0))
+        return x, y, yaw
 
     def _spawn_pedestrians(self, n: int, ego: Optional[Ego]) -> None:
         w = self.net.walkways
@@ -276,6 +344,7 @@ class TrafficModel:
                     occ.setdefault(v.from_lane, []).append(v)
             for lst in occ.values():
                 lst.sort(key=lambda q: q.s)
+        self._track_ego(ego, t)
         for v in self.vehicles:                      # decisions everyone else reads, before any acceleration
             self._extend_route(v, LOOKAHEAD + v.length / 2)
             self._decide_yellow(v, t)
@@ -306,10 +375,16 @@ class TrafficModel:
     # ------------------------------------------------------------------ vehicles
     def _maybe_change_lane(self, v: Vehicle, occ, ego: Optional[Ego], dt: float) -> None:
         """Change to a lane beside it (same road and direction) to pass a stopped ego vehicle
-        (after LC_BLOCKED) or a slow vehicle (after LC_SLOW), where the target lane has room;
-        never near the junctions or while changing."""
+        (after LC_BLOCKED) or a slow vehicle (after LC_SLOW; a road cyclist after LC_BIKE),
+        where the target lane has room; never near the junctions (closer behind a cyclist:
+        it is slow, so the change is done sooner) or while changing."""
         ln = self.net.lanes[v.lane]
-        if (not ln.adjacent or v.lat != 0.0 or v.cooldown > 0.0 or v.s < 10.0 or ln.length - v.s < 35.0):
+        ahead = [w for w in occ.get(v.lane, []) if w is not v and 0.0 < w.s - v.s < 30.0 and w.lane == v.lane]
+        lead = min(ahead, key=lambda q: q.s) if ahead else None
+        bike = lead is not None and lead.kind == "bicycle"
+        start, rest = (LC_BIKE_START, LC_BIKE_REST) if bike else (10.0, 35.0)
+        if (not ln.adjacent or v.lat != 0.0 or v.cooldown > 0.0 or v.s < start or ln.length - v.s < rest
+                or v.kind == "bicycle"):             # (a road cyclist keeps to the kerb)
             v.blocked = 0.0
             return
         if v.kind == "bus":                          # a bus keeps to the kerb lane with the stops
@@ -327,12 +402,13 @@ class TrafficModel:
             ob = self._box_obstacle(v, [(v.lane, -v.s)], front, ego)
             held = ob is not None and ob[0] < 25.0
         slow = False
-        ahead = [w for w in occ.get(v.lane, []) if w is not v and 0.0 < w.s - v.s < 30.0 and w.lane == v.lane]
-        if ahead:
-            w = min(ahead, key=lambda q: q.s)
+        if bike:
+            slow = lead.v < ln.speed_limit * v.v_factor - 1.0 and lead.v < v.v + 1.0
+        elif lead is not None:
+            w = lead
             slow = w.v < ln.speed_limit * v.v_factor - 3.0 and w.v < v.v + 1.0 and w.s < ln.length - 40.0
         v.blocked = v.blocked + dt if (held or slow) else 0.0
-        if v.blocked < (LC_BLOCKED if held else LC_SLOW):
+        if v.blocked < (LC_BLOCKED if held else (LC_BIKE if bike else LC_SLOW)):
             return
         for target, off in sorted(ln.adjacent.items(), key=lambda kv: kv[0]):
             if self._lane_has_room(v, target, ego):
@@ -370,6 +446,10 @@ class TrafficModel:
                 if not succ:
                     break
                 ws = [TURN_WEIGHTS.get(lanes[q].turn, 1.0) for q in succ]
+                if v.kind == "bicycle":                # a road cyclist stays on the kerb lanes if it can
+                    keep = [float(q in self._kerb or any(n in self._kerb for n in lanes[q].successors)) for q in succ]
+                    if any(keep):
+                        ws = [w * k for w, k in zip(ws, keep)]
                 v.route.append(succ[0] if len(succ) == 1 else v.rng.choices(succ, ws)[0])
             nxt = v.route[k]
             path.append((nxt, dist))
@@ -456,7 +536,7 @@ class TrafficModel:
             ln = lanes[lid]
             if ln.kind != "connector" or off > APPROACH:
                 continue
-            ob = self._ego_crossing(v, ln, off, front, ego)
+            ob = self._ego_crossing(v, ln, off, front, ego, t)
             if ob is not None and ob[0] > -1.0:
                 obstacles.append(ob)
                 conflict_wait = True
@@ -563,14 +643,35 @@ class TrafficModel:
         elif state == YELLOW and gap >= 0.0 and v.v * v.v > 2 * YELLOW_DECEL * gap:
             v.go[ln.id] = True
 
-    def _ego_crossing(self, v: Vehicle, ln, off: float, front: float, ego: Optional[Ego]):
-        """The ego vehicle about to cross this connector (its motion extrapolated over T_GAP):
-        wait at the stop line (the connector's start), or None. Only a vehicle that has not
+    def _track_ego(self, ego: Optional[Ego], t: float) -> None:
+        """Which junctions the ego box is in, and since when."""
+        inside = set()
+        if ego is not None:
+            for j, (c, r) in self._junction_disc.items():
+                if math.hypot(ego.x - c[0], ego.y - c[1]) < r + ego.length and \
+                        float(np.min(ego.distance(self._junction_pts[j]))) < 0.3:
+                    inside.add(j)
+        self._ego_entered = {j: self._ego_entered.get(j, t) for j in inside}
+
+    def _ego_crossing(self, v: Vehicle, ln, off: float, front: float, ego: Optional[Ego], t: float):
+        """The ego vehicle about to cross this connector (its motion extrapolated over T_GAP at
+        its speed and yaw rate: a car finishing a turn through the junction sweeps round it, not
+        straight on): wait at the stop line (the connector's start), or None. A stopped ego counts
+        only while it clears the junction (in it since before this vehicle's green began): it is
+        assumed to move off at ``EGO_RESTART`` on the turn of its steering. Only a vehicle that has not
         entered the junction waits for it so: one already in the junction does not stop in the
         ego's way (it reacts to the ego only in its corridor, ``_box_obstacle``), which would
         lock both. Ego traffic in this vehicle's own direction is car following."""
-        if ego is None or ego.speed < 0.3 or off - front < 0.5:
+        if ego is None or off - front < 0.5:
             return None
+        speed, yaw_rate = ego.speed, ego.yaw_rate
+        if speed < 0.3:
+            entered = self._ego_entered.get(ln.junction)
+            src = self.net.lanes[ln.predecessors[0]] if ln.predecessors else None
+            since = self.net.signals.green_since(src.group, t) if src is not None and src.group else None
+            if entered is None or since is None or entered >= since:
+                return None
+            speed, yaw_rate = EGO_RESTART, EGO_RESTART * ego.curvature
         my_front = front - off
         pts, ss = ln.points, ln.s
         m = ss > my_front
@@ -578,15 +679,19 @@ class TrafficModel:
             return None
         pts, ss, hs = pts[m], ss[m], ln.heading[m]
         c = pts.mean(axis=0)
-        if math.hypot(ego.x - c[0], ego.y - c[1]) > ego.speed * T_GAP + 40.0:
+        if math.hypot(ego.x - c[0], ego.y - c[1]) > speed * T_GAP + 40.0:
             return None
         reach = v.width / 2 + 0.6
-        for t in np.arange(0.0, T_GAP + 1e-9, 0.25):
-            fut = Ego(ego.x + math.cos(ego.yaw) * ego.speed * t, ego.y + math.sin(ego.yaw) * ego.speed * t,
-                      ego.yaw, ego.length, ego.width, ego.speed)
+        fx, fy, fyaw = ego.x, ego.y, ego.yaw
+        for tau in np.arange(0.0, T_GAP + 1e-9, 0.25):
+            if tau > 0.0:                                    # constant speed and yaw rate (a quarter turn at most)
+                fyaw = ego.yaw + max(min(yaw_rate * tau, math.pi / 2), -math.pi / 2)
+                mid = fyaw - (fyaw - ego.yaw) * 0.125 / tau     # heading over the last 0.25 s (midpoint)
+                fx, fy = fx + math.cos(mid) * speed * 0.25, fy + math.sin(mid) * speed * 0.25
+            fut = Ego(fx, fy, fyaw, ego.length, ego.width, speed)
             hit = np.nonzero(fut.distance(pts) < reach)[0]
             for k in hit:
-                if math.cos(ego.yaw - hs[k]) > 0.85:      # same direction: following, not crossing
+                if math.cos(fyaw - hs[k]) > 0.85:         # same direction there: following, not crossing
                     continue
                 return (off - front - 0.5, 0.0, STOP_GAP)
         return None
@@ -636,7 +741,7 @@ class TrafficModel:
             m = d > -v.length
             if m.any():
                 best = min(best, float(np.min(np.sqrt(ln.vmax[m] ** 2 + 2 * DECEL * np.maximum(d[m], 0.0)))))
-        return best * v.v_factor
+        return min(best * v.v_factor, v.vmax)
 
     def _box_obstacle(self, v: Vehicle, path, front: float, box: Ego):
         """A box (the ego, another vehicle) in this vehicle's corridor ahead: (gap, its speed
@@ -686,11 +791,8 @@ class TrafficModel:
             elif abs(v.lat) < lanes[v.lane].width * 0.45:
                 v.from_lane = -1                       # clear of the old lane
         old_yaw = v.pose[2]
-        x, y, yaw = lanes[v.lane].pose(v.s)
-        if v.lat != 0.0:
-            x, y = x - math.sin(yaw) * v.lat, y + math.cos(yaw) * v.lat
-            yaw += math.atan2(lat_rate, max(v.v, 2.0))
-        v.pose = (x, y, yaw)
+        v.pose = self._vehicle_pose(v, lat_rate)
+        yaw = v.pose[2]
         v.yaw_rate = ((yaw - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt
         v.indicator = 0
         if lat_rate != 0.0 and abs(v.lat) > 0.3:

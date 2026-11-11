@@ -141,13 +141,23 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   most `capacity` vehicles (`traffic.json` `roundabouts`: ring length / 8 m - 2, 5 in the town), the
   entries wait while it is that full, so a full ring never closes on itself), pedestrians on the crosswalks they cross and on the road in their corridor, a
   full exit lane (no blocking of the junction), and the ego vehicle: in their corridor, or about to
-  cross their path through a junction (its motion extrapolated 4.5 s: a vehicle that has not entered the
-  junction waits at its stop line; one already in it does not stop in the ego's way). They choose a movement at every
+  cross their path through a junction (its motion extrapolated 4.5 s at its speed and yaw rate, so a car
+  finishing a turn through the junction is seen sweeping round; a stopped ego still in the junction from
+  before their green, i.e. clearing it, is assumed to move off at 2 m/s on the turn of its steering: a vehicle
+  that has not entered the junction waits at its stop line; one already in it does not stop in the ego's way). They choose a movement at every
   junction, indicate their turns, show brake lights, and change lanes on four-lane roads to pass a
   stopped ego vehicle or a slow vehicle. City buses keep to the kerb lane (they change lanes only
   into a lane with bus stops) and stand 15 s at each stop on it (`traffic.json`: a road lane's
   `stops`, the arc lengths where a bus's middle stands; the town puts each shelter's stop on the
   lane nearest it), a stop served is passed for 120 s; the traffic behind passes them.
+* **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
+  BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
+  ride at 4 to 5.5 m/s on the kerb lanes of the four-lane roads, 0.5 m from the lane's kerb edge
+  (as the law asks in Japan), by the same rules as the other vehicles. They never change lanes and
+  at a junction take a movement that keeps them on a kerb lane where there is one (else they turn
+  into the street there, and the traffic follows them for a while). A vehicle held up behind one
+  for 1.5 s passes it in the lane beside, also on the town's short blocks (from 3 m into the lane
+  with 20 m of it left: it is slow behind the cyclist, so the change is done before the junction).
 * **Pedestrians** (a tenth of them cyclists, riding on the sidewalks at 3 to 4.2 m/s as many do in
   Japan, by the same rules; ground truth class BICYCLE with a 1.8 x 0.6 m box; the GUI draws a city
   bicycle and a pedalling rider) walk the sidewalks (keeping to a side, following slower people), cross only on
@@ -161,10 +171,13 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   vehicles overlap, no vehicle touches a pedestrian, no vehicle's front crosses a stop line on red,
   vehicles stop behind a stopped ego vehicle and pass it where there is a lane beside, yield to an
   ego vehicle driving through a junction on green, pedestrians do not step onto a crosswalk a vehicle
-  stands on nor walk into an ego vehicle standing in the driveway, and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
+  stands on nor walk into an ego vehicle standing in the driveway, road cyclists keep to the kerb
+  edge below their speed and are passed, and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
-  contacts, 0 red light runs, with 1, 6 and 11 `deadlock_breaks`; the longest standstill of a vehicle
-  was 55, 48 and 49 s (dense traffic queues through more than one signal cycle).
+  contacts, 0 red light runs, with 0, 6 and 2 `deadlock_breaks`; 12, 6 and 9 passes of a road
+  cyclist; the longest standstill of a vehicle was 57, 69 and 39 s (dense traffic queues through
+  more than one signal cycle; the 69 s: the first car at a stop line waiting for room in its full
+  exit lane).
 * **Photo textures and models** (optional, `doraware world assets`: CC0 PBR maps and prop models from
   Poly Haven listed in `data/textures.yaml`, downloaded into `$DORAWARE_CACHE_DIR/textures` and
   `/models`, never into the repository; fire hydrants, air conditioner units and the park's bins are
@@ -254,9 +267,9 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights (Blender models) with banners on the arterials, bollards at the crosswalks, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, fire hydrants, air conditioner units, awnings, signboards, vending machines (hydrants, units and bins as CC0 scanned models when downloaded) |
 | Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours and towers in six forms (setbacks, chamfered and rounded corners, crowns with spires, twisting glass towers), photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment; window surrounds, sills, hoods, bands, fins, shop front pilasters and classic stone facades (pediments, pilasters, arcades) modelled in Blender (no modelled ornaments beyond those, no photo-textured facades) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
-| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis, box trucks and city buses modelled in Blender (with Blender; else lofted procedural bodies and boxes); scooters with riders; cyclists on the sidewalks and parked bicycles (no cyclists on the carriageway) |
+| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis, box trucks and city buses modelled in Blender (with Blender; else lofted procedural bodies and boxes); scooters with riders; cyclists on the sidewalks and on the kerb lanes of the four-lane roads, parked bicycles |
 | Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |
-| NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes, buses serving their stops; walkers that cross on the walk signal and stop for vehicles; invariants tested |
+| NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes, buses serving their stops, cyclists at the kerb that the traffic passes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
 | Sensors | RGB, depth, segmentation cameras, LiDAR, semantic LiDAR, radar, GNSS, IMU, DVS, optical flow | RGB camera (GUI; pixel noise), LiDAR with range noise and dropout, radar (range, angles, range rate; noise, dropout), ground truth objects and signal states |
 | Determinism | synchronous mode; the Traffic Manager is deterministic with a seed | lockstep simulation, a seeded traffic model and sensors: a run repeats exactly |
@@ -278,7 +291,7 @@ there; CARLA's photo-textured facades and asphalt, its detailed foliage and its 
 ahead. Since then the urban windows have modelled trims (surrounds, sills, hoods, bands, fins) and
 the cars are Blender models. What is left to reach CARLA's level, in order: richer facades
 (photo-textured or ornate, varied storeys and entrances); sculpted
-people;  cyclists on the carriageway; more camera types (depth, segmentation) and
+people; more camera types (depth, segmentation) and
 lens effects (distortion, motion blur, exposure); free-form curved roads, multi-lane roundabouts and
 other junction types.
 
