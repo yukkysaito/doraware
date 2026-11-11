@@ -149,6 +149,8 @@ func _apply_environment() -> void:
 	var weather := str(environment.get("weather", "clear"))
 	_city_sky.set_shader_parameter("cloud_cover", 0.55)
 	_city_sky.set_shader_parameter("energy", 1.35)
+	_city_sky.set_shader_parameter("cloud_light", 1.0)
+	_city_sky.set_shader_parameter("cloud_tint", Color(1, 1, 1))
 	_city_sky.set_shader_parameter("zenith_color", Color(0.20, 0.38, 0.70))
 	_city_sky.set_shader_parameter("horizon_color", Color(0.70, 0.77, 0.86))
 	sun.shadow_opacity = 1.0
@@ -158,6 +160,8 @@ func _apply_environment() -> void:
 		sun.light_energy = 1.5
 		_city_sky.set_shader_parameter("zenith_color", Color(0.22, 0.27, 0.48))
 		_city_sky.set_shader_parameter("horizon_color", Color(0.98, 0.60, 0.40))
+		_city_sky.set_shader_parameter("cloud_light", 0.8)
+		_city_sky.set_shader_parameter("cloud_tint", Color(1.0, 0.72, 0.58))   # lit by the low sun
 		e.ambient_light_energy = 0.55
 		e.fog_light_color = Color(0.85, 0.62, 0.50)
 	elif tod == "night":
@@ -167,6 +171,8 @@ func _apply_environment() -> void:
 		_city_sky.set_shader_parameter("zenith_color", Color(0.004, 0.007, 0.02))
 		_city_sky.set_shader_parameter("horizon_color", Color(0.03, 0.035, 0.06))
 		_city_sky.set_shader_parameter("energy", 0.6)
+		_city_sky.set_shader_parameter("cloud_light", 0.07)                    # dark, faintly lit from below
+		_city_sky.set_shader_parameter("cloud_tint", Color(1.0, 0.80, 0.62))   # by the city's sodium glow
 		e.ambient_light_energy = 0.12
 		e.ambient_light_color = Color(0.35, 0.40, 0.55)
 		e.tonemap_exposure = 1.25

@@ -12,6 +12,8 @@ uniform float cloud_cover : hint_range(0.0, 1.0) = 0.55;
 uniform float cloud_scale = 1.6;
 uniform vec2 cloud_offset = vec2(3.7, 1.3);
 uniform float energy = 1.35;
+uniform float cloud_light = 1.0;          // how lit the clouds are (night: faintly, by the city's glow)
+uniform vec3 cloud_tint : source_color = vec3(1.0);
 
 // Seamless fractal noise (NoiseTexture2D, FastNoiseLite simplex FBM, fixed seed: world_view.gd).
 uniform sampler2D cloud_noise : repeat_enable, filter_linear_mipmap;
@@ -39,6 +41,7 @@ void sky() {
 		float lit = 0.75 + 0.25 * clamp(fbm(uv + sun.xz * 0.08) - n + 0.5, 0.0, 1.0);
 		vec3 cloud = mix(vec3(0.70, 0.73, 0.78), vec3(1.0, 0.99, 0.97), lit);
 		cloud += vec3(1.0, 0.9, 0.75) * pow(s, 12.0) * 0.4;   // silver lining towards the sun
+		cloud *= cloud_tint * cloud_light;
 		col = mix(col, cloud, c * 0.92);
 	}
 	if (AT_CUBEMAP_PASS == false && s > sun_size && up > 0.0) {
