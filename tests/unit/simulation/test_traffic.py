@@ -398,6 +398,34 @@ def test_road_cyclists_ride_at_the_kerb_at_a_cycling_speed_and_cars_pass_them(ne
     assert passed > 0, "no car passed a road cyclist"
 
 
+def test_taxis_stop_at_the_kerb_mid_block_with_their_hazards_on_and_move_on(net):
+    """A taxi stops on some of the kerb lanes it enters: mid-block, pulled over to the kerb
+    with its hazard lights on, for TAXI_DWELL; then it pulls out again and drives on."""
+    from doraware.simulation.traffic.model import TAXI_BEFORE, TAXI_DWELL, TAXI_FROM, TAXI_PULL
+    m = TrafficModel(net, 60, 0, 2)
+    taxis = [v for v in m.vehicles if v.kind == "taxi"]
+    assert taxis
+    standing: dict = {}
+    stops = []
+    for _ in range(int(240 / DT)):
+        m.step(DT)
+        for v in taxis:
+            if v.kerb_wait > 0.0:
+                ln = net.lanes[v.lane]
+                assert TAXI_FROM - 1.0 <= v.s <= ln.length - TAXI_BEFORE + 1.0
+                assert v.v < 0.05 and v.indicator == 3                 # hazards while standing
+                assert abs(v.pull - (ln.width / 2 - TAXI_PULL - v.width / 2)) < 1e-6
+                x, y, yaw = ln.pose(v.s)
+                left = -(v.pose[0] - x) * math.sin(yaw) + (v.pose[1] - y) * math.cos(yaw)
+                assert abs(left - v.pull) < 1e-6                       # towards the kerb (left)
+                standing[v.id] = standing.get(v.id, 0.0) + DT
+            elif v.id in standing:
+                stops.append(standing.pop(v.id))
+    assert len(stops) >= 2, stops
+    assert all(TAXI_DWELL[0] - 2 * DT <= d <= TAXI_DWELL[1] + 2 * DT for d in stops), stops
+    assert all(v.pull == 0.0 or v.kerb_stop is not None or v.v > 0.0 for v in taxis)
+
+
 def test_a_vehicle_at_its_stop_line_waits_for_an_ego_finishing_a_turn_across_its_path(net):
     """The ego's motion is extrapolated along its turn (speed and yaw rate): a car sweeping
     round through the junction onto a connector is waited for at the stop line, where a

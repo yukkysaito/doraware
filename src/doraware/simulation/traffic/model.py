@@ -22,6 +22,10 @@ snapshot, then all moves (so the vehicles' order does not matter).
   stopped ego vehicle or a slow vehicle, where the lane beside has room;
 * buses: keep to the kerb lane (change only into a lane with bus stops) and stand
   ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``;
+* taxis drop off and pick up at the kerb: on entering a kerb lane long enough (no bus stops),
+  ``TAXI_STOP_P`` of the time a taxi stops mid-block for ``TAXI_DWELL``, pulled over to the kerb
+  with its hazard lights on (its kerb-side indicator on the way in); the traffic behind waits or
+  passes it like any stopped vehicle;
 * road cyclists (``ROAD_CYCLISTS`` of the vehicles, their own random stream): on the kerb
   lanes of the roads with lanes side by side, at the kerb edge of the lane, at a cycling
   speed; they never change lanes and turn where they stay on kerb lanes if they can
@@ -92,6 +96,13 @@ EGO_RESTART = 2.0         # [m/s] a stopped ego clearing a junction is assumed t
 BUS_DWELL = 15.0          # [s] a bus stands this long at a stop
 BUS_RESERVE = 120.0       # [s] a stop it served is not served again for this long
 BUS_STOP_GAP = 0.3        # [m] a bus's middle stands this close behind the stop's mark
+TAXI_STOP_P = 0.2         # a taxi stops at the kerb on this share of the kerb lanes it can
+TAXI_DWELL = (8.0, 15.0)  # [s] standing there (passengers on or off)
+TAXI_LANE = 50.0          # [m] kerb lanes at least this long (the stop mid-block, below)
+TAXI_FROM = 20.0          # [m] its middle stands this far past the lane's start at least ...
+TAXI_BEFORE = 25.0        # [m] ... and this far before its end (clear of the junctions' crosswalks)
+TAXI_PULL = 0.3           # [m] between its box and the lane's kerb edge when pulled over
+TAXI_PULL_RATE = 0.4      # [m/s] lateral speed pulling over and back
 
 VEHICLE_TYPES = (       # kind, class, length, width, height, share
     ("sedan", ObjectClass.CAR, 4.5, 1.76, 1.45, 0.40),
@@ -162,6 +173,10 @@ class Vehicle:
     at_stop: Optional[Tuple[int, float]] = None   # bus: the stop it stands at
     dwell: float = 0.0             # [s] bus: standing at that stop so far
     vmax: float = math.inf         # [m/s] its own top speed (a road cyclist)
+    kerb_stop: Optional[float] = None   # taxi: s on its lane where it will stand at the kerb
+    kerb_dwell: float = 0.0        # [s] taxi: how long it stands there
+    kerb_wait: float = 0.0         # [s] taxi: standing there so far
+    pull: float = 0.0              # [m] taxi: pulled over towards the kerb (>= 0)
 
 
 @dataclass
@@ -283,9 +298,10 @@ class TrafficModel:
             placed += 1
 
     def _edge(self, v: Vehicle) -> float:
-        """[m] a road cyclist's offset from its lane's centre line to the kerb side (+ left)."""
+        """[m] a road cyclist's offset from its lane's centre line to the kerb side (+ left), or a
+        taxi's while pulled over."""
         if v.kind != "bicycle":
-            return 0.0
+            return self._kerb_side * v.pull
         return self._kerb_side * max(self.net.lanes[v.lane].width / 2 - KERB_GAP - v.width / 2, 0.0)
 
     def _vehicle_pose(self, v: Vehicle, lat_rate: float = 0.0) -> Tuple[float, float, float]:
@@ -368,6 +384,10 @@ class TrafficModel:
                     v.at_stop, v.dwell = None, 0.0
             else:
                 v.dwell = 0.0
+            if v.kerb_stop is not None and abs(v.kerb_stop - v.s) < BUS_STOP_GAP + 0.5 and v.v < 0.05:
+                v.kerb_wait += dt                    # a taxi at the kerb: passengers on or off
+                if v.kerb_wait >= v.kerb_dwell:
+                    v.kerb_stop, v.kerb_wait = None, 0.0
         for p, sp in zip(self.pedestrians, ped_v):
             self._walk(p, sp, dt, t + dt)
         self.t = t + dt
@@ -384,7 +404,8 @@ class TrafficModel:
         bike = lead is not None and lead.kind == "bicycle"
         start, rest = (LC_BIKE_START, LC_BIKE_REST) if bike else (10.0, 35.0)
         if (not ln.adjacent or v.lat != 0.0 or v.cooldown > 0.0 or v.s < start or ln.length - v.s < rest
-                or v.kind == "bicycle"):             # (a road cyclist keeps to the kerb)
+                or v.kind == "bicycle" or v.kerb_stop is not None or v.pull > 0.0):
+            # (a road cyclist keeps to the kerb, a taxi to its stop there)
             v.blocked = 0.0
             return
         if v.kind == "bus":                          # a bus keeps to the kerb lane with the stops
@@ -508,6 +529,8 @@ class TrafficModel:
                 w = ahead[0]
                 obstacles.append((off + w.s - w.length / 2 - front, w.v, MIN_GAP))
                 break
+        if v.kerb_stop is not None:                   # a taxi: its stop at the kerb (its middle there)
+            obstacles.append((v.kerb_stop - v.s, 0.0, BUS_STOP_GAP))
         # a bus: the next stop on its lane it has not served lately (its middle at the stop)
         if v.kind == "bus":
             v.at_stop = None
@@ -781,11 +804,22 @@ class TrafficModel:
             v.s -= lanes[v.lane].length
             v.go.pop(v.lane, None)                     # a decision at a stop line holds for one passage
             v.lane = v.route.pop(0)
+            v.kerb_stop = None
+            if v.kind == "taxi":
+                self._plan_kerb_stop(v)
         v.cooldown = max(v.cooldown - dt, 0.0)
         lat_rate = 0.0
+        if v.kind == "taxi":                           # pull over before its stop, back out after
+            near = v.kerb_stop is not None and v.kerb_stop - v.s < 12.0
+            target = max(lanes[v.lane].width / 2 - TAXI_PULL - v.width / 2, 0.0) if near else 0.0
+            step = max(min(target - v.pull, TAXI_PULL_RATE * dt), -TAXI_PULL_RATE * dt)
+            if step != 0.0 and v.v > 0.05:
+                v.pull += step
+                lat_rate += self._kerb_side * step / dt
         if v.lat != 0.0:                               # drift to the new lane's centre (about 3 s)
-            lat_rate = max(min(-v.lat * 1.1, LC_RATE), -LC_RATE)
-            v.lat += lat_rate * dt
+            lc_rate = max(min(-v.lat * 1.1, LC_RATE), -LC_RATE)
+            v.lat += lc_rate * dt
+            lat_rate += lc_rate
             if abs(v.lat) < 0.03:
                 v.lat, v.from_lane = 0.0, -1
             elif abs(v.lat) < lanes[v.lane].width * 0.45:
@@ -795,7 +829,7 @@ class TrafficModel:
         yaw = v.pose[2]
         v.yaw_rate = ((yaw - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt
         v.indicator = 0
-        if lat_rate != 0.0 and abs(v.lat) > 0.3:
+        if v.lat != 0.0 and abs(v.lat) > 0.3:
             v.indicator = 2 if v.lat > 0 else 1       # moving right / left
         nxt = [lanes[q] for q in [v.lane] + v.route[:2] if lanes[q].kind == "connector"]
         if nxt and nxt[0].turn in ("near", "far"):
@@ -803,6 +837,27 @@ class TrafficModel:
             if dist < 30.0:
                 left = (nxt[0].turn == "near") == (self.net.drive_side == "left")
                 v.indicator = 1 if left else 2
+        if v.kind == "taxi":
+            kerb, away = (1, 2) if self._kerb_side > 0 else (2, 1)
+            if v.kerb_stop is not None and v.kerb_stop - v.s < 30.0:
+                v.indicator = 3 if v.v < 0.05 and v.kerb_stop - v.s < BUS_STOP_GAP + 0.5 else kerb   # hazards
+            elif v.pull > 0.0:
+                v.indicator = away                     # pulling out
+
+    def _plan_kerb_stop(self, v: Vehicle) -> None:
+        """A taxi entering a lane: on a kerb lane long enough without bus stops, stop mid-block
+        (``TAXI_STOP_P`` of the time) where it can brake comfortably."""
+        ln = self.net.lanes[v.lane]
+        if (ln.kind != "road" or ln.stops or ln.length < TAXI_LANE
+                or (ln.adjacent and ln.id not in self._kerb)):
+            return
+        if v.rng.random() >= TAXI_STOP_P:
+            return
+        lo = max(TAXI_FROM, v.s + v.v * v.v / (2 * DECEL) + 5.0)
+        hi = ln.length - TAXI_BEFORE
+        if lo < hi:
+            v.kerb_stop = v.rng.uniform(lo, hi)
+            v.kerb_dwell = v.rng.uniform(*TAXI_DWELL)
 
     # ------------------------------------------------------------------ pedestrians
     def _ped_pose(self, p: Pedestrian) -> Tuple[float, float, float]:

@@ -1,7 +1,7 @@
 ## Visual models of the world's traffic (display only), attached to the kinematic
 ## bodies of sim/traffic.gd: vehicles by kind (sedan, kei car, minivan, taxi, box truck,
 ## bus, scooter, a road cyclist; meshes built once per kind and shared) with paint from a Japanese street's
-## palette, spinning wheels, brake lights and blinking indicators from the simulated
+## palette, spinning wheels, brake lights and blinking indicators (both: hazards) from the simulated
 ## state; pedestrians with clothes by their look and a walking animation driven by
 ## their speed (a skinned body on a skeleton: hips, knees, shoulders, elbows). Body origin: the box centre on the ground, local +X forward.
 extends Node
@@ -78,9 +78,9 @@ func _process(delta: float) -> void:
 			b.material_override = _light("brake_on" if braking else "brake_off")
 		var ind := (lights >> 1) & 3
 		for b in c.ind_l:
-			b.material_override = _light("ind_on" if ind == 1 and blink_on else "ind_off")
+			b.material_override = _light("ind_on" if (ind & 1) != 0 and blink_on else "ind_off")
 		for b in c.ind_r:
-			b.material_override = _light("ind_on" if ind == 2 and blink_on else "ind_off")
+			b.material_override = _light("ind_on" if (ind & 2) != 0 and blink_on else "ind_off")
 	var prow: Array = traffic.pedestrian_rows
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	for j in mini(_peds.size(), prow.size()):
