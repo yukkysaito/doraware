@@ -207,6 +207,8 @@ simulation:
       noise_std: 0.0             # [8-bit levels] 1 sigma Gaussian pixel noise (simulation/sensor_noise.py; seeded)
       distortion: [0.0, 0.0, 0.0, 0.0, 0.0]   # lens [k1, k2, p1, p2, k3] (Brown-Conrady / OpenCV; zero: a pinhole;
                                  # simulation/sensor_lens.py: the GUI renders a wider pinhole frame, remapped)
+      auto_exposure: false       # the camera adapts its exposure to the scene's brightness (Godot's auto exposure:
+      exposure_speed: 2.0        # dark scenes brighter, glare darker; adapting at this speed per rendered frame)
       depth: false               # also sim_bridge/depth_image: per pixel the distance along the optical axis
                                  # (CameraImage, encoding depth16_cm_zlib; interfaces.sensing.depth_m)
       segmentation: false        # also sim_bridge/segmentation_image: per pixel its semantic class (and

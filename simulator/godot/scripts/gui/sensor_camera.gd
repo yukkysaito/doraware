@@ -58,6 +58,14 @@ func setup(cfg: Dictionary) -> void:
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
 	_lens(cam)
 	cam.cull_mask = 0xFFFFF & ~2 & ~DEPTH_LAYER   # not the overlays (world_view.gd OVERLAY), not the depth quad
+	if bool(cfg.get("auto_exposure", false)):    # like a real camera: brighter in the dark, darker in glare
+		var att := CameraAttributesPractical.new()
+		att.auto_exposure_enabled = true
+		att.auto_exposure_speed = float(cfg.get("exposure_speed", 2.0))
+		att.auto_exposure_scale = 0.4
+		att.auto_exposure_min_sensitivity = 50.0
+		att.auto_exposure_max_sensitivity = 1600.0
+		cam.attributes = att
 	add_child(cam)
 	if bool(cfg.get("depth", false)):
 		_setup_depth()

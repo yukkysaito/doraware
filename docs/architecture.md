@@ -340,7 +340,7 @@ motion distortion). With a `radar` in the reset (`fov_azimuth`, `fov_elevation`,
 elevation, range_rate, label, pose}` (base64 float32 / uint8; `scripts/sim/radar.gd`: a fan of rays
 against the same bodies but the ground; the range rate from the hit body's velocity, scripted actors
 from their script and the traffic from its chunk's linear motion, minus the sensor's own velocity).
-With a `camera` in the reset (`width`, `height`, `fov_deg`, `mount`, `quality`; GUI only, a
+With a `camera` in the reset (`width`, `height`, `fov_deg`, `mount`, `quality`, `auto_exposure`; GUI only, a
 headless reset with one fails), the state has `camera`: `{jpeg, width, height, fov, pose}` (with `depth` in the reset's camera also `depth`: gzipped big-endian 16-bit cm codes; with `segmentation`
 `segmentation`: gzipped RGB bytes, red the class, green and blue the instance). The
 step arms the camera (`gui/sensor_camera.gd`), which is placed at the body's pose after the physics
