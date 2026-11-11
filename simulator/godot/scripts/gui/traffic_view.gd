@@ -66,8 +66,12 @@ func _process(delta: float) -> void:
 		var speed := float(r[3])
 		var lights := int(r[4])
 		c.spin += speed * delta / c.r
-		for w in c.wheels:
-			w.rotation.z = -c.spin
+		if c.has("bases"):                                # a model's wheels: about their own axle (local Y)
+			for k in c.wheels.size():
+				c.wheels[k].basis = c.bases[k] * Basis(Vector3.UP, -c.spin)
+		else:
+			for w in c.wheels:
+				w.rotation.z = -c.spin
 		if c.has("legs"):                                 # a road cyclist pedals (a crank turn per 4.5 m)
 			c.phase += speed * delta / 4.5 * TAU
 			for k in 2:
@@ -413,7 +417,7 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 		paint = _car_paint(kind, paint_c, float(spec.length))
 	else:
 		paint = _car_paint(kind, paint_c, float(spec.length))
-	var out := {"wheels": [], "brake": [], "ind_l": [], "ind_r": [], "r": 0.3, "spin": 0.0}
+	var out := {"wheels": [], "bases": [], "brake": [], "ind_l": [], "ind_r": [], "r": 0.3, "spin": 0.0}
 	for n in root.find_children("*", "", true, false):
 		var name := String(n.name)
 		if n is MeshInstance3D:
@@ -433,6 +437,7 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 				out.ind_r.append(mi)
 		if name.begins_with("wheel_") and n is Node3D:
 			out.wheels.append(n)
+			out.bases.append((n as Node3D).basis)        # (the axle is the node's local Y: a glTF cylinder)
 			out.r = (n as Node3D).position.y
 	return out
 

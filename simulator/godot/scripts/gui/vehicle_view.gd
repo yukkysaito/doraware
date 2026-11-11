@@ -26,7 +26,7 @@ var _brake_mat: StandardMaterial3D
 var _reverse_mat: StandardMaterial3D
 
 
-var _model_wheels := []          # with the Blender model: [node, front] per wheel
+var _model_wheels := []          # with the Blender model: [node, front, base basis] per wheel
 
 
 func build(vp: Dictionary, paint_color: Color = PAINT, models: Dictionary = {}) -> void:
@@ -167,7 +167,7 @@ func _build_model(path: String, paint_color: Color, L: float, length: float, W: 
 			elif name.begins_with("ind_right"):
 				mi.material_override = _right_mat
 		if name.begins_with("wheel_") and n is Node3D:
-			_model_wheels.append([n, name.begins_with("wheel_f")])
+			_model_wheels.append([n, name.begins_with("wheel_f"), (n as Node3D).basis])   # its axle: local Y
 	return true
 
 
@@ -185,7 +185,7 @@ func update_from(vehicle: Node, s: Dictionary, delta: float) -> void:
 		var steer: float = 0.0
 		if w[1]:
 			steer = vehicle.wheel_angles[0] if (w[0] as Node3D).position.z < 0.0 else vehicle.wheel_angles[1]
-		(w[0] as Node3D).rotation = Vector3(0, steer, _spin)
+		(w[0] as Node3D).basis = Basis(Vector3.UP, steer) * (w[2] as Basis) * Basis(Vector3.UP, _spin)
 	_left_mat.emission_energy_multiplier = 4.0 if vehicle.left_lamp_on else 0.0
 	_left_mat.albedo_color = AMBER if vehicle.left_lamp_on else AMBER.darkened(0.55)
 	_right_mat.emission_energy_multiplier = 4.0 if vehicle.right_lamp_on else 0.0
