@@ -85,6 +85,7 @@ void fragment() {
 	}
 	float edge = length(UV - 0.5) * 2.0;                 // thinner towards the card's edge
 	if (best > 1.0 - 0.35 * edge * edge) { discard; }
+	if (!FRONT_FACING) { NORMAL = -NORMAL; }            // a card seen from behind keeps the crown's outward normal
 	ALBEDO = COLOR.rgb * shade * (0.62 + 0.25 * UV.y);
 	ROUGHNESS = 0.8;
 	SPECULAR = 0.15;

@@ -417,7 +417,7 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   the ego vehicle is a collision (`npc_<kind>_<id>`, `pedestrian_<id>`). Traffic in a world
   with a ground is refused (it does not follow the ground yet).
 * `reset.scene.environment` (GUI only, `simulation.environment`): `time_of_day` (day, evening,
-  night) and `weather` (clear, cloudy, rain) of a city world's look; the GUI and the camera only.
+  night) and `weather` (clear, cloudy, rain, fog) of a city world's look; the GUI and the camera only.
 * `reset.scene.world.furniture` (GUI only): street trees `[x, z, kind, scale, rot_y]`, lights
   `[x, z, rot_y]`, signal heads `{group, kind: vehicle | pedestrian, x, y, z, rot_y, pole:
   [x, z]}`, utility poles `[x, z, rot_y]` and their wires `[i, j]` (indices into the poles) of

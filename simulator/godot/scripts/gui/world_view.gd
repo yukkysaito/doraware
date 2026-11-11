@@ -18,6 +18,7 @@ const GOAL := Color(0.30, 0.95, 0.55)
 const PAINT := Color(0.93, 0.94, 0.95)
 
 const CITY_GROUND := Color(0.29, 0.30, 0.27)
+const FOG_DENSITY := 0.028                # [1/m] the fog's (contrast exp(-d x): half in 25 m, 6 % at 100 m)
 const OVERLAY := 2                      # visual layer of overlays (markers, grid): the sensor camera skips it
 const FACADE = preload("res://scripts/gui/facade.gdshader")
 const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
@@ -140,7 +141,8 @@ func _build_world(world: Dictionary, b: Vector4) -> void:
 
 ## Time of day and weather of a city world (display and the camera only): evening (a low,
 ## warm sun), night (moonlight, lit windows; street lights by street_view.gd), cloudy
-## (overcast, soft shadows), rain (overcast, haze, wet roads; the streaks by gui.gd).
+## (overcast, soft shadows), rain (overcast, haze, wet roads; the streaks by gui.gd), fog (overcast,
+## a grey fog over everything and the sky: contrast halves in about 25 m, gone by about 100 m).
 func _apply_environment() -> void:
 	var e := env_res
 	var tod := str(environment.get("time_of_day", "day"))
@@ -171,7 +173,7 @@ func _apply_environment() -> void:
 		e.glow_intensity = 0.9
 		e.glow_hdr_threshold = 0.9
 		e.fog_light_color = Color(0.06, 0.07, 0.10)
-	if weather == "cloudy" or weather == "rain":
+	if weather in ["cloudy", "rain", "fog"]:
 		_city_sky.set_shader_parameter("cloud_cover", 1.0)
 		sun.light_energy *= 0.4
 		sun.shadow_opacity = 0.45
@@ -181,6 +183,12 @@ func _apply_environment() -> void:
 			_city_sky.set_shader_parameter("horizon_color", Color(0.66, 0.68, 0.70))
 	if weather == "rain":
 		e.fog_density = 0.0016
+	if weather == "fog":
+		e.fog_density = FOG_DENSITY
+		e.fog_sky_affect = 1.0                  # the sky is fog too
+		e.fog_aerial_perspective = 0.0
+		e.fog_light_color = Color(0.70, 0.72, 0.74) if tod == "day" else e.fog_light_color
+		sun.shadow_opacity = 0.25
 	var night := 1.0 if tod == "night" else (0.35 if tod == "evening" else 0.0)
 	var wet := 1.0 if weather == "rain" else 0.0
 	for mi in _root.find_children("*", "MeshInstance3D", true, false):

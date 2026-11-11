@@ -251,10 +251,11 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   the junctions) is off over a world, which paints its own markings; `[M]` toggles it. The chase camera
   moves in front of buildings and of buses and trucks (not of cars and people passing between).
 * **Time of day and weather** (`simulation.environment`: `time_of_day` day / evening / night,
-  `weather` clear / cloudy / rain; GUI and camera only, the physics and the traffic are unchanged):
+  `weather` clear / cloudy / rain / fog; GUI and camera only, the physics and the traffic are unchanged):
   a low warm sun in the evening; at night moonlight, lit windows, glowing street lights that light
   the street, bright headlights; overcast skies and soft shadows when cloudy; rain adds haze, wet
-  glossy roads and sidewalks (with reflections) and streaks around the viewing camera.
+  glossy roads and sidewalks (with reflections) and streaks around the viewing camera; fog hides
+  the sky and the distance (contrast half at about 25 m, gone by about 100 m; the camera only).
   `doraware drive town --set simulation.environment.time_of_day=night simulation.environment.weather=rain`
 * **LiDAR** (`--set simulation.sensors.lidar.enabled=true`; `[L]` shows the points in the GUI) sees
   what the physics has: the ground (sidewalks and blocks are raised for display only, so their
@@ -289,7 +290,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, crossover SUVs, one-box vans, taxis, box trucks, kei trucks and city buses modelled in Blender (with Blender; else lofted procedural bodies and boxes); scooters with riders; cyclists on the sidewalks and on the kerb lanes of the four-lane roads, parked bicycles |
 | Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes, buses serving their stops with passengers waiting, boarding and getting off, people going in and out of the buildings, taxis stopping at the kerb with their hazards on, cyclists at the kerb that the traffic passes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
-| Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
+| Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) / fog (the camera only: LiDAR and radar unaffected) |
 | Sensors | RGB, depth, segmentation cameras, LiDAR, semantic LiDAR, radar, GNSS, IMU, DVS, optical flow | RGB camera (GUI; lens distortion, pixel noise) with its depth and segmentation images (20 classes), LiDAR with range noise and dropout, radar (range, angles, range rate; noise, dropout), IMU (bias, noise), GNSS (in the world's geodetic frame; noise), ground truth objects and signal states |
 | Determinism | synchronous mode; the Traffic Manager is deterministic with a seed | lockstep simulation, a seeded traffic model and sensors: a run repeats exactly |
 | Footprint | Unreal Engine: a GPU with several GB of memory, tens of GB on disk | Godot 4 (a 140 MB binary) and Python; the town is generated in seconds |

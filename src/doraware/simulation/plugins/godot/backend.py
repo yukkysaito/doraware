@@ -30,7 +30,7 @@ def to_frame(state: Dict[str, Any]) -> SimFrame:
 
 CAMERAS = {"top": 0, "chase": 1, "free": 2, "overview": 3}    # gui/camera_rig.gd modes
 TIMES_OF_DAY = ("day", "evening", "night")
-WEATHERS = ("clear", "cloudy", "rain")
+WEATHERS = ("clear", "cloudy", "rain", "fog")
 
 
 class GodotBackend:
