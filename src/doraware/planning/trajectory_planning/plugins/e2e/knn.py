@@ -40,9 +40,9 @@ CLAMP_MARGIN = 0.3       # [m] the clamp's corridor: the vehicle's half width pl
 MOVING = 1.0             # [m/s] a return slower than this along the route counts as standing (the clamp)
 RATE_WINDOW = 0.5        # [s] the free distance's rate of change is taken over this
 RATE_CAP = 10.0          # [m/s]
-#: feature units: speed [m/s], free distance [m], its rate [m/s], light / goal distance [m]
-SCALE = np.array([0.5, 2.0, 1.0, 2.0, 2.0])
-LAYOUT = 2               # model file layout (features, outputs)
+#: feature units: speed [m/s], free distance [m], its rate [m/s], light / goal / stop line distance [m]
+SCALE = np.array([0.5, 2.0, 1.0, 2.0, 2.0, 2.0])
+LAYOUT = 3               # model file layout (features, outputs)
 
 
 def along(route: np.ndarray, pts: np.ndarray, half_width: float) -> np.ndarray:
@@ -112,8 +112,11 @@ def features(obs: Observation, rate: Optional[FreeRate] = None) -> np.ndarray:
         if d >= 0.0 and int(state) in (int(TrafficLightState.RED), int(TrafficLightState.YELLOW)):
             light = min(light, float(d))
             break
+    # the next stop line whatever its light: an expert stands near junctions also on green (yielding
+    # to crossing or oncoming traffic), never far from one with the road free
+    line = min([float(d) for d, _ in obs.lights if d >= 0.0] + [CAP])
     goal = min(obs.goal, CAP)
-    return np.array([obs.speed, free, r, light, goal]) / SCALE
+    return np.array([obs.speed, free, r, light, goal, line]) / SCALE
 
 
 def progress(future: np.ndarray, n: int = N_STEPS) -> np.ndarray:

@@ -78,8 +78,11 @@ baseline to measure learned planners against, not a planner to rely on:
 * **features**: the ego speed; the distance along the route to the nearest LiDAR
   return in a 1.5 m corridor around it (returns 0.3-2.2 m above base_link) and how fast
   that distance changed over the last 0.5 s (something crossing clears it, something
-  standing closes in at the ego's speed); the distance to the next red or yellow light
-  and to the goal (capped at 30 m);
+  standing closes in at the ego's speed); the distance to the next red or yellow light,
+  to the goal and to the next stop line whatever its light (capped at 30 m; the expert
+  stands near junctions also on green, yielding to crossing or oncoming traffic: without
+  this feature such samples matched the start of a route, standing on a free road, and the
+  policy never moved off);
 * **output**: how far along the route base_link will be every 0.5 s for 5 s (the
   distance-weighted mean of the 8 nearest samples; near the goal relative to their
   goals, so it stops at its own goal), placed on the route: the route gives the
@@ -97,15 +100,15 @@ list, no motion beside the route), so it relies on crossing traffic yielding to 
 ## Reference result
 
 Training: lane_follow on the 20 random town routes TR-000..TR-019 (all reach the goal;
-37,223 samples with LiDAR). Evaluation: the fixed routes T1-T4 (not in the training
+35,464 samples with LiDAR). Evaluation: the fixed routes T1-T4 (not in the training
 set), 100 NPC vehicles and 500 pedestrians:
 
 | route | knn (e2e) | time [s] | final position error [m] | max deceleration [m/s²] | lane_follow (expert) time [s] |
 |---|---|---|---|---|---|
-| T1 | goal_reached | 198.5 | 0.013 | 1.09 | 208.4 |
-| T2 | goal_reached | 61.6 | 0.007 | 2.43 | 54.9 |
-| T3 | goal_reached | 61.0 | 0.009 | 1.12 | 51.2 |
-| T4 | goal_reached | 132.7 | 0.010 | 1.12 | 131.1 |
+| T1 | goal_reached | 190.0 | 0.013 | 1.22 | 189.6 |
+| T2 | goal_reached | 57.4 | 0.010 | 1.05 | 47.6 |
+| T3 | goal_reached | 63.1 | 0.011 | 1.22 | 83.3 |
+| T4 | goal_reached | 125.5 | 0.013 | 1.49 | 126.9 |
 
 ```bash
 doraware run --config configs/town.yaml --suite random --random 20 --workers 5 \

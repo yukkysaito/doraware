@@ -76,6 +76,7 @@ def test_knn_features_see_returns_in_the_route_corridor_only():
     f = features(_obs(lidar=pts, lights=[[-2.0, 3], [20.0, 1], [25.0, 3]], goal=50.0))
     assert f[1] * 2.0 == pytest.approx(12.3) and f[2] == 0.0                # no history: rate 0
     assert f[3] * 2.0 == pytest.approx(25.0) and f[4] * 2.0 == 30.0
+    assert f[5] * 2.0 == pytest.approx(20.0)                                  # the next stop line, any light
 
 
 def test_the_free_distance_rate_tells_a_standing_obstacle_from_one_clearing_the_corridor():
