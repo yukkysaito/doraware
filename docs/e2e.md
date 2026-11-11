@@ -133,7 +133,10 @@ TR-025 with a pedestrian; three of those routes were training routes, under the 
 the day the data was recorded), TR-021 timed out short of the goal and TR-017 stopped at the
 goal on a control command timeout (the lockstep's message loss under load, not the policy).
 The baseline sees no crossing traffic before it enters the corridor (above): it is a
-workflow check and a floor for learned planners, not a safe driver.
+workflow check and a floor for learned planners, not a safe driver. The recordings show the two
+kinds: in TR-009 a minivan came in from 26 degrees to the right (crossing traffic, unseen until it
+was in the corridor); in TR-025 a pedestrian stepped into the corridor 5.2 m ahead and the policy
+braked only in the last second (2.3 m/s to 0 m/s, the contact at the standstill).
 
 ## DAgger: the expert labels the policy's states
 
