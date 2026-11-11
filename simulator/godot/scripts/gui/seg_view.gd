@@ -28,6 +28,30 @@ void fragment() {
 	ALBEDO = vec3(lin(code), lin(hi), lin(inst - hi * 256.0));   // R: class, G and B: instance
 }
 """
+# A city model's terrain carries its roads painted in (worlds/plugins/plateau/style.py PAINT, sRGB):
+# each pixel takes the class of the nearest paint colour of its texture.
+const TERRAIN_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled, shadows_disabled;
+uniform sampler2D paint : filter_linear;
+float lin(float b) {
+	float c = b / 255.0;
+	return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4);
+}
+void fragment() {
+	vec3 c = texture(paint, UV).rgb;          // (sRGB bytes as stored: the sampler is not source_color)
+	vec3 ref[5] = vec3[](vec3(0.25, 0.255, 0.27), vec3(0.32, 0.325, 0.34), vec3(0.63, 0.61, 0.57),
+		vec3(0.36, 0.45, 0.30), vec3(0.50, 0.50, 0.49));
+	float cls[5] = float[](1.0, 1.0, 2.0, 9.0, 9.0);   // carriageway, parking: road; sidewalk; median, ground: terrain
+	float best = 1e3;
+	float code = 9.0;
+	for (int i = 0; i < 5; i++) {
+		float d = distance(c, ref[i]);
+		if (d < best) { best = d; code = cls[i]; }
+	}
+	ALBEDO = vec3(lin(code), 0.0, 0.0);
+}
+"""
 const DISCARD_SHADER := """
 shader_type spatial;
 render_mode unshaded;
@@ -175,6 +199,8 @@ func _surface_mat(g: GeometryInstance3D, mesh: Mesh, i: int, cls: String) -> Mat
 		m = mesh.surface_get_material(i)
 	if _cutout(m):
 		return _discard
+	if m is BaseMaterial3D and m.resource_name.begins_with("terrain_") and (m as BaseMaterial3D).albedo_texture != null:
+		return _terrain_mat((m as BaseMaterial3D).albedo_texture)
 	return _class_mat(_class_of(g, cls, m.resource_name if m != null else ""), _double_sided(m))
 
 
@@ -207,7 +233,13 @@ func _class_of(g: Node, cls: String, mat_name: String) -> String:
 		return "road_line"
 	if m in ["road_carriageway", "road_parking"] or m.begins_with("road_surface"):
 		return "road"
-	if m in ["road_sidewalk", "kerb", "tactile", "ground_paving"]:
+	if m in ["deck_carriageway"]:
+		return "road"
+	if m in ["deck_concrete"]:          # piers and the decks' sides
+		return "static"
+	if m in ["deck_parapet"]:
+		return "wall"
+	if m in ["road_sidewalk", "kerb", "tactile", "ground_paving", "deck_sidewalk", "deck_median", "road_median"]:
 		return "sidewalk"
 	if m in ["ground_grass", "ground_garden"] or m.begins_with("terrain"):
 		return "terrain"
@@ -219,20 +251,35 @@ func _class_of(g: Node, cls: String, mat_name: String) -> String:
 		return "traffic_sign"
 	if m.begins_with("bench") or m.begins_with("shelter") or m.begins_with("vending") or m in ["sign_vending", "recycle_bin"]:
 		return "static"
-	if m.begins_with("urban_") or m.begins_with("wall_") or m.begins_with("roof_") or m.begins_with("awning") \
-			or m.begins_with("sign_") or m in ["cornice", "balcony"]:
+	if m.begins_with("urban_") or m.begins_with("wall_") or m.begins_with("roof") or m.begins_with("awning") \
+			or m.begins_with("sign_") or m.begins_with("facade") or m in ["cornice", "balcony"]:
 		return "building"
 	var p: Node = g
 	while p != null:                                 # a world layer: roads, buildings, terrain, ...
-		var name := str(p.name)
-		if name in ["buildings", "building"]:
+		var name := str(p.name)                      # (a second layer of a kind gets a decorated name)
+		if name.contains("building"):
 			return "building"
-		if name in ["roads", "road"]:
+		if name.contains("road") or name.contains("bridge"):
 			return "road"
-		if name in ["terrain", "ground", "blocks"]:
+		if name.contains("terrain") or name.contains("ground") or name.contains("blocks"):
 			return "terrain"
 		p = p.get_parent()
 	return "static"
+
+
+func _terrain_mat(tex: Texture2D) -> ShaderMaterial:
+	var key := "terrain/%d" % tex.get_instance_id()
+	if not _mats.has(key):
+		var sh: Shader = _mats.get("terrain_shader")
+		if sh == null:
+			sh = Shader.new()
+			sh.code = TERRAIN_SHADER
+			_mats["terrain_shader"] = sh
+		var m := ShaderMaterial.new()
+		m.shader = sh
+		m.set_shader_parameter("paint", tex)
+		_mats[key] = m
+	return _mats[key]
 
 
 func _class_mat(cls: String, both_sides := false) -> ShaderMaterial:
