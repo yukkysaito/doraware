@@ -126,7 +126,8 @@ routes it). It is a deterministic model in plain Python (`simulation/traffic/`),
 bridge between physics chunks with the ego vehicle as an obstacle; the simulator moves its bodies,
 and contacts with them are collisions. The ground truth objects include it (ids `2_000_000 + k`).
 
-* **Vehicles** (sedans, kei cars, minivans, taxis, box trucks, city buses, scooters with a rider:
+* **Vehicles** (sedans, kei cars, minivans, crossover SUVs, one-box vans, taxis, box trucks, kei trucks
+  (軽トラ), city buses, scooters with a rider:
   ground truth class MOTORCYCLE) follow their lane's centre
   line with the Intelligent Driver Model: the vehicle ahead, red and yellow signals (a vehicle that
   cannot stop comfortably on yellow goes; a decision holds for one passage), the curve speed,
@@ -188,11 +189,11 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   drive on, passengers get off a bus at its stop before those waiting there get on (aboard, they
   have no ground truth), a pedestrian walks into a building, stays inside and comes out again, and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
-  contacts, 0 red light runs, with 1, 4 and 2 `deadlock_breaks`; 10, 11 and 9 passes of a road
-  cyclist; 1, 25 and 8 passengers boarding a bus (0, 10 and 6 getting off); 237, 250 and 140 people
-  going into a building; the longest standstill of a vehicle was 51, 56 and 43 s (dense traffic
-  queues through more than one signal cycle; the 56 s: a truck first at its stop line waiting through
-  its green for room in its crawling exit lane, then at its red).
+  contacts, 0 red light runs, with 1, 8 and 6 `deadlock_breaks`; 9, 13 and 7 passes of a road
+  cyclist; 2, 14 and 9 passengers boarding a bus (0, 9 and 5 getting off); 233, 243 and 151 people
+  going into a building; the longest standstill of a vehicle was 51, 52 and 38 s (dense traffic
+  queues through more than one signal cycle; the 52 s: a van creeping up to its stop line held
+  through its green by a pedestrian waiting at the crosswalk's end in its corridor, then at its red).
 * **Photo textures and models** (optional, `doraware world assets`: CC0 PBR maps and prop models from
   Poly Haven listed in `data/textures.yaml`, downloaded into `$DORAWARE_CACHE_DIR/textures` and
   `/models`, never into the repository; fire hydrants, air conditioner units and the park's bins are
@@ -243,7 +244,7 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
   bounced off streets and walls) to SSAO, SSIL and SSR.
 * **Display** (GUI only): without the car models, passenger cars (the ego and the traffic's sedans,
-  kei cars, minivans and taxis) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
+  kei cars, minivans and taxis; SUVs and vans drawn as minivans, kei trucks as box trucks) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
   narrower than the body, wheel arches, glass with pillars and roof panel, trim band; paint with door,
   bonnet and boot gaps and a character line (`car_paint.gdshader`); five-spoke rims); without the
   models trucks and buses are boxes with cabs. The lane map overlay (every lane's edges, also those of the connectors crossing
@@ -285,7 +286,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights (Blender models) with banners on the arterials, bollards at the crosswalks, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, fire hydrants, air conditioner units, awnings, signboards, vending machines (hydrants, units and bins as CC0 scanned models when downloaded) |
 | Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours and towers in six forms (setbacks, chamfered and rounded corners, crowns with spires, twisting glass towers), photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment; window surrounds, sills, hoods, bands, fins, shop front pilasters and classic stone facades (pediments, pilasters, arcades) modelled in Blender (no modelled ornaments beyond those, no photo-textured facades) |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
-| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis, box trucks and city buses modelled in Blender (with Blender; else lofted procedural bodies and boxes); scooters with riders; cyclists on the sidewalks and on the kerb lanes of the four-lane roads, parked bicycles |
+| Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, crossover SUVs, one-box vans, taxis, box trucks, kei trucks and city buses modelled in Blender (with Blender; else lofted procedural bodies and boxes); scooters with riders; cyclists on the sidewalks and on the kerb lanes of the four-lane roads, parked bicycles |
 | Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |
 | NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes, buses serving their stops with passengers waiting, boarding and getting off, people going in and out of the buildings, taxis stopping at the kerb with their hazards on, cyclists at the kerb that the traffic passes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |

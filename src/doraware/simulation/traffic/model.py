@@ -123,11 +123,14 @@ TAXI_PULL = 0.3           # [m] between its box and the lane's kerb edge when pu
 TAXI_PULL_RATE = 0.4      # [m/s] lateral speed pulling over and back
 
 VEHICLE_TYPES = (       # kind, class, length, width, height, share
-    ("sedan", ObjectClass.CAR, 4.5, 1.76, 1.45, 0.40),
-    ("kei", ObjectClass.CAR, 3.4, 1.48, 1.68, 0.22),
-    ("minivan", ObjectClass.CAR, 4.7, 1.72, 1.85, 0.14),
+    ("sedan", ObjectClass.CAR, 4.5, 1.76, 1.45, 0.30),
+    ("kei", ObjectClass.CAR, 3.4, 1.48, 1.68, 0.20),
+    ("minivan", ObjectClass.CAR, 4.7, 1.72, 1.85, 0.11),
+    ("suv", ObjectClass.CAR, 4.6, 1.85, 1.70, 0.08),        # a crossover SUV
+    ("van", ObjectClass.CAR, 4.7, 1.70, 1.98, 0.05),        # a one-box van (ハイエース型)
     ("taxi", ObjectClass.CAR, 4.4, 1.70, 1.55, 0.09),
-    ("truck", ObjectClass.TRUCK, 6.6, 2.05, 2.9, 0.09),
+    ("truck", ObjectClass.TRUCK, 6.6, 2.05, 2.9, 0.07),
+    ("kei_truck", ObjectClass.TRUCK, 3.39, 1.47, 1.78, 0.04),   # 軽トラ
     ("bus", ObjectClass.BUS, 9.0, 2.3, 3.0, 0.05),        # a mid-size city bus
     ("scooter", ObjectClass.MOTORCYCLE, 1.9, 0.8, 1.6, 0.06),   # a scooter (原付) and its rider
 )
@@ -273,8 +276,8 @@ class TrafficModel:
         for k, d in enumerate(self._doors):
             self._edge_doors.setdefault(d[0], []).append(k)
         bikes = round(vehicles * ROAD_CYCLISTS) if self._kerb else 0   # among the vehicles
+        self._spawn_road_cyclists(bikes, ego, random.Random(seed * 1_000_003 + 29))   # first: the kerb lanes only
         self._spawn_vehicles(vehicles - bikes, ego)
-        self._spawn_road_cyclists(bikes, ego, random.Random(seed * 1_000_003 + 29))
         self._spawn_pedestrians(pedestrians, ego)
         for v in self.vehicles:
             v.pose = self._vehicle_pose(v)
@@ -291,8 +294,12 @@ class TrafficModel:
         shares = [t[5] for t in VEHICLE_TYPES]
         placed: Dict[int, List[Tuple[float, float]]] = {}
         at: List[Tuple[float, float, float]] = []      # where they stand (any lane)
+        for w in self.vehicles:                        # the road cyclists placed before
+            placed.setdefault(w.lane, []).append((w.s, w.length))
+            at.append((w.pose[0], w.pose[1], w.length))
+        total = len(self.vehicles) + n
         tries = 0
-        while len(self.vehicles) < n and tries < n * 200:
+        while len(self.vehicles) < total and tries < n * 200:
             tries += 1
             ln = self.rng.choices(lanes, weights)[0]
             kind, cls, L, W, H, _ = self.rng.choices(VEHICLE_TYPES, shares)[0]

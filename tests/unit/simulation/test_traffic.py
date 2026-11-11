@@ -398,10 +398,12 @@ def test_road_cyclists_ride_at_the_kerb_at_a_cycling_speed_and_cars_pass_them(ne
     assert passed > 0, "no car passed a road cyclist"
 
 
-def test_taxis_stop_at_the_kerb_mid_block_with_their_hazards_on_and_move_on(net):
+def test_taxis_stop_at_the_kerb_mid_block_with_their_hazards_on_and_move_on(net, monkeypatch):
     """A taxi stops on some of the kerb lanes it enters: mid-block, pulled over to the kerb
     with its hazard lights on, for TAXI_DWELL; then it pulls out again and drives on."""
     from doraware.simulation.traffic.model import TAXI_BEFORE, TAXI_DWELL, TAXI_FROM, TAXI_PULL
+    import doraware.simulation.traffic.model as tm
+    monkeypatch.setattr(tm, "TAXI_STOP_P", 1.0)       # every lane they can: the stops themselves are checked
     m = TrafficModel(net, 60, 0, 2)
     taxis = [v for v in m.vehicles if v.kind == "taxi"]
     assert taxis

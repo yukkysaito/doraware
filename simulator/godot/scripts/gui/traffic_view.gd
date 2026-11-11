@@ -23,6 +23,7 @@ const BOTTOMS := [Color(0.12, 0.18, 0.32), Color(0.05, 0.05, 0.06), Color(0.35, 
 const SKINS := [Color(0.80, 0.64, 0.52), Color(0.72, 0.56, 0.44), Color(0.86, 0.70, 0.58), Color(0.60, 0.45, 0.35)]
 const HAIRS := [Color(0.03, 0.03, 0.03), Color(0.10, 0.07, 0.05), Color(0.25, 0.17, 0.10), Color(0.5, 0.5, 0.5)]
 
+const FALLBACK_SHAPE := {"suv": "minivan", "van": "minivan", "kei_truck": "truck"}   # kinds drawn as another without a model
 var traffic: Node = null
 var _cars: Array = []        # per vehicle: {wheels, brake, ind_l, ind_r, r}
 var _peds: Array = []        # per pedestrian: {skeleton (or a cyclist's legs, knees, wheels), body, phase}
@@ -273,6 +274,7 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 		var r := _car_model(body, spec)
 		if not r.is_empty():
 			return r
+	kind = FALLBACK_SHAPE.get(kind, kind)              # without its model: the generated body of a similar kind
 	var L := float(spec.length)
 	var W := float(spec.width)
 	var H := float(spec.height)
@@ -400,10 +402,15 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 	if kind == "taxi":
 		paint_c = [Color(0.03, 0.03, 0.035), Color(0.80, 0.62, 0.06), Color(0.10, 0.30, 0.18)][k % 3]
 	var paint: Material
-	if kind == "bus" or kind == "truck":        # their own panels (the passenger cars' gaps do not fit)
+	if kind in ["bus", "truck", "kei_truck"]:    # their own panels (the passenger cars' gaps do not fit)
 		paint_c = Color(0.88, 0.88, 0.86) if kind == "bus" else \
 			[Color(0.88, 0.88, 0.86), Color(0.20, 0.35, 0.65), Color(0.12, 0.40, 0.20)][k % 3]
+		if kind == "kei_truck":                  # mostly white or silver (a working vehicle)
+			paint_c = [Color(0.90, 0.90, 0.88), Color(0.62, 0.64, 0.66), Color(0.90, 0.90, 0.88), Color(0.40, 0.55, 0.70)][k % 4]
 		paint = _mat("paint_%s" % paint_c.to_html(), paint_c, 0.3, 0.45, true)
+	elif kind == "van":                          # mostly white or silver too
+		paint_c = [Color(0.90, 0.90, 0.88), Color(0.62, 0.64, 0.66), Color(0.12, 0.12, 0.13)][k % 3]
+		paint = _car_paint(kind, paint_c, float(spec.length))
 	else:
 		paint = _car_paint(kind, paint_c, float(spec.length))
 	var out := {"wheels": [], "brake": [], "ind_l": [], "ind_r": [], "r": 0.3, "spin": 0.0}
@@ -445,7 +452,7 @@ func _car_paint(kind: String, c: Color, L: float) -> Material:
 			sm.set_shader_parameter("doors", Vector4(x0 + 0.75, x0 + 1.75, x1 - 0.85, 0))
 			sm.set_shader_parameter("ends", Vector2(x0 + 0.05, x1 - 0.42))
 			sm.set_shader_parameter("heights", Vector2(0.32, 0.9))
-		"minivan":
+		"minivan", "van":
 			sm.set_shader_parameter("doors", Vector4(x0 + 1.0, x0 + 2.55, x1 - 1.35, 0))
 			sm.set_shader_parameter("ends", Vector2(x0 + 0.05, x1 - 0.65))
 			sm.set_shader_parameter("heights", Vector2(0.34, 1.0))

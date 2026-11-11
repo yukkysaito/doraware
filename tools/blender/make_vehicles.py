@@ -2,7 +2,7 @@
 
     blender --background --python tools/blender/make_vehicles.py -- OUT_DIR
 
-writes OUT_DIR/<kind>.glb for sedan, kei, minivan, taxi, truck and bus (`doraware world assets`
+writes OUT_DIR/<kind>.glb for sedan, kei, minivan, taxi, suv, van, truck, kei_truck and bus (`doraware world assets`
 runs it when Blender is installed). The truck (a cab-over box truck) and the bus (a city bus) are
 rounded boxes with their parts (make_truck, make_bus); the passenger cars are smooth bodies. Each body is a cage of cross-sections along the car smoothed by
 subdivision, its wheel arches cut out; then the smooth surface is painted by region (windows
@@ -41,6 +41,13 @@ KINDS = {
                     top=[(0.0, 0.85), (0.03, 1.72), (0.08, 1.85), (0.67, 1.85), (0.85, 1.02), (0.96, 0.86),
                          (1.0, 0.70)],
                     glass=(0.02, 0.08, 0.67, 0.855), hatch=True),
+    "suv": dict(L=4.6, W=1.85, H=1.70, wb=2.7, r=0.36, belt=1.05, clear=0.21,      # a crossover SUV
+                top=[(0.0, 0.86), (0.03, 1.52), (0.1, 1.66), (0.62, 1.70), (0.79, 1.10), (0.95, 0.96),
+                     (1.0, 0.82)],
+                glass=(0.05, 0.11, 0.62, 0.78), hatch=True),
+    "van": dict(L=4.7, W=1.70, H=1.98, wb=2.57, r=0.31, belt=1.05, clear=0.18,     # a one-box van (ハイエース型)
+                top=[(0.0, 0.86), (0.02, 1.88), (0.06, 1.98), (0.88, 1.98), (0.965, 1.25), (1.0, 0.92)],
+                glass=(0.02, 0.06, 0.88, 0.96), hatch=True),
 }
 STATIONS = 44
 
@@ -391,6 +398,7 @@ def make(kind, out):
 # heavy vehicles (sim/traffic VEHICLE_TYPES): length, width, height, wheel radius, front and rear
 # axles from the middle (traffic_view.gd: _axle_front / _axle_rear)
 HEAVY = {"truck": dict(L=6.6, W=2.05, H=2.9, r=0.38, af=6.6 / 2 - 1.0, ar=-6.6 / 2 + 1.6),
+         "kei_truck": dict(L=3.39, W=1.47, H=1.78, r=0.27, af=3.39 / 2 - 0.62, ar=3.39 / 2 - 0.62 - 1.9),
          "bus": dict(L=9.0, W=2.3, H=3.0, r=0.45, af=9.0 / 2 - 1.3, ar=-9.0 / 2 + 2.0)}
 
 
@@ -489,6 +497,40 @@ def make_truck(out):
     bpy.ops.export_scene.gltf(filepath=f"{out}/truck.glb", export_format="GLB", export_apply=True, export_yup=True)
 
 
+def make_kei_truck(out):
+    """A kei truck (軽トラ): a short cab-over cab with a near-vertical windscreen and a flat bed
+    with low side and tail gates (あおり), single rear wheels."""
+    clear_scene()
+    k, m = HEAVY["kei_truck"], _heavy_mats()
+    L, W, H = k["L"], k["W"], k["H"]
+    x0, x1, hw = -L / 2, L / 2, W / 2
+    cab_x0 = x1 - 1.25
+    cab = box("body", (1.25, W - 0.04, H - 0.42), ((cab_x0 + x1) / 2, 0, 0.42 + (H - 0.42) / 2), m["paint"], 0.1)
+    _arches(cab, k, [k["af"]], W)
+    box("windscreen", (0.04, W - 0.24, 0.62), (x1 + 0.005, 0, H - 0.42), m["glass"], 0.03, rot=(0, -0.12, 0))
+    box("rear_window", (0.03, W - 0.4, 0.34), (cab_x0 - 0.005, 0, H - 0.4), m["glass"], 0.02)
+    for sgn in (1, -1):
+        box("side_window", (0.6, 0.03, 0.46), (x1 - 0.5, sgn * (hw - 0.02), H - 0.42), m["glass"], 0.02)
+        box("mirror", (0.05, 0.1, 0.16), (x1 - 0.05, sgn * (hw + 0.1), H - 0.55), m["trim"], 0.02)
+        box("handle", (0.12, 0.02, 0.03), (x1 - 0.95, sgn * (hw - 0.01), 1.0), m["chrome"], 0.005)
+    box("grille", (0.03, W - 0.5, 0.12), (x1 + 0.01, 0, 0.82), m["trim"], 0.01)
+    box("bumper", (0.1, W - 0.04, 0.16), (x1 + 0.02, 0, 0.45), m["trim"], 0.03)
+    _lamps(m, x1 + 0.02, hw - 0.05, 0.68, False, size=(0.05, 0.2, 0.12))
+    box("plate", (0.02, 0.33, 0.165), (x1 + 0.08, 0, 0.45), m["plate"], 0.005)
+    bed_x1 = cab_x0 - 0.06                                                  # the flat bed and its gates
+    box("bed", (bed_x1 - x0, W, 0.06), ((x0 + bed_x1) / 2, 0, 0.72), m["paint"], 0.01)
+    for sgn in (1, -1):
+        box("side_gate", (bed_x1 - x0, 0.04, 0.3), ((x0 + bed_x1) / 2, sgn * (hw - 0.02), 0.9), m["paint"], 0.01)
+    box("tail_gate", (0.04, W, 0.3), (x0 + 0.02, 0, 0.9), m["paint"], 0.01)
+    box("guard_frame", (0.05, W - 0.1, 0.5), (bed_x1 - 0.02, 0, 1.0), m["chassis"], 0.01)   # the cab guard
+    box("frame", (L - 0.5, 0.7, 0.14), (0.0, 0, 0.55), m["chassis"], 0.01)
+    _lamps(m, x0 - 0.03, hw - 0.08, 0.6, True, size=(0.05, 0.22, 0.1))
+    box("plate", (0.02, 0.33, 0.165), (x0 - 0.04, 0, 0.45), m["plate"], 0.005)
+    _wheels(k, m, dual_rear=False)
+    bpy.ops.export_scene.gltf(filepath=f"{out}/kei_truck.glb", export_format="GLB", export_apply=True,
+                              export_yup=True)
+
+
 def make_bus(out):
     """A mid-size Japanese city bus: a rounded box body, a large windscreen under a destination
     display, a band of side windows with pillars, the front and middle doors on the left (the kerb
@@ -532,7 +574,7 @@ def main():
     out = argv[0] if argv else "."
     kinds = argv[1:] or list(KINDS) + list(HEAVY)
     for kind in kinds:
-        {"truck": make_truck, "bus": make_bus}.get(kind, lambda o: make(kind, o))(out)
+        {"truck": make_truck, "bus": make_bus, "kei_truck": make_kei_truck}.get(kind, lambda o: make(kind, o))(out)
         print("wrote", f"{out}/{kind}.glb")
 
 
