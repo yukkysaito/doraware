@@ -228,7 +228,7 @@ def lamps(ob, k, mats):
     nose = interp(top, 0.965)
     deck = interp(top, 0.035)
     for s in (1, -1):
-        shell(ob, "lamp_head", mats["lamp_head"], (0.5, 0.36, 0.1), (x1, s * (hw - 0.26), nose - 0.09), (s * 0.12, 0, 0))
+        shell(ob, "lamp_head", mats["lamp_head"], (0.5, 0.46, 0.075), (x1, s * (hw - 0.25), nose - 0.075), (s * 0.18, 0, 0))   # slim, swept
         shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.6, 0.1, 0.1),
               (x1 - 0.05, s * (hw - 0.02), nose - 0.09), (s * 0.12, 0, 0))
         if k.get("hatch"):                                        # tall lamps beside the tailgate
@@ -236,11 +236,11 @@ def lamps(ob, k, mats):
             shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.2, 0.07),
                   (x0, s * (hw - 0.05), k["belt"] - 0.23))
         else:
-            shell(ob, "lamp_brake", mats["lamp_brake"], (0.3, 0.42, 0.1), (x0, s * (hw - 0.2), deck - 0.15))
-            shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.42, 0.035),
-                  (x0, s * (hw - 0.2), deck - 0.225))
-    shell(ob, "grille", mats["trim"], (0.4, (hw - 0.5) * 2, 0.13), (x1, 0, nose - 0.12), lift=0.003)
-    shell(ob, "intake", mats["trim"], (0.4, hw * 1.1, 0.12), (x1, 0, clear + 0.24), lift=0.003)
+            shell(ob, "lamp_brake", mats["lamp_brake"], (0.3, 0.5, 0.075), (x0, s * (hw - 0.24), deck - 0.12))   # wide strips
+            shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.42, 0.03),
+                  (x0, s * (hw - 0.2), deck - 0.19))
+    shell(ob, "grille", mats["trim"], (0.4, (hw - 0.52) * 2, 0.2), (x1, 0, nose - 0.17), lift=0.003)   # a larger grille
+    shell(ob, "intake", mats["trim"], (0.4, hw * 1.3, 0.1), (x1, 0, clear + 0.22), lift=0.003)
 
 
 
@@ -311,18 +311,18 @@ def wheel(name, k, x, y, mats):
     tyre.data.materials.append(mats["tyre"])
     parts = [tyre]
     side = 1 if y > 0 else -1
-    bpy.ops.mesh.primitive_cylinder_add(radius=r * 0.66, depth=0.03, vertices=32,
+    bpy.ops.mesh.primitive_cylinder_add(radius=r * 0.76, depth=0.03, vertices=40,       # a large rim (low tyre)
                                         location=(0, side * 0.1, 0), rotation=(math.pi / 2, 0, 0))
     disc = bpy.context.active_object
     disc.data.materials.append(mats["rim_dark"])
     parts.append(disc)
-    for s in range(5):                                            # spokes
-        a = 2 * math.pi * s / 5
-        sp = box(f"spoke{s}", (r * 0.56, 0.035, 0.07), (math.cos(a) * r * 0.32, side * 0.115, math.sin(a) * r * 0.32),
-                 mats["rim"], bevel=0.008, rot=(0, -a, 0))
+    for s in range(10):                                           # ten slim spokes in pairs
+        a = 2 * math.pi * (s // 2) / 5 + (0.13 if s % 2 else -0.13)
+        sp = box(f"spoke{s}", (r * 0.62, 0.03, 0.035), (math.cos(a) * r * 0.38, side * 0.115, math.sin(a) * r * 0.38),
+                 mats["rim"], bevel=0.006, rot=(0, -a, 0))
         parts.append(sp)
-    bpy.ops.mesh.primitive_torus_add(major_radius=r * 0.64, minor_radius=0.018, location=(0, side * 0.115, 0),
-                                     rotation=(math.pi / 2, 0, 0), major_segments=40, minor_segments=8)
+    bpy.ops.mesh.primitive_torus_add(major_radius=r * 0.74, minor_radius=0.016, location=(0, side * 0.115, 0),
+                                     rotation=(math.pi / 2, 0, 0), major_segments=48, minor_segments=8)
     lip = bpy.context.active_object
     lip.data.materials.append(mats["rim"])
     parts.append(lip)
