@@ -240,6 +240,8 @@ def lamps(ob, k, mats):
             shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.42, 0.03),
                   (x0, s * (hw - 0.2), deck - 0.19))
     shell(ob, "grille", mats["trim"], (0.4, (hw - 0.52) * 2, 0.2), (x1, 0, nose - 0.17), lift=0.003)   # a larger grille
+    for dz in (-0.055, 0.0, 0.055):                                # its bars, lifted off it
+        shell(ob, "grille_bar", mats["chrome"], (0.4, (hw - 0.56) * 2, 0.014), (x1, 0, nose - 0.17 + dz), lift=0.008)
     shell(ob, "intake", mats["trim"], (0.4, hw * 1.3, 0.1), (x1, 0, clear + 0.22), lift=0.003)
 
 
