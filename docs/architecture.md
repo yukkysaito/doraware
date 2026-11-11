@@ -81,7 +81,10 @@ Localization and perception are not implemented yet; of sensing, the simulator h
 the distance along the optical axis per pixel, same stamp and pose; with a `distortion` the GUI renders a
 wider pinhole frame and the sim bridge remaps both through the lens, `simulation/sensor_lens.py`) and a front radar (`simulation.sensors.radar`: ray
 casts with the range rate from the hit body's velocity, noise and dropout; `RadarScan` on
-`sim_bridge/radar_scan` at `planner_hz`, headless too). The simulator
+`sim_bridge/radar_scan` at `planner_hz`, headless too), an IMU (`simulation.sensors.imu`: the vehicle state's
+acceleration and turn rate with gravity, a per-run bias and noise; `ImuData` on `sim_bridge/imu` with every
+published state) and a GNSS receiver (`simulation.sensors.gnss`: the antenna's position with noise through the
+world's projection; `GnssFix` on `sim_bridge/gnss_fix` at `planner_hz`; `simulation/sensor_inertial.py`). The simulator
 currently provides ground truth in the contracts those components will use:
 `VehicleState`, and `PerceivedObjects` on `sim_bridge/ground_truth_objects`
 (at `planner_hz`). The planner receives the map directly. A perception node's
@@ -179,6 +182,8 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `CameraImage` (`sensing`) | a camera frame: JPEG bytes, size, horizontal field of view, the camera's map pose at the stamp (frame `camera`), the lens' `distortion` [k1, k2, p1, p2, k3] (Brown-Conrady; focal length `width / 2 / tan(fov / 2)`, principal point at the centre); a depth image (`encoding` `depth16_cm_zlib`: per pixel the distance along the optical axis in cm, little-endian uint16, zlib; 0 = nothing within 655.35 m; `sensing.depth_m` decodes it to metres) |
 | `PointCloud` (`sensing`) | a LiDAR scan: points in the sensor frame (`lidar`: x forward, y left, z up; float32), `ring` (beam), `label` (`PointLabel`: what a simulated ray hit; UNKNOWN from a real sensor), the sensor's map pose at the stamp |
 | `RadarScan` (`sensing`) | a radar scan: detections in polar form in the sensor frame (`radar`): `range`, `azimuth` (+ left), `elevation`, `range_rate` (radial, negative = closing; float32), `label` (`PointLabel`), the sensor's map pose at the stamp; no ground returns, RCS, multipath or ghosts |
+| `ImuData` (`sensing`) | an inertial measurement (frame `imu`: base_link axes): the specific force [m/s²] (acceleration minus gravity: +9.81 up at rest) and the angular velocity [rad/s] |
+| `GnssFix` (`sensing`) | a position fix (frame `gnss`: the antenna): latitude / longitude [deg] (GRS80 / JGD2011, the world's projection), altitude [m] on the world's height datum, horizontal / vertical 1-sigma [m] |
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |
 | `VehicleParameters` | Autoware VehicleInfo geometry + mass, CoG, yaw inertia, friction, actuator limits |
 | `OccupancyGrid` | row-major `data[iy*width+ix]`, resolution, origin |

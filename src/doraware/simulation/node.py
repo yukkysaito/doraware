@@ -64,6 +64,9 @@ class Bridge:
         self.lens = (int(cam.get("width", 640)), int(cam.get("height", 360)), math.radians(float(cam.get("fov_deg", 75.0))),
                      [float(c) for c in (cam.get("distortion") or [])])   # sensor_lens.py
         self.noise_rng = np.random.default_rng([self.seed, 0x6E015E])
+        self.imu_cfg = dict(sensors.get("imu") or {}) if (sensors.get("imu") or {}).get("enabled") else None
+        self.gnss_cfg = dict(sensors.get("gnss") or {}) if (sensors.get("gnss") or {}).get("enabled") else None
+        self.imu = self.gnss = None                                 # sensor_inertial.py, made with the scene
         # control commands (keyed by stamp); a silent controller is not waited for again
         self.commands: Dict[int, ControlCommand] = {}
         self.cmd: Optional[ControlCommand] = None
@@ -177,6 +180,10 @@ class Bridge:
         if f.operator is not None:                    # controls of the GUI keyboard (manual driving)
             self.rt.send("operator_input", dataclasses.replace(
                 f.operator, header=self.rt.header(t, "operator_input", frame_id="base_link")))
+        if self.imu is not None:                      # the IMU at every published state
+            self.rt.send("imu", self.imu.measure(f.vehicle_state, self.rt.header(t, "imu", frame_id="imu")))
+        if self.coord.planner.is_tick(self.step) and self.gnss is not None:
+            self.rt.send("gnss_fix", self.gnss.measure(f.vehicle_state, self.rt.header(t, "gnss_fix", frame_id="gnss")))
         if self.coord.planner.is_tick(self.step):     # ground truth in the perception contract
             self.rt.send("ground_truth_objects", scene_objects(
                 self.scene, self.rt.header(t, "ground_truth_objects"), self.traffic))
@@ -203,6 +210,19 @@ class Bridge:
             physics_dt=self.coord.dt, collision_count=f.contacts, collision_objects=",".join(f.contact_names),
             step_wall_time=f.step_wall_time, command_timeouts=self.timeouts, max_lockstep_wait=self.max_wait,
             ground_misses=f.ground_misses))
+
+    def _inertial_sensors(self) -> None:
+        """The IMU and GNSS of the run (their own seeded streams), GNSS in the scene's world."""
+        from doraware.simulation.sensor_inertial import Gnss, Imu
+        if self.imu_cfg is not None:
+            self.imu = Imu(self.imu_cfg, np.random.default_rng([self.seed, 0x1B0]))
+        if self.gnss_cfg is not None:
+            origin = (0.0, 0.0, 0.0)
+            if self.scene.world:
+                from doraware.worlds.registry import require_world
+                _, man = require_world(self.scene.world)
+                origin = (man.origin_lat, man.origin_lon, man.origin_height)
+            self.gnss = Gnss(self.gnss_cfg, origin, np.random.default_rng([self.seed, 0x6A55]))
 
     def select_command(self) -> ControlCommand:
         t = self.coord.time_ns(self.step)
@@ -319,6 +339,7 @@ class Bridge:
             if self.shots and unknown:
                 raise ValueError(f"simulation.screenshot_cameras: unknown {unknown}; available {list(self.sim.cameras)}")
             self.traffic = make_traffic(self.scene)
+            self._inertial_sensors()
             self.frame = self.sim.reset(self.scene, self.seed, self.traffic.agents() if self.traffic else None)
             if self.sensing:      # the sensors' first measurements (t = 0): consumers wait for every tick's
                 self.frame = self.sim.step(0, ControlCommand(), None, None, True)

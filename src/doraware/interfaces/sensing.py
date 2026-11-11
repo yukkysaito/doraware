@@ -6,7 +6,7 @@ from enum import IntEnum
 
 import numpy as np
 
-from doraware.interfaces.common import F32Array, Header, Pose, U8Array
+from doraware.interfaces.common import F32Array, Header, Pose, U8Array, Vector3
 
 
 class PointLabel(IntEnum):
@@ -46,6 +46,34 @@ class CameraImage:
 
 
 DEPTH_ENCODING = "depth16_cm_zlib"
+
+
+@dataclass
+class ImuData:
+    """An inertial measurement at ``header.stamp`` (``header.frame_id`` "imu": the axes of
+    base_link, x forward, y left, z up): ``linear_acceleration`` the specific force [m/s^2]
+    (what an accelerometer measures: the acceleration minus gravity, so +9.81 up at rest on
+    level ground) and ``angular_velocity`` [rad/s]. A simulated one is the vehicle's state
+    with a constant bias per run and white noise (``simulation.sensors.imu``)."""
+    header: Header = field(default_factory=Header)
+    linear_acceleration: Vector3 = field(default_factory=Vector3)
+    angular_velocity: Vector3 = field(default_factory=Vector3)
+
+
+@dataclass
+class GnssFix:
+    """A satellite position fix at ``header.stamp`` (``header.frame_id`` "gnss": the antenna):
+    ``latitude`` / ``longitude`` [deg] (GRS80 / JGD2011, the world's geodetic frame) and
+    ``altitude`` [m] (the world's height datum: its origin height plus map z), with the
+    1-sigma ``horizontal_std`` / ``vertical_std`` [m] of the fix. A simulated one is the
+    antenna's true position with white noise (``simulation.sensors.gnss``), through the
+    world's projection (``worlds/geo.py``; a world without a geodetic origin: lat/lon 0)."""
+    header: Header = field(default_factory=Header)
+    latitude: float = 0.0
+    longitude: float = 0.0
+    altitude: float = 0.0
+    horizontal_std: float = 0.0
+    vertical_std: float = 0.0
 
 
 def depth_m(image: CameraImage) -> np.ndarray:

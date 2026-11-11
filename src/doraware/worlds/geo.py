@@ -65,3 +65,22 @@ class LocalProjection:
         dlon = np.radians(np.asarray(lon, dtype=float) - self.origin_lon)
         east, north = _tm(lat, dlon)
         return east, north - self._north0[0]
+
+    def to_geo(self, x, y) -> Tuple[np.ndarray, np.ndarray]:
+        """Map x (east), y (north) [m] (scalars or arrays) -> latitude, longitude [deg]: the
+        inverse of :meth:`to_map` (Newton's method on it, to well below a millimetre)."""
+        x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+        lat = self.origin_lat + np.degrees(y / GRS80_A)
+        lon = self.origin_lon + np.degrees(x / (GRS80_A * math.cos(math.radians(self.origin_lat))))
+        h = 1e-6                                          # [deg] finite difference step
+        for _ in range(4):
+            mx, my = self.to_map(lat, lon)
+            ex, ey = x - mx, y - my
+            ax, ay = self.to_map(lat + h, lon)
+            bx, by = self.to_map(lat, lon + h)
+            j11, j21 = (ax - mx) / h, (ay - my) / h       # d(x, y) / d lat
+            j12, j22 = (bx - mx) / h, (by - my) / h       # d(x, y) / d lon
+            det = j11 * j22 - j12 * j21
+            lat = lat + (j22 * ex - j12 * ey) / det
+            lon = lon + (-j21 * ex + j11 * ey) / det
+        return lat, lon

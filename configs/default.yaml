@@ -209,6 +209,17 @@ simulation:
                                  # simulation/sensor_lens.py: the GUI renders a wider pinhole frame, remapped)
       depth: false               # also sim_bridge/depth_image: per pixel the distance along the optical axis
                                  # (CameraImage, encoding depth16_cm_zlib; interfaces.sensing.depth_m)
+    imu:                         # sim_bridge/imu (ImuData) at every published vehicle state (simulation/sensor_inertial.py)
+      enabled: false
+      accel_noise_std: 0.05      # [m/s^2] white noise, 1 sigma per axis
+      gyro_noise_std: 0.002      # [rad/s]
+      accel_bias_std: 0.02       # [m/s^2] the bias drawn once per run
+      gyro_bias_std: 0.0005      # [rad/s]
+    gnss:                        # sim_bridge/gnss_fix (GnssFix) at timing.planner_hz, through the world's projection
+      enabled: false
+      mount: [0.0, 0.0, 1.5]     # [m] base_link x, y, z of the antenna
+      horizontal_std: 0.5        # [m] 1 sigma, east and north each
+      vertical_std: 1.0          # [m]
   traffic:                       # NPC vehicles and pedestrians of worlds with a lane graph (simulation/traffic)
     vehicles: null               # null = the world's default (its definition's `traffic`), 0 = none
     pedestrians: null
