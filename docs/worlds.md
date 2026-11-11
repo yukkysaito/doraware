@@ -236,7 +236,10 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   along the street, in one of five colours per light) and the bollards (stainless, a domed cap, two
   reflective bands), the entrances and the house doors. Without them the GUI draws simple poles and
   posts (and no banners or doors).
-* **Trees** (GUI): a dense darker core and leaf cards round it, the leaves cut out by a shader
+* **Trees** (GUI): clumps of leaves at the ends of tapered main branches (a ginkgo narrow and
+  upright, a zelkova a wide vase from a fork, a cherry low and spreading, a pine in loose layers;
+  three crown shapes per kind, taken by position; gaps between the clumps let the sky through), each
+  clump a dense darker core with leaf cards round it, the leaves cut out by a shader
   (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
   bounced off streets and walls) to SSAO, SSIL and SSR.
 * **Display** (GUI only): without the car models, passenger cars (the ego and the traffic's sedans,

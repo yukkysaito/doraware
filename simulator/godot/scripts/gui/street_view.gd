@@ -183,12 +183,16 @@ static func _mat(c: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:
 
 
 ## --------------------------------------------------------------- trees
+const TREE_VARIANTS := 3     # crown shapes per kind (a tree takes one by its position)
+
+
 func _build_trees(trees: Array) -> void:
 	var by_kind := {}
 	for t in trees:
-		if not by_kind.has(str(t[2])):
-			by_kind[str(t[2])] = []
-		by_kind[str(t[2])].append(t)
+		var key := "%s/%d" % [str(t[2]), _tree_variant(t)]
+		if not by_kind.has(key):
+			by_kind[key] = []
+		by_kind[key].append(t)
 	var bark := _mat(Color(0.28, 0.24, 0.20), 0.95)
 	var pit := _mat(Color(0.16, 0.13, 0.10), 1.0)
 	var crown_mat := ShaderMaterial.new()
@@ -200,9 +204,10 @@ func _build_trees(trees: Array) -> void:
 	lsh.code = LEAF_SHADER
 	leaf_mat.shader = lsh
 	var pits := []
-	for kind in by_kind:
-		var list: Array = by_kind[kind]
-		var spec := _tree_spec(kind)
+	for key in by_kind:
+		var list: Array = by_kind[key]
+		var kind: String = key.get_slice("/", 0)
+		var spec := _tree_spec(kind, key.get_slice("/", 1).to_int())
 		var trunk := CylinderMesh.new()
 		trunk.top_radius = spec.trunk_r * 0.7
 		trunk.bottom_radius = spec.trunk_r
@@ -210,7 +215,8 @@ func _build_trees(trees: Array) -> void:
 		trunk.radial_segments = 8
 		trunk.rings = 1
 		_multi(trunk, bark, list, Vector3(0, (spec.trunk_h + 1.0) / 2.0 + KERB, 0), false)
-		var crown := _crown(kind, spec)
+		_multi(_branches(spec), bark, list, Vector3(0, KERB, 0), false)
+		var crown := _crown(key, spec)
 		crown.surface_set_material(0, crown_mat)        # the dense inside
 		crown.surface_set_material(1, leaf_mat)         # leaf cards round it
 		_multi(crown, null, list, Vector3(0, KERB, 0), true, spec.colors)
@@ -220,35 +226,98 @@ func _build_trees(trees: Array) -> void:
 	_multi(pit_mesh, pit, pits, Vector3(0, KERB + 0.006, 0), false, [], true)
 
 
-func _tree_spec(kind: String) -> Dictionary:
+static func _tree_variant(t: Array) -> int:
+	return int(absf(floor(float(t[0]) * 0.731 + float(t[1]) * 1.379))) % TREE_VARIANTS
+
+
+## A kind's trunk, colours and crown: clumps of leaves ([x, y, z, r], tree frame, y up) at the
+## ends of its main branches, placed per variant (seeded): a ginkgo narrow and upright, a
+## zelkova a wide vase, a cherry low and spreading, a pine in loose layers; gaps between the
+## clumps let the sky through, as in a real crown.
+func _tree_spec(kind: String, variant: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash("%s/%d" % [kind, variant])
+	var blobs := []
 	match kind:
-		"ginkgo":
-			return {"trunk_h": 3.2, "trunk_r": 0.17, "colors": [Color(0.42, 0.62, 0.16), Color(0.50, 0.66, 0.18)],
-				"blobs": [[0, 4.4, 0, 2.1], [0, 6.2, 0, 1.75], [0, 7.8, 0, 1.3], [0, 9.1, 0, 0.8], [0.6, 5.3, 0.4, 1.4],
-					[-0.5, 6.8, -0.4, 1.2]]}
-		"cherry":
-			return {"trunk_h": 2.2, "trunk_r": 0.2, "colors": [Color(0.30, 0.50, 0.15), Color(0.36, 0.55, 0.20)],
-				"blobs": [[1.6, 4.0, 0.6, 1.9], [-1.4, 4.2, -0.8, 1.8], [0.3, 4.9, -1.5, 1.7], [-0.4, 4.6, 1.5, 1.7],
-					[0, 5.4, 0, 2.0]]}
-		"pine":
-			return {"trunk_h": 3.0, "trunk_r": 0.2, "colors": [Color(0.12, 0.28, 0.12), Color(0.16, 0.30, 0.14)],
-				"blobs": [[0.8, 4.4, 0.2, 1.3], [-0.9, 5.4, -0.4, 1.4], [0.3, 6.6, 0.8, 1.2], [-0.2, 7.5, -0.5, 1.0]]}
-		_:
-			return {"trunk_h": 2.8, "trunk_r": 0.22, "colors": [Color(0.22, 0.42, 0.12), Color(0.28, 0.46, 0.15)],
-				"blobs": [[0, 6.0, 0, 2.6], [1.7, 5.0, 0.8, 1.9], [-1.6, 5.2, -0.7, 1.9], [0.6, 5.3, -1.8, 1.8],
-					[-0.7, 4.9, 1.7, 1.8], [0.2, 7.4, 0.3, 1.8]]}
+		"ginkgo":            # columnar: a leader with short side branches up its length
+			var h := 3.2
+			for k in 9:              # overlapping clumps round the leader, narrowing to the top
+				var y := 4.0 + k * 0.7 + rng.randf_range(-0.15, 0.15)
+				var spread := 0.8 * (1.0 - k / 10.0) + 0.15
+				var a := rng.randf() * TAU
+				blobs.append([cos(a) * spread, y, sin(a) * spread, rng.randf_range(1.05, 1.3) * (1.25 - k * 0.09)])
+			blobs.append([0, 10.2 + rng.randf_range(-0.2, 0.2), 0, 0.6])
+			return {"trunk_h": h, "trunk_r": 0.17, "colors": [Color(0.42, 0.62, 0.16), Color(0.50, 0.66, 0.18)],
+				"blobs": blobs, "fork": h}
+		"cherry":            # low, wide and spreading from a short trunk
+			var h := 2.0
+			for k in 7:
+				var a := TAU * k / 7.0 + rng.randf_range(-0.3, 0.3)
+				var d := rng.randf_range(1.8, 2.8)
+				blobs.append([cos(a) * d, 4.0 + rng.randf_range(-0.3, 0.6), sin(a) * d, rng.randf_range(1.1, 1.5)])
+			blobs.append([0, 5.3, 0, 1.6])
+			return {"trunk_h": h, "trunk_r": 0.2, "colors": [Color(0.30, 0.50, 0.15), Color(0.36, 0.55, 0.20)],
+				"blobs": blobs, "fork": h}
+		"pine":              # loose layers on a leaning trunk
+			var h := 3.0
+			for k in 5:
+				var a := rng.randf() * TAU
+				var d := rng.randf_range(0.6, 1.5)
+				blobs.append([cos(a) * d, 4.2 + k * 0.9, sin(a) * d, rng.randf_range(0.8, 1.2) * (1.1 - k * 0.08)])
+			return {"trunk_h": h, "trunk_r": 0.2, "colors": [Color(0.12, 0.28, 0.12), Color(0.16, 0.30, 0.14)],
+				"blobs": blobs, "fork": h}
+		_:                   # zelkova (欅): a vase, branches fanning up and out from a fork
+			var h := 2.8
+			for k in 8:
+				var a := TAU * k / 8.0 + rng.randf_range(-0.35, 0.35)
+				var d := rng.randf_range(1.6, 2.6)
+				blobs.append([cos(a) * d, rng.randf_range(5.6, 7.0), sin(a) * d, rng.randf_range(1.2, 1.6)])
+			for k in 3:
+				var a := rng.randf() * TAU
+				blobs.append([cos(a) * 0.7, rng.randf_range(7.2, 8.0), sin(a) * 0.7, rng.randf_range(1.2, 1.5)])
+			return {"trunk_h": h, "trunk_r": 0.22, "colors": [Color(0.22, 0.42, 0.12), Color(0.28, 0.46, 0.15)],
+				"blobs": blobs, "fork": h}
+
+
+## The main branches: tapered from the trunk's fork to each clump (most of the way in, so
+## they show between the clumps and below the crown).
+func _branches(spec: Dictionary) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := Vector3(0, float(spec.fork), 0)
+	for b in spec.blobs:
+		var tip := Vector3(b[0], b[1], b[2])
+		tip = base + (tip - base) * 0.8
+		var axis := tip - base
+		if axis.length() < 0.5:
+			continue
+		var r0 := float(spec.trunk_r) * 0.5
+		var r1 := r0 * 0.35
+		var u := axis.cross(Vector3.UP if absf(axis.normalized().y) < 0.95 else Vector3.RIGHT).normalized()
+		var v := axis.cross(u).normalized()
+		var sides := 5
+		for k in sides:
+			var a0 := TAU * k / sides
+			var a1 := TAU * (k + 1) / sides
+			var d0 := u * cos(a0) + v * sin(a0)
+			var d1 := u * cos(a1) + v * sin(a1)
+			var q := [base + d0 * r0, base + d1 * r0, tip + d1 * r1, tip + d0 * r1]
+			for i in [0, 1, 2, 0, 2, 3]:
+				st.set_normal((d0 if i in [0, 3] else d1))
+				st.add_vertex(q[i])
+	return st.commit()
 
 
 ## A crown: noisy spheres merged into one mesh (the dense, darker inside; vertex colours
 ## varied per vertex) and leaf cards round them (surface 1: LEAF_SHADER cuts the leaves out).
-func _crown(kind: String, spec: Dictionary) -> ArrayMesh:
+func _crown(key: String, spec: Dictionary) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var noise := FastNoiseLite.new()
-	noise.seed = kind.hash() & 0xffff
+	noise.seed = key.hash() & 0xffff
 	noise.frequency = 0.9
 	var rng := RandomNumberGenerator.new()
-	rng.seed = kind.hash()
+	rng.seed = key.hash()
 	for b in spec.blobs:
 		var c := Vector3(b[0], b[1], b[2])
 		var r := float(b[3])
