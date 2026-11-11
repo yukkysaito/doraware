@@ -5,6 +5,7 @@ among parked cars and with the town's traffic and pedestrians around the lot.
     P1  reverse into a free bay of the lot's lower row, parked cars on both sides
     P2  reverse into a free bay of the opposite row
     P3  a tight gap: both neighbouring bays taken, cars across the aisle too
+    TP-<n>  random (seeded by n): a bay of either row of any aisle, 30-100 % of the bays taken
 
 The parked cars are stationary actors (car models in the GUI, ground truth objects,
 collisions) and occupied cells of the planner's grid; so is everything outside the
@@ -53,18 +54,36 @@ def lot_geometry():
     return lot, bays, rows, aisles, BAY, AISLE
 
 
+def random_scene(k: int) -> Tuple[str, int, int, int, float]:
+    """Random scene ``TP-<k>`` (seeded by k): a bay of either row of any aisle, far enough along
+    the row for the start 11 m before it, among 30-100 % of the bays taken (100 %: the tight gap)."""
+    rng = random.Random(1_000_003 * k + 101)
+    row, aisle_k, bay_k = rng.randrange(2), rng.randrange(4), rng.randint(5, 22)
+    taken = min(rng.uniform(0.3, 1.1), 1.0)
+    side = "lower" if row == 0 else "upper"
+    return (f"Reverse into bay {bay_k} of the {side} row of aisle {aisle_k} ({taken:.0%} taken)", row, aisle_k, bay_k,
+            taken)
+
+
 class TownParkingScenarios:
-    """Scenario source ``town_parking``. Suites: ``fixed`` / ``all`` (P1-P3)."""
+    """Scenario source ``town_parking``. Suites: ``fixed`` (P1-P3), ``random`` (``TP-000`` ...,
+    seeded random bays and neighbours) and ``all``."""
 
     def suite(self, name: str, n_random: int = 0) -> List[str]:
-        if name not in ("fixed", "all") or n_random:
-            raise ValueError("town parking scenarios: suites 'fixed' and 'all', no random scenes")
-        return sorted(SCENES)
+        if name not in ("fixed", "random", "all"):
+            raise ValueError("town parking scenarios: suites 'fixed', 'random' and 'all'")
+        out = sorted(SCENES) if name in ("fixed", "all") else []
+        if name in ("random", "all") or n_random:
+            out += [f"TP-{k:03d}" for k in range(n_random or 20)]
+        return out
 
     def build(self, scenario_id: str, seed: int, cfg: dict) -> ScenarioBundle:
-        if scenario_id not in SCENES:
-            raise ValueError(f"unknown town parking scenario {scenario_id!r}; available: {sorted(SCENES)}")
-        title, row, aisle_k, bay_k, taken = SCENES[scenario_id]
+        if scenario_id.startswith("TP-") and scenario_id[3:].isdigit():
+            title, row, aisle_k, bay_k, taken = random_scene(int(scenario_id[3:]))
+        elif scenario_id in SCENES:
+            title, row, aisle_k, bay_k, taken = SCENES[scenario_id]
+        else:
+            raise ValueError(f"unknown town parking scenario {scenario_id!r}; available: {sorted(SCENES)}, TP-<n>")
         d = load_definition(WORLD)
         directory, manifest = require_world(WORLD)
         lot, bays, rows, aisles, bay_size, _ = lot_geometry()

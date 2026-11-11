@@ -765,7 +765,10 @@ pipeline (path planner, trajectory generation, MPC) reverses into a free bay of 
 parked cars (stationary actors: car models, ground truth, collisions; occupied cells of the planner's
 grid, as is everything outside the lot), with the town's traffic and pedestrians around the lot.
 P1 and P2 take a bay in either row, P3 a tight gap between two parked cars; all three reach the bay
-(position errors 3 to 30 mm, yaw errors 0.03 to 0.21 deg; `tests/e2e` runs P3).
+(position errors 3 to 30 mm, yaw errors 0.03 to 0.21 deg; `tests/e2e` runs P3). The random suite
+(`--suite random --random <n>`, `TP-000` ...) seeds a bay of either row of any aisle among 30-100 % of
+the bays taken: the first 20 all reach the bay (position errors 1 to 30 mm, yaw errors 0.02 to
+0.23 deg; 2026-11-12).
 
 ```bash
 doraware run --config configs/town_parking.yaml --scenario P3 --gui

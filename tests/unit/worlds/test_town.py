@@ -409,7 +409,8 @@ def test_town_parking_scenes_have_a_free_goal_bay_among_parked_cars(tmp_path, mo
     cfg = load_config(path="configs/town_parking.yaml")
     src = TownParkingScenarios()
     assert src.suite("fixed") == ["P1", "P2", "P3"]
-    for sid in src.suite("fixed"):
+    assert src.suite("random", 3) == ["TP-000", "TP-001", "TP-002"] and src.suite("all", 1)[-1] == "TP-000"
+    for sid in src.suite("fixed") + src.suite("random", 10):        # (random: seeded bays and neighbours)
         b = src.build(sid, 42, cfg)
         g = b.request.map
         occ = np.asarray(g.data).reshape(g.height, g.width) > 0
@@ -419,10 +420,10 @@ def test_town_parking_scenes_have_a_free_goal_bay_among_parked_cars(tmp_path, mo
             return not occ[i, j]
         s, goal = b.request.start, b.request.goal
         assert free(s.x, s.y) and free(goal.x, goal.y)
-        assert len(b.scene.actor_id) > 10 and b.scene.world == "town"
+        assert len(b.scene.actor_id) > (10 if sid.startswith("P") else 0) and b.scene.world == "town"   # (TP: from 30 %)
         parked = np.stack([b.scene.waypoint_x, b.scene.waypoint_y], 1)
         assert np.min(np.hypot(*(parked - [goal.x, goal.y]).T)) > 2.0        # nobody in the goal bay
-        assert 0.1 < occ.mean() < 0.5
+        assert (0.1 if sid.startswith("P") else 0.02) < occ.mean() < 0.5
 
 
 def test_random_town_routes_are_seeded_and_drivable(tmp_path, monkeypatch):
