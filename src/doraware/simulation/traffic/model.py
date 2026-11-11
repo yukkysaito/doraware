@@ -36,6 +36,11 @@ Passengers: a pedestrian (not a cyclist) walking a sidewalk past a bus stop wait
 stands at the stop and gets off at a later stop it serves (one person every ``BOARD_STEP``);
 aboard, it is not in the world (``aboard``: no ground truth, its body under the ground).
 
+Doors: a pedestrian walking a sidewalk past a building's door (``Walkways.doors``, within
+``DOOR_REACH`` of the walking line) goes in ``ENTER_P`` of the time: it walks over to the door and
+is inside (out of the world, like a passenger) for ``INSIDE``, then comes out, walks back to the
+walking line and on.
+
 Pedestrians (a tenth of them cyclists: faster, riding on the sidewalks as in Japan, by
 the same rules) walk the sidewalks, cross at crosswalks only on the walk signal (with
 time left to cross) and when no vehicle is on the crosswalk, keep to their side,
@@ -105,7 +110,10 @@ BUS_RIDERS = 0.3          # a pedestrian walking past a bus stop waits for the b
 BUS_PATIENCE = 240.0      # [s] then it walks on
 BOARD_STEP = 1.2          # [s] one passenger on or off the bus this often (after the doors open)
 DOOR_AHEAD = 2.5          # [m] a bus's door ahead of its middle (where the stop is on the sidewalk)
-HIDDEN_Z = -50.0          # [m] a passenger's body while aboard: under the ground
+HIDDEN_Z = -50.0          # [m] the body of a pedestrian out of the world (aboard, inside): under the ground
+ENTER_P = 0.12            # a pedestrian walking a sidewalk with a door ahead goes in this share of the time
+INSIDE = (20.0, 120.0)    # [s] inside a building
+DOOR_REACH = 8.0          # [m] doors farther from a sidewalk's walking line are not used
 TAXI_STOP_P = 0.2         # a taxi stops at the kerb on this share of the kerb lanes it can
 TAXI_DWELL = (8.0, 15.0)  # [s] standing there (passengers on or off)
 TAXI_LANE = 50.0          # [m] kerb lanes at least this long (the stop mid-block, below)
@@ -214,6 +222,15 @@ class Pedestrian:
     stop_wait: float = 0.0         # [s] waiting there so far
     aboard: int = -1               # the bus (vehicle id) it rides, -1: on foot
     from_stop: int = -1            # the stop it boarded at (it gets off at another)
+    door: int = -1                 # the door (index) it walks to and goes in at
+    indoor: int = 0                # 0 out, 1 walking to the door, 2 inside, 3 walking out
+    door_t: float = 0.0            # [s] walking to or from the door so far
+    out_at: float = 0.0            # [s] when it comes out again
+
+    @property
+    def hidden(self) -> bool:
+        """Out of the world: aboard a bus or inside a building."""
+        return self.aboard >= 0 or self.indoor == 2
 
 
 def _same_way(a, b) -> bool:
@@ -251,6 +268,10 @@ class TrafficModel:
         for k, st in enumerate(self._bus_stops):
             self._edge_stops.setdefault(st[1], []).append(k)
         self._last_board: Dict[int, float] = {}      # bus id -> when a passenger last got on or off
+        self._doors = self._door_points()            # [sidewalk edge, its s, the door's front (x, y)]
+        self._edge_doors: Dict[int, List[int]] = {}
+        for k, d in enumerate(self._doors):
+            self._edge_doors.setdefault(d[0], []).append(k)
         bikes = round(vehicles * ROAD_CYCLISTS) if self._kerb else 0   # among the vehicles
         self._spawn_vehicles(vehicles - bikes, ego)
         self._spawn_road_cyclists(bikes, ego, random.Random(seed * 1_000_003 + 29))
@@ -386,7 +407,7 @@ class TrafficModel:
             self._extend_route(v, LOOKAHEAD + v.length / 2)
             self._decide_yellow(v, t)
         on_cw: Dict[int, List[Pedestrian]] = {}
-        walking = [p for p in self.pedestrians if p.aboard < 0]     # (passengers aboard a bus are not out)
+        walking = [p for p in self.pedestrians if not p.hidden]     # (not aboard a bus or inside)
         for p in walking:
             e = self.net.walkways.edges[p.edge]
             if e["kind"] == "crosswalk" and not p.waiting:
@@ -413,6 +434,13 @@ class TrafficModel:
         for p, sp in zip(walking, ped_v):
             self._walk(p, sp, dt, t + dt)
         self._passengers(t + dt)
+        for p in self.pedestrians:                   # inside long enough: out of the door again
+            if p.indoor == 2 and t + dt >= p.out_at:
+                d = self._doors[p.door]
+                p.indoor, p.door_t = 3, 0.0
+                p.forward = random.Random(p.id * 7919 + int((t + dt) * 20)).random() < 0.5
+                p.s = d[1] if p.forward else self.net.walkways.edges[d[0]]["s"][-1] - d[1]
+                p.waiting, p.detour, p.detour_goal, p.blocked_since = False, 0.0, 0.0, None
         self.t = t + dt
 
     # ------------------------------------------------------------------ vehicles
@@ -901,7 +929,7 @@ class TrafficModel:
     def _ped_speed(self, p: Pedestrian, same_edge: List[Pedestrian], ego: Optional[Ego], t: float) -> float:
         w = self.net.walkways
         e = w.edges[p.edge]
-        if p.at_bus_stop:
+        if p.at_bus_stop or p.indoor:
             return 0.0
         if p.waiting:
             if self._can_cross(e, p, ego, t):
@@ -925,8 +953,8 @@ class TrafficModel:
         elif ego is not None and self._ego_ahead(p, 1.6, ego):   # e.g. a car in a driveway
             return 0.0
         for q in same_edge:                                 # a slower pedestrian just ahead on the same side
-            if q is p or q.at_bus_stop or abs(q.offset - p.offset) > 0.45:
-                continue                                    # (those waiting for a bus stand aside)
+            if q is p or q.at_bus_stop or q.indoor or abs(q.offset - p.offset) > 0.45:
+                continue                                    # (those waiting for a bus stand aside, ...)
             gap = q.s - p.s
             if 0.0 < gap < 1.6:
                 v = min(v, q.v if gap > 0.9 else 0.0)
@@ -936,6 +964,12 @@ class TrafficModel:
                 p.at_bus_stop, p.stop_wait = True, 0.0
                 return 0.0
             v = min(v, max(rem * 1.5, 0.2))                 # slowing to a stop there
+        if p.door >= 0 and self._doors[p.door][0] == p.edge:
+            rem = self._door_s(p) - p.s
+            if rem <= 0.05:
+                p.indoor, p.door_t = 1, 0.0                 # turning off to the door
+                return 0.0
+            v = min(v, max(rem * 1.5, 0.3))
         return v
 
     def _detour(self, p: Pedestrian, e: dict, ego: Optional[Ego]) -> float:
@@ -1008,6 +1042,9 @@ class TrafficModel:
 
     def _walk(self, p: Pedestrian, v: float, dt: float, t: float) -> None:
         w = self.net.walkways
+        if p.indoor in (1, 3):                            # between the walking line and a door
+            self._door_walk(p, dt, t)
+            return
         if p.at_bus_stop:                                 # waiting for the bus, aside and facing the road
             p.stop_wait += dt
             p.v, p.yaw_rate = 0.0, 0.0
@@ -1041,11 +1078,16 @@ class TrafficModel:
             p.waiting = ne["kind"] == "crosswalk"
             p.detour_goal = 0.0                         # back to the walking line, at walking pace
             p.blocked_since = None
-            p.bus_stop = -1
+            p.bus_stop, p.door = -1, -1
+            pick = random.Random(p.id * 7919 + int(t * 20))
             if not p.bike and nxt in self._edge_stops:   # a bus stop along it: wait for the bus there?
                 ahead = [k for k in self._edge_stops[nxt] if self._stop_s(p, k) > 1.0]
-                if ahead and random.Random(p.id * 7919 + int(t * 20)).random() < BUS_RIDERS:
+                if ahead and pick.random() < BUS_RIDERS:
                     p.bus_stop = ahead[0]
+            if not p.bike and p.bus_stop < 0 and nxt in self._edge_doors:   # a door along it: go in?
+                ahead = [k for k in self._edge_doors[nxt] if self._door_s(p, k) > 1.0]
+                if ahead and pick.random() < ENTER_P:
+                    p.door = pick.choice(ahead)
         old_yaw = p.pose[2]
         p.pose = self._ped_pose(p)
         p.z = self._ped_z(p)
@@ -1080,6 +1122,58 @@ class TrafficModel:
                 spot = best[3] + to_road / max(float(np.hypot(*to_road)), 1e-9) * 1.0
                 out.append(((ln.id, st), best[1], best[2], (float(spot[0]), float(spot[1]), face)))
         return out
+
+    def _door_points(self):
+        """Each door near a sidewalk: the sidewalk edge whose walking line passes it (within
+        DOOR_REACH), the arc length there and the point just in front of the door."""
+        out = []
+        w = self.net.walkways
+        side = [k for k, e in enumerate(w.edges) if e["kind"] == "sidewalk"]
+        for x, y, ox, oy in w.doors:
+            front = np.array([x + ox * 0.4, y + oy * 0.4])
+            best = None
+            for k in side:
+                pts = w.edges[k]["points"]
+                seg = np.diff(pts, axis=0)
+                lens = np.maximum(np.einsum("ij,ij->i", seg, seg), 1e-12)
+                f = np.clip(np.einsum("ij,ij->i", front - pts[:-1], seg) / lens, 0.0, 1.0)
+                d = np.hypot(*(pts[:-1] + seg * f[:, None] - front).T)
+                i = int(np.argmin(d))
+                if best is None or d[i] < best[0]:
+                    best = (float(d[i]), k, float(w.edges[k]["s"][i] + f[i] * math.sqrt(lens[i])))
+            if best is not None and best[0] <= DOOR_REACH:
+                out.append((best[1], best[2], (float(front[0]), float(front[1]))))
+        return out
+
+    def _door_s(self, p: Pedestrian, k: int = -1) -> float:
+        """The arc length (in its walking direction) on its edge where door ``k`` (default: its own) is."""
+        d = self._doors[p.door if k < 0 else k]
+        return d[1] if p.forward else self.net.walkways.edges[d[0]]["s"][-1] - d[1]
+
+    def _door_walk(self, p: Pedestrian, dt: float, t: float) -> None:
+        """From the walking line to its door (then inside for INSIDE), or back (then on)."""
+        wx, wy, wyaw = self._ped_pose(p)
+        fx, fy = self._doors[p.door][2]
+        dist = math.hypot(fx - wx, fy - wy)
+        p.door_t += dt
+        f = min(p.door_t * p.v_des / max(dist, 1e-6), 1.0)
+        old_yaw = p.pose[2]
+        if p.indoor == 1:
+            p.pose = (wx + (fx - wx) * f, wy + (fy - wy) * f, math.atan2(fy - wy, fx - wx))
+        else:
+            out = math.atan2(wy - fy, wx - fx)
+            g = max(f - 0.6, 0.0) / 0.4                       # turning into the walking direction at the end
+            p.pose = (fx + (wx - fx) * f, fy + (wy - fy) * f,
+                      out + ((wyaw - out + math.pi) % (2 * math.pi) - math.pi) * g)
+        p.v = p.v_des if f < 1.0 else 0.0
+        p.z = self._ped_z(p)
+        p.yaw_rate = ((p.pose[2] - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt
+        if f >= 1.0:
+            if p.indoor == 1:                                 # in
+                p.indoor, p.v, p.yaw_rate = 2, 0.0, 0.0
+                p.out_at = t + random.Random(p.id * 104729 + int(t * 20)).uniform(*INSIDE)
+            else:                                             # back on the walking line
+                p.indoor, p.door, p.v = 0, -1, p.v_des
 
     def _stop_s(self, p: Pedestrian, k: int = -1) -> float:
         """The arc length (in its walking direction) of bus stop ``k`` (default: its own) on its edge."""
@@ -1135,7 +1229,7 @@ class TrafficModel:
         """Poses now (``signals``: with the signal states)."""
         veh = np.array([[*v.pose, v.v, (1 if v.a < -0.6 or v.v < 0.05 else 0) | (v.indicator << 1)]
                         for v in self.vehicles], dtype=float).reshape(-1, 5)
-        ped = np.array([[*p.pose, p.v, HIDDEN_Z if p.aboard >= 0 else p.z] for p in self.pedestrians],
+        ped = np.array([[*p.pose, p.v, HIDDEN_Z if p.hidden else p.z] for p in self.pedestrians],
                        dtype=float).reshape(-1, 5)
         return TrafficFrame(veh, ped, self.signal_states() if signals else {})
 
@@ -1163,10 +1257,10 @@ class TrafficModel:
 
     def objects(self) -> Dict[str, np.ndarray]:
         """Ground truth of every vehicle and pedestrian out in the world (box centres, map frame;
-        not the passengers aboard a bus): the fields of ``PerceivedObjects`` (ids: vehicles 0..,
+        not the passengers aboard a bus nor those inside a building): the fields of ``PerceivedObjects`` (ids: vehicles 0..,
         pedestrians after them)."""
         vs = self.vehicles
-        ps = [p for p in self.pedestrians if p.aboard < 0]
+        ps = [p for p in self.pedestrians if not p.hidden]
         n = len(vs) + len(ps)
         out = {k: np.zeros(n) for k in ("x", "y", "z", "yaw", "length", "width", "height", "velocity_x",
                                         "velocity_y", "yaw_rate")}

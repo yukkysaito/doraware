@@ -10,7 +10,8 @@
 * Signal plans: fixed cycles; :meth:`Signals.vehicle` and :meth:`Signals.pedestrian`
   give the state of a group at a sim time.
 * Walkways: nodes and polyline edges (sidewalks and crosswalks), the stretches of
-  each edge on the raised sidewalk (``raised``, at ``kerb`` height) and how busy it is.
+  each edge on the raised sidewalk (``raised``, at ``kerb`` height) and how busy it is;
+  the buildings' doors (``doors``) the pedestrians go in and out of.
 """
 from __future__ import annotations
 
@@ -135,6 +136,7 @@ class Walkways:
     edges: List[dict]                  # a, b, kind, crosswalk, points (m, 2), s (m,)
     at_node: Dict[int, List[int]]      # node -> edges
     kerb: float = 0.0                  # [m] height of the raised stretches (sidewalks) above the road
+    doors: List[Tuple[float, float, float, float]] = field(default_factory=list)   # [x, y, ox, oy]: facing out
 
 
 @dataclass
@@ -221,6 +223,7 @@ def parse_network(d: dict) -> TrafficNetwork:
                       "weight": float(e.get("weight", 1.0))})
         at_node.setdefault(int(e["a"]), []).append(k)
         at_node.setdefault(int(e["b"]), []).append(k)
-    walk = Walkways(np.asarray(w["nodes"], float).reshape(-1, 2), edges, at_node, float(w.get("kerb", 0.0)))
+    walk = Walkways(np.asarray(w["nodes"], float).reshape(-1, 2), edges, at_node, float(w.get("kerb", 0.0)),
+                    [tuple(float(v) for v in d) for d in w.get("doors", [])])
     return TrafficNetwork(str(d.get("drive_side", "left")), lanes, Signals(groups), crosswalks, walk,
                           {int(r["junction"]): int(r["capacity"]) for r in d.get("roundabouts", [])})

@@ -116,7 +116,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   connectors with their zones (centre lines closer than 3.2 m; two turns, which a long vehicle's body
   sweeps out of, closer than 3.8 m unless they pass side by side in opposite directions), the
   roundabouts' capacities, where connectors cross crosswalks, and the pedestrians' walkways
-  (a loop along every sidewalk, joined by the crosswalks; how busy each block is).
+  (a loop along every sidewalk, joined by the crosswalks; how busy each block is; the buildings' doors).
 
 ### Traffic
 
@@ -154,7 +154,10 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   aside from the walking line and facing the road (for 4 minutes at most, then they walk on); at a bus
   standing at the stop, the passengers who got on at another stop get off first, then those waiting
   get on, one every 1.2 s. Aboard, a passenger is out of the world: no ground truth, its body under
-  the ground (`HIDDEN_Z`). Taxis drop
+  the ground (`HIDDEN_Z`). People go in and out of the buildings: a pedestrian walking a sidewalk
+  past a door (an urban entrance or a house's front door within 8 m of the walking line,
+  `traffic.json` walkways `doors`) goes in 12 % of the time, walks over to the door, is inside for
+  20-120 s (out of the world like a passenger), then comes out and walks on. Taxis drop
   off and pick up at the kerb: on a fifth of the kerb lanes they enter that are at least 50 m long
   and have no bus stop, they stop mid-block (20 m past the lane's start to 25 m before its end) for
   8-15 s, pulled over to the kerb with their hazard lights on (the kerb-side indicator on the way
@@ -183,13 +186,13 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   stands on nor walk into an ego vehicle standing in the driveway, road cyclists keep to the kerb
   edge below their speed and are passed, taxis stand at the kerb mid-block with their hazards on and
   drive on, passengers get off a bus at its stop before those waiting there get on (aboard, they
-  have no ground truth), and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
+  have no ground truth), a pedestrian walks into a building, stays inside and comes out again, and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
-  contacts, 0 red light runs, with 1, 4 and 2 `deadlock_breaks`; 11, 7 and 9 passes of a road
-  cyclist; 6, 28 and 7 passengers boarding a bus (0, 10 and 6 getting off); the longest standstill
-  of a vehicle was 52, 49 and 38 s (dense traffic queues through more than one signal cycle; the
-  52 s: a far turner yielding to a slow oncoming stream through its whole green, then waiting at
-  its red).
+  contacts, 0 red light runs, with 1, 4 and 2 `deadlock_breaks`; 10, 11 and 9 passes of a road
+  cyclist; 1, 25 and 8 passengers boarding a bus (0, 10 and 6 getting off); 237, 250 and 140 people
+  going into a building; the longest standstill of a vehicle was 51, 56 and 43 s (dense traffic
+  queues through more than one signal cycle; the 56 s: a truck first at its stop line waiting through
+  its green for room in its crawling exit lane, then at its red).
 * **Photo textures and models** (optional, `doraware world assets`: CC0 PBR maps and prop models from
   Poly Haven listed in `data/textures.yaml`, downloaded into `$DORAWARE_CACHE_DIR/textures` and
   `/models`, never into the repository; fire hydrants, air conditioner units and the park's bins are
@@ -281,7 +284,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
 | Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, taxis, box trucks and city buses modelled in Blender (with Blender; else lofted procedural bodies and boxes); scooters with riders; cyclists on the sidewalks and on the kerb lanes of the four-lane roads, parked bicycles |
 | Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |
-| NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes, buses serving their stops with passengers waiting, boarding and getting off, taxis stopping at the kerb with their hazards on, cyclists at the kerb that the traffic passes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
+| NPC behaviour | Traffic Manager (autopilot) and AI walkers | a deterministic model in Python: IDM, signals, junction priority, yielding to pedestrians and the ego, lane changes, buses serving their stops with passengers waiting, boarding and getting off, people going in and out of the buildings, taxis stopping at the kerb with their hazards on, cyclists at the kerb that the traffic passes; walkers that cross on the walk signal and stop for vehicles; invariants tested |
 | Weather / time | sun angle, clouds, rain, puddles, fog, wetness, wind | day / evening / night, clear / cloudy / rain (wet roads, reflections) |
 | Sensors | RGB, depth, segmentation cameras, LiDAR, semantic LiDAR, radar, GNSS, IMU, DVS, optical flow | RGB camera (GUI; pixel noise), LiDAR with range noise and dropout, radar (range, angles, range rate; noise, dropout), ground truth objects and signal states |
 | Determinism | synchronous mode; the Traffic Manager is deterministic with a seed | lockstep simulation, a seeded traffic model and sensors: a run repeats exactly |

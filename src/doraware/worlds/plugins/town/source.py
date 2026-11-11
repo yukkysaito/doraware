@@ -72,6 +72,13 @@ MATERIALS = {
 }
 
 
+def walkway_doors(doors) -> list:
+    """The buildings' doors for the pedestrians (``traffic.json`` walkways ``doors``): [x, y, ox, oy],
+    the door on its wall and (ox, oy) the way it faces (out to the street)."""
+    return [[round(float(x), 3), round(float(y), 3), round(float(uy), 4), round(float(-ux), 4)]
+            for x, y, ux, uy, _ in doors]
+
+
 def bus_stop_lanes(net, bus_stops) -> dict:
     """Each bus stop on the road lane nearest it (the kerb-side lane of that side): lane id ->
     the arc lengths of its stops."""
@@ -159,7 +166,9 @@ class TownSource:
                                  "holes": [[list(c) for c in h.coords[:-1]] for h in g.interiors]})
         (out_dir / "surfaces.json").write_text(json.dumps({"frame": "map", "polygons": surfaces}), encoding="utf-8")
         stops = bus_stop_lanes(net, furniture["bus_stops"])
-        (out_dir / "traffic.json").write_text(json.dumps(to_json(net, layout.walkways_json(), stops)), encoding="utf-8")
+        walkways = layout.walkways_json()
+        walkways["doors"] = walkway_doors(doors)  # where the pedestrians go in and out
+        (out_dir / "traffic.json").write_text(json.dumps(to_json(net, walkways, stops)), encoding="utf-8")
         (out_dir / "furniture.json").write_text(json.dumps(furniture), encoding="utf-8")
         return WorldManifest(
             name=self.definition["name"], title=self.definition["title"], origin_lat=0.0, origin_lon=0.0,

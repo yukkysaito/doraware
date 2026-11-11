@@ -475,6 +475,42 @@ def test_pedestrians_wait_at_bus_stops_board_the_bus_and_get_off_at_another_stop
     assert events[0][1] == rider.id and all(q.aboard == 99 and q.from_stop == a for q in waiting)
 
 
+def test_a_pedestrian_walks_into_a_building_stays_inside_and_comes_out_again():
+    """At its door it turns off the walking line to the door, is inside (out of the world: no
+    ground truth, its row under the ground) for INSIDE, comes out and walks back to the walking
+    line and on. Doors are read from the walkways and kept only near a sidewalk."""
+    from doraware.simulation.traffic.model import HIDDEN_Z, INSIDE
+    n = _net()
+    k = max((i for i, e in enumerate(n.walkways.edges) if e["kind"] == "sidewalk"),
+            key=lambda i: n.walkways.edges[i]["s"][-1])
+    e = n.walkways.edges[k]
+    mid = e["points"][len(e["points"]) // 2]
+    d = e["points"][-1] - e["points"][0]
+    out = np.array([d[1], -d[0]]) / np.hypot(*d)                  # to the right of the edge
+    door = mid + out * 4.0
+    n.walkways.doors = [(float(door[0]), float(door[1]), float(-out[0]), float(-out[1])), (500.0, 500.0, 1.0, 0.0)]
+    m = TrafficModel(n, 0, 20, 0)
+    assert len(m._doors) == 1                                      # the far one is not near a sidewalk
+    p = m.pedestrians[0]
+    p.edge, p.forward, p.door, p.waiting, p.bike, p.v_des = k, True, 0, False, False, 1.2
+    p.s = m._door_s(p) - 2.0
+    phases, inside_for, front = [], 0.0, np.array(m._doors[0][2])
+    for _ in range(int(150 / DT)):
+        m.step(DT)
+        if not phases or phases[-1] != p.indoor:
+            phases.append(p.indoor)
+        if p.indoor == 2:
+            inside_for += DT
+            assert np.hypot(*(np.array(p.pose[:2]) - front)) < 1e-6
+        if p.indoor in (1, 3):                 # between the walking line (offset 1 m at most) and the door
+            assert np.hypot(*(np.array(p.pose[:2]) - front)) <= 3.6 + 1.0 + 1e-6
+        assert (p.id in m.objects()["object_id"].tolist()) == (p.indoor != 2)      # (no vehicles: id = p.id)
+        assert (m.frame(False).pedestrians[p.id][4] == HIDDEN_Z) == (p.indoor == 2)
+    assert phases[:5] == [0, 1, 2, 3, 0], phases
+    assert INSIDE[0] - 2 * DT <= inside_for <= INSIDE[1] + 2 * DT
+    assert p.door == -1 and p.v > 0.0
+
+
 def test_a_vehicle_at_its_stop_line_waits_for_an_ego_finishing_a_turn_across_its_path(net):
     """The ego's motion is extrapolated along its turn (speed and yaw rate): a car sweeping
     round through the junction onto a connector is waited for at the stop line, where a
