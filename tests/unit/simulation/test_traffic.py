@@ -428,6 +428,32 @@ def test_taxis_stop_at_the_kerb_mid_block_with_their_hazards_on_and_move_on(net,
     assert all(v.pull == 0.0 or v.kerb_stop is not None or v.v > 0.0 for v in taxis)
 
 
+def test_delivery_vehicles_unload_at_the_kerb_with_their_hazards_on_and_move_on(net, monkeypatch):
+    """Trucks, kei trucks and one-box vans stop at the kerb mid-block like taxis, for DELIVERY_DWELL."""
+    from doraware.simulation.traffic.model import DELIVERY_DWELL, DELIVERY_KINDS, TAXI_BEFORE, TAXI_FROM
+    import doraware.simulation.traffic.model as tm
+    monkeypatch.setattr(tm, "DELIVERY_STOP_P", 1.0)
+    monkeypatch.setattr(tm, "TAXI_STOP_P", 0.0)
+    m = TrafficModel(net, 60, 0, 2)
+    vans = [v for v in m.vehicles if v.kind in DELIVERY_KINDS]
+    assert vans
+    standing: dict = {}
+    stops = []
+    for _ in range(int(300 / DT)):
+        m.step(DT)
+        for v in vans:
+            if v.kerb_wait > 0.0:
+                ln = net.lanes[v.lane]
+                assert TAXI_FROM - 1.0 <= v.s <= ln.length - TAXI_BEFORE + 1.0
+                assert v.v < 0.05 and v.indicator == 3
+                standing[v.id] = standing.get(v.id, 0.0) + DT
+            elif v.id in standing:
+                stops.append(standing.pop(v.id))
+        assert all(v.kerb_wait == 0.0 for v in m.vehicles if v.kind not in DELIVERY_KINDS)
+    assert len(stops) >= 2, stops
+    assert all(DELIVERY_DWELL[0] - 2 * DT <= d <= DELIVERY_DWELL[1] + 2 * DT for d in stops), stops
+
+
 def test_pedestrians_wait_at_bus_stops_board_the_bus_and_get_off_at_another_stop():
     """At a bus standing at its stop, passengers who got on elsewhere get off first, then those
     waiting there get on, one every BOARD_STEP; aboard they are out of the world (no ground
