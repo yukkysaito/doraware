@@ -117,7 +117,9 @@ func _process(delta: float) -> void:
 			continue                                        # far away: walks on, not re-posed
 		Human.pose(p.skeleton, sw, 0.9 * maxf(c, 0.0) * p.amp, 0.9 * maxf(-c, 0.0) * p.amp,  # the swinging knee bends
 			0.15 + 0.35 * maxf(-sw, 0.0), 0.15 + 0.35 * maxf(sw, 0.0))                  # elbows bent more forward
-		p.body.position.y = abs(c) * 0.025 * p.amp
+		# the stance leg is straight at the swing angle: the hips drop by its length x (1 - cos), so
+		# that foot stays on the ground
+		p.body.position.y = -0.9 * float(p.get("scale", 1.0)) * (1.0 - cos(sw))
 
 
 ## A vehicle's low beam at night: a spot light at `pos` (its node's frame, +X forward)
@@ -623,7 +625,7 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		_mi(at.call("chest"), pack, _mat("pack_%d" % (look % 3), [Color(0.05, 0.05, 0.06), Color(0.12, 0.2, 0.4),
 			Color(0.35, 0.1, 0.08)][look % 3], 0.8), Transform3D(Basis(), Vector3(-0.17, 0.02, 0)))
 	return {"skeleton": sk, "body": root, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
-		"lift": 0.0}
+		"lift": 0.0, "scale": s}
 
 
 ## A scooter (原付) and its rider in a helmet: wheels that turn, a body in a colour of the
@@ -845,9 +847,20 @@ func _sphere(r: float) -> Mesh:
 	return _meshes[key]
 
 
+## A shoe (+X forward, centred): a rounded upper, lower at the toe, on a flat sole.
 func _shoe() -> Mesh:
 	if not _meshes.has("shoe"):
-		var b := BoxMesh.new()
-		b.size = Vector3(0.24, 0.07, 0.1)
-		_meshes["shoe"] = b
+		var st := SurfaceTool.new()
+		var upper := CapsuleMesh.new()
+		upper.radius = 0.048
+		upper.height = 0.25
+		upper.radial_segments = 14
+		upper.rings = 4
+		# along X, flattened, the heel a little higher than the toe
+		var b := Basis(Vector3.BACK, -PI / 2.0 + 0.06).scaled(Vector3(1.0, 1.0, 1.0))
+		st.append_from(upper, 0, Transform3D(Basis().scaled(Vector3(1.0, 0.72, 1.0)) * b, Vector3(0.0, 0.004, 0.0)))
+		var sole := BoxMesh.new()
+		sole.size = Vector3(0.245, 0.018, 0.092)
+		st.append_from(sole, 0, Transform3D(Basis(), Vector3(0.0, -0.026, 0.0)))
+		_meshes["shoe"] = st.commit()
 	return _meshes["shoe"]
