@@ -138,6 +138,33 @@ kinds: in TR-009 a minivan came in from 26 degrees to the right (crossing traffi
 was in the corridor); in TR-025 a pedestrian stepped into the corridor 5.2 m ahead and the policy
 braked only in the last second (2.3 m/s to 0 m/s, the contact at the standstill).
 
+## A safety layer after the policy (`safety_guard`)
+
+What a deployed stack puts after a learned planner: `planning.trajectory_planner.e2e.safety_guard:
+true` (`plugins/e2e/guard.py`, off by default, so that an evaluation shows the policy itself) checks
+the policy's trajectory, over 4 s and up to the route's goal, against the objects (`objects`, the
+ground truth here; a perception component's output in a stack) moved on at their velocity, and
+where the vehicle's box (grown by 0.3 m) would touch one ahead of it, slows to stand 1 m short,
+braking at most 3.5 m/s², on the same path. It takes the objects input when on; the planner
+reports how often it acted (`guard_stops`). An evaluation with it is of policy plus guard.
+
+The same knn model on the same 31 random routes (2026-11-12/13, the traffic of the day) with the
+guard: 28 reached the goal and none ended in a collision (TR-009, TR-013, TR-014 and TR-025
+included); TR-017 stopped on the lockstep's control command timeout again (load, as above);
+TR-012 and TR-030 timed out standing about 6 m short of the goal, the guard braking for a vehicle
+standing beyond the goal on the policy's trajectory: the guard now looks only up to the goal
+(`until`). Rerun with that, TR-030 and TR-017 reached the goal; TR-012 timed out again (also run
+alone), 6 m short of the goal, and there it is the policy: at every tick it predicts 2.5 s of
+standing before moving off, so it never moves off (its last trajectories are its own, not slowed
+by the guard; without the guard the route had reached the goal, under a different course of the
+traffic). The policy's own limits stay visible with the guard (the baseline's TR-021 timeout was
+the same kind).
+
+| | goal reached | collisions | other |
+|---|---|---|---|
+| knn | 25 / 31 | 4 | TR-021 timeout, TR-017 lockstep |
+| knn + safety guard | 29 / 31 (with the reruns of TR-017 and TR-030 above) | 0 | TR-012 timeout (the policy waits), TR-017 lockstep in the first run |
+
 ## DAgger: the expert labels the policy's states
 
 A cloned policy reaches states its expert never was in (distribution shift). DAgger

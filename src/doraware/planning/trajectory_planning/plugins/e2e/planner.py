@@ -9,7 +9,8 @@ time, so speeds and accelerations are smooth), the yaw follows the motion (over
 pieces of at least ``MIN_PIECE``), and the last position is held; a prediction
 that goes less than ``STANDING`` forward is a stop where the vehicle is. Nothing is added to what the policy predicts: no stop
 for obstacles, lights or the goal of its own (what a closed-loop evaluation of the
-policy has to show).
+policy has to show), unless ``safety_guard`` is on (``guard.py``: slowed to a stop before
+the first object the trajectory would touch; it then takes the objects).
 """
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ from doraware.core.geometry import wrap_angles
 from doraware.core.trajectory import stop_trajectory
 from doraware.interfaces import (CameraImage, Gear, PerceivedObjects, PlanningRequest, PlanningResult, PlanningStatus,
                                  PointCloud, RadarScan, TrafficLights, Trajectory, VehicleState, to_ns, to_sec)
+from doraware.planning.trajectory_planning.plugins.e2e.guard import GuardParams, apply as guard_apply
 from doraware.planning.trajectory_planning.plugins.e2e.observation import observe, stop_lines_of, vehicle_size
 from doraware.planning.trajectory_planning.plugins.e2e.policy import Policy, make_policy
 from doraware.planning.trajectory_planning.plugins.lane_follow.route import DensePath, RouteError, route_centerline
@@ -48,7 +50,11 @@ class E2EPlanner:
             if sensor in needs and not sensors[sensor]["enabled"]:
                 raise ValueError(f"e2e: the policy needs the {sensor}: set simulation.sensors.{sensor}.enabled"
                                  + (" (and run with --gui)" if sensor == "camera" else ""))
+        self.guard = GuardParams.from_section(params.get("guard")) if params.get("safety_guard") else None
+        if self.guard is not None:
+            needs.add("objects")                             # (what the guard checks against)
         self.inputs = {INPUTS[n][0]: INPUTS[n][1] for n in sorted(needs)}
+        self.guard_stops = 0                                 # planner ticks the guard slowed the trajectory
         self.lidar_mount = [float(v) for v in sensors["lidar"]["mount"]]
         self.radar_mount = [float(v) for v in sensors["radar"]["mount"]]
         self.msgs: Dict[str, Any] = {}
@@ -72,7 +78,7 @@ class E2EPlanner:
                               path=self.path.geometric(0, len(self.path.s) - 1))
 
     def diagnostics(self) -> Dict[str, Any]:
-        return {}
+        return {"guard_stops": self.guard_stops} if self.guard is not None else {}
 
     def observation(self, state: VehicleState, t_ns: int):
         li = self.msgs.get("traffic_lights")
@@ -87,8 +93,15 @@ class E2EPlanner:
         if self.path is None:
             return stop_trajectory(t_ns, self.timing)
         pts = np.asarray(self.policy.predict(self.observation(state, t_ns)), float).reshape(-1, 2)
-        return to_trajectory(state, pts, float(self.policy.step), t_ns, self.timing,
-                             self.request.vehicle.wheel_base)
+        traj = to_trajectory(state, pts, float(self.policy.step), t_ns, self.timing, self.request.vehicle.wheel_base)
+        if self.guard is not None:
+            vp = self.request.vehicle
+            traj, hit = guard_apply(traj, self.msgs.get("objects"), vp.wheel_base + vp.front_overhang + vp.rear_overhang,
+                                    vp.wheel_tread + vp.left_overhang + vp.right_overhang,
+                                    (vp.wheel_base + vp.front_overhang - vp.rear_overhang) / 2.0, self.guard,
+                                    until=float(self.path.s[-1] - self.path.project_s(*state.pose.xyyaw()[:2])) + 0.5)
+            self.guard_stops += hit is not None
+        return traj
 
 
 def to_trajectory(state: VehicleState, pts: np.ndarray, step: float, t_ns: int, timing: Dict[str, Any],

@@ -177,3 +177,53 @@ def test_the_knn_clamp_keeps_the_front_clear_of_a_return_in_the_vehicle_corridor
     assert np.allclose(keep_clear(mixed, 5.0, 3.0), 7.0 - 4.8)
     unknown = _obs(2.5, np.array([[7.0, 0.5, 1.0]], np.float32))               # no vehicle size: no clamp
     assert np.all(np.isinf(keep_clear(unknown, 7.0, 0.0)))
+
+
+def _objects(*rows):
+    """PerceivedObjects (map frame) from (x, y, yaw, length, width, vx, vy) rows."""
+    from doraware.interfaces import PerceivedObjects
+    a = np.array(rows, float).reshape(-1, 7)
+    n = len(a)
+    return PerceivedObjects(header=Header(stamp=to_ns(1.0)), object_id=np.arange(n, dtype=np.int64),
+                            classification=np.ones(n, np.int8), x=a[:, 0], y=a[:, 1], z=np.full(n, 0.75),
+                            yaw=a[:, 2], length=a[:, 3], width=a[:, 4], height=np.full(n, 1.5),
+                            velocity_x=a[:, 5], velocity_y=a[:, 6])
+
+
+def test_the_safety_guard_stops_short_of_an_object_ahead_and_leaves_the_rest_alone():
+    """``safety_guard``: the policy's trajectory (8 m/s east) slowed to stand ``gap`` short of a
+    car standing in the way (braking at most ``decel``), unchanged with nothing ahead, and a car
+    closing from behind is not braked for."""
+    from doraware.planning.trajectory_planning.plugins.e2e.guard import GuardParams, apply
+    p = GuardParams()
+    pts = np.array([[4.0 * k, 0.0] for k in range(1, 11)])                  # 8 m/s straight ahead
+    tr = to_trajectory(_state(0.0, 0.0, 0.0, 1.0, 8.0), pts, 0.5, to_ns(1.0), TIMING, 2.7)
+    L, W, ahead = 4.6, 1.8, 1.35                                             # its box: centre 1.35 m ahead of base_link
+    same, hit = apply(tr, _objects(), L, W, ahead, p)
+    assert hit is None and same is tr
+    car = (25.0, 0.3, 0.0, 4.5, 1.8, 0.0, 0.0)                               # standing 25 m ahead
+    out, hit = apply(tr, _objects(car), L, W, ahead, p)
+    assert hit is not None and out.longitudinal_velocity[-1] == pytest.approx(0.0, abs=1e-6)
+    front = out.x + math.cos(0.0) * (ahead + L / 2)
+    assert front.max() <= 25.0 - 4.5 / 2 - p.margin - p.gap / 2              # stands short of it (with the gap)
+    assert np.all(np.diff(out.longitudinal_velocity) >= -p.decel * out.time_step - 1e-6)
+    assert np.allclose(out.y, 0.0) and np.all(np.diff(out.x) >= -1e-9)      # the same path, never backwards
+    behind = (-8.0, 0.0, 0.0, 4.5, 1.8, 12.0, 0.0)                           # faster, from behind
+    same, hit = apply(tr, _objects(behind), L, W, ahead, p)
+    assert hit is None
+
+
+def test_the_e2e_planner_with_the_guard_takes_the_objects():
+    pl = E2EPlanner({"policy": "test", "model": None, "safety_guard": True}, CFG, policy=_Straight())
+    assert set(pl.inputs) == {"lidar_points", "traffic_lights", "objects"} and pl.diagnostics() == {"guard_stops": 0}
+    off = E2EPlanner({"policy": "test", "model": None}, CFG, policy=_Straight())
+    assert "objects" not in off.inputs and off.diagnostics() == {}
+
+
+def test_the_safety_guard_does_not_brake_for_an_object_beyond_the_goal():
+    from doraware.planning.trajectory_planning.plugins.e2e.guard import GuardParams, apply
+    pts = np.array([[4.0 * k, 0.0] for k in range(1, 11)])
+    tr = to_trajectory(_state(0.0, 0.0, 0.0, 1.0, 8.0), pts, 0.5, to_ns(1.0), TIMING, 2.7)
+    car = (25.0, 0.3, 0.0, 4.5, 1.8, 0.0, 0.0)
+    _, hit = apply(tr, _objects(car), 4.6, 1.8, 1.35, GuardParams(), until=12.0)     # the goal 12 m on
+    assert hit is None
