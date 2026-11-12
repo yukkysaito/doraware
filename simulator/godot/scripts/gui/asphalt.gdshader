@@ -80,7 +80,8 @@ void fragment() {
 	float edge = inside * (1.0 - step(lo.x + 0.006, f.x) * step(f.x, hi.x - 0.006)
 		* step(lo.y + 0.006, f.y) * step(f.y, hi.y - 0.006));
 	float patch = step(0.86, pick) * inside;
-	col = mix(col, mix(base_color * 0.55, base_color * 1.7 + vec3(0.02), step(0.93, pick)), patch);
+	// (the same aggregate, newer and darker or older and greyer: not a flat colour)
+	col = mix(col, col * mix(0.62, 1.3, step(0.93, pick)) * (0.92 + 0.16 * hash(cell + 8.0)), patch);
 	col = mix(col, vec3(0.02), step(0.86, pick) * edge * 0.8);
 	// thin cracks: where a warped noise crosses its middle, only in older stretches
 	float c = fbm(p * 0.6 + vec2(fbm(p * 0.2) * 4.0));

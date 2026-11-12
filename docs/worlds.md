@@ -116,7 +116,8 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   sidewalk at both ends of the crosswalks, one beside each edge where nothing else stands (collision
   footprints); the arterials' street lights carry a banner. Urban buildings have a cornice
   under the roof line; carriageways are asphalt with grain, older and newer stretches, repair
-  patches, cracks, oil stains and manhole covers (GUI: `asphalt.gdshader`).
+  patches (the same aggregate, darker where newer, greyer where older), cracks, oil stains and manhole
+  covers (GUI: `asphalt.gdshader`).
 * **Lane graph** (`traffic.json`, manifest `traffic`): road lanes and junction connectors (straight;
   near turns concentric with the kerb corner; far turns as wide as the junction allows), their
   successors, speed limits (40 km/h arterial, 30 km/h local), signal groups, the conflicts between
