@@ -57,7 +57,8 @@ class SimFrame:
 class TrafficFrame:
     """Poses of the traffic (simulation/traffic) at the end of a step, map frame, box
     centres on the ground: ``vehicles`` rows (x, y, yaw, speed, lights: bit 0 brake,
-    bits 1-2 turn indicator 1 left / 2 right), ``pedestrians`` rows (x, y, yaw, speed,
+    bits 1-2 turn indicator 1 left / 2 right, z: the height of the road under it, 0 but on a
+    city model's lane graph), ``pedestrians`` rows (x, y, yaw, speed,
     z: the height of the ground under it, e.g. a raised sidewalk),
     ``signals`` group -> (vehicle state, pedestrian state) (traffic/network.py codes)."""
     vehicles: np.ndarray

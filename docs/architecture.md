@@ -414,14 +414,15 @@ Details fixed by the implementation (`simulator/godot`, `doraware.simulation.plu
   chunk, seeing the ego vehicle at the chunk's start; the simulator only moves its kinematic
   bodies. `reset.scene.traffic`: `vehicles` (`{id, kind, cls, length, width, height, color}`),
   `pedestrians` (`{id, height, look}`) and their first poses; every `step` carries `traffic`
-  with the poses at the end of its `n` steps: `v` rows `[x, z, rot_y, speed, lights]` (lights:
-  bit 0 brake, bits 1-2 indicator 1 left / 2 right / 3 hazards), `p` rows `[x, z, rot_y, speed, y]` (`y`:
+  with the poses at the end of its `n` steps: `v` rows `[x, z, rot_y, speed, lights, y]` (lights:
+  bit 0 brake, bits 1-2 indicator 1 left / 2 right / 3 hazards; `y`: the road under it, 0 but on
+  a city model's lane graph with heights), `p` rows `[x, z, rot_y, speed, y]` (`y`:
   the ground under a pedestrian, e.g. a raised sidewalk; below -10 m: aboard a bus or inside a
   building, the body moved there at once and not drawn), and `signals` (`{group: [vehicle,
   pedestrian]}` states, only when they changed; the GUI lights the lamps). Bodies move linearly
   to those poses within the step (before Jolt integrates it, like the actors); a contact with
-  the ego vehicle is a collision (`npc_<kind>_<id>`, `pedestrian_<id>`). Traffic in a world
-  with a ground is refused (it does not follow the ground yet).
+  the ego vehicle is a collision (`npc_<kind>_<id>`, `pedestrian_<id>`). In a world with a
+  ground the traffic stands on it by those heights (obstacles and actors do not yet: refused).
 * `reset.scene.environment` (GUI only, `simulation.environment`): `time_of_day` (day, evening,
   night) and `weather` (clear, cloudy, rain, fog) of a city world's look; the GUI and the camera only.
 * `reset.scene.world.furniture` (GUI only): street trees `[x, z, kind, scale, rot_y]`, lights

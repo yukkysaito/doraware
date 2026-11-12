@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Tuple
 
 import numpy as np
+import shapely
 from shapely.ops import unary_union
 
 from doraware.worlds.geo import LocalProjection
@@ -186,6 +187,7 @@ class PlateauSource:
                     for r in roads]
         (out_dir / "surfaces.json").write_text(json.dumps({"frame": "map", "polygons": surfaces},
                                                           separators=(",", ":")), encoding="utf-8")
+        traffic = self._lane_graph(roads, heights, kinds, terrain, out_dir, notes, log)
         if archive.requests:
             log(f"  downloaded with {archive.requests} range requests")
         steep = steep_ground(terrain, [r.poly for r in at_grade if r.cls in ("carriageway", "parking")])
@@ -194,12 +196,46 @@ class PlateauSource:
             name=self.definition["name"], title=self.definition["title"], origin_lat=self.p.origin[0],
             origin_lon=self.p.origin[1], origin_height=round(frame.datum, 3),
             bounds=(float(np.floor(lo[0])), float(np.ceil(hi[0])), float(np.floor(lo[1])), float(np.ceil(hi[1]))),
-            layers=layers, collision="collision.json", surfaces="surfaces.json", ground="ground.bin",
+            layers=layers, collision="collision.json", surfaces="surfaces.json", ground="ground.bin", traffic=traffic,
             flattened=False, estimated_heights=bool(set(kinds) & {BRIDGE, EXPRESSWAY, OVERPASS} or heights.blended
                                    or self.terrain_estimated),
             deck_room=ROOM if decks.count else 0.0, attribution=self.p.attribution,
             sources=[{**self.p.dataset, "citygml_url": self.p.citygml_url, "mesh_codes": self.p.mesh_codes}],
             notes=notes)
+
+    # ------------------------------------------------------------------ traffic
+    def _lane_graph(self, roads: List[RoadSurface], heights: RoadHeights, kinds: List[str], terrain, out_dir: Path,
+                    notes: List[str], log) -> str:
+        """``traffic.json``: a lane graph estimated from the at-grade and bridge carriageways
+        (``lanes.py``), its points at the road's height; "" if none comes out."""
+        from doraware.worlds.plugins.plateau.lanes import lane_graph
+        drive = [r for r in roads if r.cls == "carriageway" and r.owner not in heights.unplaced
+                 and kinds[r.owner] in (GROUND, BRIDGE)]
+        if not drive:
+            return ""
+        t0 = time.monotonic()
+        tree = shapely.STRtree([r.poly for r in drive])
+
+        def height(x: float, y: float) -> float:
+            pt = shapely.Point(x, y)
+            k = tree.nearest(pt)                          # the surface it is on (or the nearest)
+            if k is None or drive[int(k)].poly.distance(pt) > 3.0:
+                return float(terrain.sample(x, y))
+            return float(heights.z(drive[int(k)].owner, np.array([[x, y]]))[0])
+        graph, stats = lane_graph([r.poly for r in drive], height, log=log)
+        if not stats.get("lanes"):
+            return ""
+        (out_dir / "traffic.json").write_text(json.dumps(graph, separators=(",", ":")), encoding="utf-8")
+        log(f"  traffic: {stats['roads']} roads, {stats['lanes']} lanes ({stats['km']} km), {stats['connectors']} "
+            f"connectors, {stats['stop_signs']} stop signs ({time.monotonic() - t0:.1f} s)")
+        notes.append(f"ESTIMATED: the traffic's lane graph is derived from the carriageway areas ({stats['roads']} roads, "
+                     f"{stats['km']} km of lanes; at-grade and bridge roads of 5 m or more): lane counts from the width, "
+                     "priority roads and stop signs from the widths, no signals, one-way streets or turn rules "
+                     "(not in the data)")
+        if stats["close_junctions"]:              # (a known limit of the estimate, docs/worlds.md: not a converter check)
+            notes.append(f"ESTIMATED: {stats['close_junctions']} junctions of the lane graph keep lanes of different "
+                         "roads closer than a vehicle's width (vehicles may touch there)")
+        return "traffic.json"
 
     # ------------------------------------------------------------------ terrain
     def _area(self, roads: List[RoadSurface], buildings: List[CityObject]) -> Tuple[float, float, float, float]:

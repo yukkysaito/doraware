@@ -570,7 +570,7 @@ def test_disconnect_raises_clear_error():
 # ------------------------------------------------------------------ traffic
 def _traffic(rows_v, rows_p=()):
     from doraware.simulation.backend import TrafficAgents, TrafficFrame
-    v = np.array(rows_v, float).reshape(-1, 5)
+    v = np.array(rows_v, float).reshape(-1, 6)       # (x, y, yaw, speed, lights, z)
     p = np.array(rows_p, float).reshape(-1, 5)
     agents = TrafficAgents([{"id": k, "kind": "sedan", "cls": 1, "length": 4.5, "width": 1.8, "height": 1.5,
                              "color": 0} for k in range(len(v))],
@@ -583,13 +583,13 @@ def test_traffic_bodies_move_to_the_given_poses_and_collide(sim):
     one driven into the ego vehicle is a reported contact, by name."""
     from doraware.simulation.backend import TrafficFrame
     s = scene(0.0, 0.0, 0.0)
-    agents = _traffic([[-20.0, 0.0, 0.0, 5.0, 0]], [[0.0, 8.0, 0.0, 0.0, 0.15]])
+    agents = _traffic([[-20.0, 0.0, 0.0, 5.0, 0, 0.0]], [[0.0, 8.0, 0.0, 0.0, 0.15]])
     sim.reset(s, actuator(), HZ, 0, traffic=agents)
     contact = None
     for k in range(200):                        # the car drives at 5 m/s along +x through the ego (at the origin)
         x = -20.0 + 5.0 * (k + 1) * 2 * DT
         st = sim.step(2, 0.0, 0.0, 0, traffic=gf.traffic_poses(TrafficFrame(
-            np.array([[x, 0.0, 0.0, 5.0, 0]]), np.array([[0.0, 8.0, 0.0, 0.0, 0.15]]), {})))
+            np.array([[x, 0.0, 0.0, 5.0, 0, 0.0]]), np.array([[0.0, 8.0, 0.0, 0.0, 0.15]]), {})))
         if contact is None and st["contacts"]:
             contact = (st["time"], list(st["contact_names"]))
     assert contact is not None and contact[1] == ["npc_sedan_0"]
@@ -601,12 +601,12 @@ def test_traffic_is_deterministic_in_the_simulator(sim):
     from doraware.simulation.backend import TrafficFrame
 
     def run():
-        sim.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, traffic=_traffic([[-15.0, 0.4, 0.1, 4.0, 0]]))
+        sim.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, traffic=_traffic([[-15.0, 0.4, 0.1, 4.0, 0, 0.0]]))
         out = []
         for k in range(100):
             x = -15.0 + 4.0 * (k + 1) * 2 * DT
             o = sim.step(2, 0.0, 0.0, 0, traffic=gf.traffic_poses(TrafficFrame(
-                np.array([[x, 0.4, 0.1, 4.0, 1]]), np.zeros((0, 5)), {"J0x": (0, 2)})))
+                np.array([[x, 0.4, 0.1, 4.0, 1, 0.0]]), np.zeros((0, 5)), {"J0x": (0, 2)})))
             o.pop("step_wall_time")
             out.append(o)
         return out
@@ -651,9 +651,9 @@ def test_lidar_labels_traffic(sim):
     from doraware.interfaces import PointLabel
     from doraware.simulation.backend import TrafficFrame
     sim.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, lidar=LIDAR,
-              traffic=_traffic([[15.0, 0.0, 0.0, 0.0, 0]], [[8.0, 4.0, 0.0, 0.0, 0.0]]))
+              traffic=_traffic([[15.0, 0.0, 0.0, 0.0, 0, 0.0]], [[8.0, 4.0, 0.0, 0.0, 0.0]]))
     pc = gf.state_to_point_cloud(sim.step(2, 0.0, 0.0, 0, sense=True, traffic=gf.traffic_poses(TrafficFrame(
-        np.array([[15.0, 0.0, 0.0, 0.0, 0]]), np.array([[8.0, 4.0, 0.0, 0.0, 0.0]]), {}))))
+        np.array([[15.0, 0.0, 0.0, 0.0, 0, 0.0]]), np.array([[8.0, 4.0, 0.0, 0.0, 0.0]]), {}))))
     labels = set(np.unique(pc.label).tolist())
     assert {int(PointLabel.VEHICLE), int(PointLabel.PEDESTRIAN), int(PointLabel.GROUND)} <= labels
 
@@ -805,10 +805,10 @@ def test_radar_measures_range_and_range_rate_of_what_it_hits(sim):
     assert np.allclose(r.range_rate[box], 0.0, atol=1e-3)
     assert np.all(np.abs(r.azimuth) <= math.radians(45.0) + 1e-6)
     # a traffic vehicle 30 m ahead closing at 5 m/s (0.1 m per 2 steps of 10 ms)
-    v0 = [[3.6 + 30.0 + 2.25, 0.0, math.pi, 5.0, 0]]
+    v0 = [[3.6 + 30.0 + 2.25, 0.0, math.pi, 5.0, 0, 0.0]]
     sim.reset(scene(0.0, 0.0, 0.0), actuator(), HZ, 0, radar=RADAR, traffic=_traffic(v0))
     sim.step(0, 0.0, 0.0, 0, sense=True)
-    v1 = np.array([[3.6 + 30.0 + 2.25 - 0.1, 0.0, math.pi, 5.0, 0]])
+    v1 = np.array([[3.6 + 30.0 + 2.25 - 0.1, 0.0, math.pi, 5.0, 0, 0.0]])
     r = gf.state_to_radar_scan(sim.step(2, 0.0, 0.0, 0, sense=True,
                                         traffic=gf.traffic_poses(TrafficFrame(v1, np.zeros((0, 5)), {}))))
     car = r.label == int(PointLabel.VEHICLE)

@@ -514,12 +514,30 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   intersection, sidewalk and island only), and city furniture (`frn`) is not read yet. Markings
   would come from a lane map ("Towards autonomous driving in a world"), not be invented. The ground
   outside the roads is painted a neutral paving grey (the data does not say what it is).
-* Scripted actors, the scenario's static obstacles and traffic vehicles do not follow a world's ground
-  yet, so a scene with a world ground and any of them is refused at reset (instead of simulating them
-  at height 0); the city scenarios use none of them today. Pedestrians do: a city model with sidewalk
-  surfaces takes `simulation.traffic.pedestrians` (vehicles 0): `simulation/traffic/city.py` walks
-  each sidewalk as a loop 0.8 m inside its outline at the ground's height (`ground.bin`) plus 0.15 m;
-  no crosswalks (the data has none), so they keep to their sidewalk. Vehicles need a lane graph.
+* Scripted actors and the scenario's static obstacles do not follow a world's ground yet, so a scene
+  with a world ground and any of them is refused at reset (instead of simulating them at height 0);
+  the city scenarios use none of them today. The traffic does. Pedestrians: a city model with
+  sidewalk surfaces takes `simulation.traffic.pedestrians`: `simulation/traffic/city.py` walks each
+  sidewalk as a loop 0.8 m inside its outline, 1.6 m off the carriageways (where the data's
+  sidewalk and carriageway areas overlap, and people walk beside the line), not round traffic
+  islands (sidewalk areas with most of their edge along carriageways), at the ground's height
+  (`ground.bin`) plus 0.15 m; no crosswalks (the data has none), so they keep to their sidewalk.
+* **NPC vehicles in a city model (experimental, off by default)**: `prepare` estimates a lane graph
+  from the at-grade and bridge carriageways (`worlds/plugins/plateau/lanes.py`, `traffic.json`,
+  an `ESTIMATED` note): the carriageway's medial axis gives roads and junctions; roads of 5 m or
+  more get 1, 2 or 3 lanes each way by width (30, 40 or 50 km/h), kept 1.3 m inside the
+  carriageway's edge; at each junction the two widest arms are the priority road and the others
+  have a stop sign (一時停止: the traffic model stands there 1 s, then gives way); dead ends (where
+  the extent clips a road) turn round on a loop beyond the end; heights from the roads' own. Real
+  lane counts, one-way streets, signals and turn rules are not in the data. `kamata`: 308 roads,
+  756 lanes (43 km), 342 stop signs (prepared in about 30 s). Turn it on with
+  `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
+  standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0, 3, 5) still
+  show 6, 1 and 0 sampled frames (every 0.2 s) with two vehicles touching, 21, 44 and 88 with a
+  vehicle within 0.25 m of a pedestrian (car bodies over the edge of a sidewalk at junctions, where
+  the data's kerbs and the estimated lanes disagree) and one lock (seed 3: a vehicle standing 508 s,
+  7725 `deadlock_breaks`); 265, 234 and 272 km driven. No vehicle touched an ego vehicle parked at
+  either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
 * The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
   0.15 m) and records it (`deck_room` in the manifest); a drive with a taller vehicle is refused at
   start (`worlds/check.py`).

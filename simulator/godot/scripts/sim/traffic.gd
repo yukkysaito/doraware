@@ -3,8 +3,9 @@
 ## the end of its physics steps; every step moves them linearly towards those poses
 ## (like the actors, before Jolt integrates the step), so a state at time T shows the
 ## traffic at T. Contacts with the ego vehicle count as collisions (group "actor").
-## Rows (Godot frame): vehicles [X, Z, rot_y, speed, lights], pedestrians [X, Z, rot_y, speed, Y]
-## (Y: the ground under a pedestrian, e.g. a raised sidewalk; below HIDDEN_BELOW: aboard a bus,
+## Rows (Godot frame): vehicles [X, Z, rot_y, speed, lights, Y], pedestrians [X, Z, rot_y, speed, Y]
+## (Y: the road under a vehicle (a city model's lane graph), the ground under a pedestrian, e.g. a
+## raised sidewalk; below HIDDEN_BELOW: aboard a bus,
 ## the body out of the way under the ground).
 extends Node3D
 
@@ -72,10 +73,11 @@ func set_target(msg: Dictionary, n: int) -> void:
 		_from.resize(count)
 	for i in count:
 		_from[i] = _pose_of(i)
+	_y.resize(count)
 	for i in mini(vehicle_rows.size(), vehicles.size()):
 		var r: Array = vehicle_rows[i]
 		_to[i] = Vector3(float(r[0]), float(r[1]), float(r[2]))
-	_y.resize(count)
+		_y[i] = float(r[5]) if r.size() > 5 else 0.0     # the road's height (a city model's lane graph)
 	for j in mini(pedestrian_rows.size(), pedestrians.size()):
 		var r: Array = pedestrian_rows[j]
 		var i := vehicles.size() + j

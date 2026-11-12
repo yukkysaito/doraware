@@ -17,6 +17,8 @@ from doraware.simulation.traffic.network import TrafficNetwork, parse_network
 INSET = 0.8              # [m] the walking line inside a sidewalk's outline
 KERB = 0.15              # [m] a sidewalk above the ground (worlds/plugins/plateau/style.py ROAD)
 MIN_LOOP = 12.0          # [m] shorter loops are left out
+ISLAND = 0.7             # a sidewalk area with more of its edge than this along carriageways: an island
+ROAD_GAP = 0.8           # [m] the walking line keeps INSET + this from a carriageway (they walk beside it)
 STEP = 1.0               # [m] the walking line's point spacing (heights per point)
 
 
@@ -56,16 +58,33 @@ class GroundHeight:
 
 
 def sidewalk_network(surfaces: Path, ground: Path) -> TrafficNetwork:
-    """The walkway network of a world's sidewalks (no lanes, signals or crosswalks)."""
+    """The walkway network of a world's sidewalks (no lanes, signals or crosswalks), off its
+    carriageways."""
     import shapely
     from shapely.geometry import Polygon
-    polys = [p for p in json.loads(Path(surfaces).read_text(encoding="utf-8"))["polygons"] if p["class"] == "sidewalk"]
+    allp = json.loads(Path(surfaces).read_text(encoding="utf-8"))["polygons"]
+    polys = [p for p in allp if p["class"] == "sidewalk"]
+    drive = []                                          # the carriageways: no walking there (where the data's
+    for p in allp:                                      # sidewalk and carriageway areas overlap)
+        if p["class"] in ("carriageway", "parking"):
+            try:
+                drive.append(Polygon(p["points"], p.get("holes") or []).buffer(0))
+            except (ValueError, shapely.errors.GEOSException):
+                continue
+    tree = shapely.STRtree(drive)
     gh = GroundHeight(ground)
     nodes: List[List[float]] = []
     edges = []
     for p in polys:
         try:
-            g = Polygon(p["points"], p.get("holes") or []).buffer(0).buffer(-INSET)
+            g = Polygon(p["points"], p.get("holes") or []).buffer(0)
+            hits = [drive[int(k)] for k in tree.query(g.buffer(0.5), predicate="intersects")]
+            if hits:
+                road = shapely.unary_union(hits)
+                if g.exterior.intersection(road.buffer(0.5)).length > ISLAND * g.exterior.length:
+                    continue                                 # a traffic island: nobody walks round it
+                g = g.difference(road.buffer(ROAD_GAP))      # (people keep off the kerb)
+            g = g.buffer(-INSET)
         except (ValueError, shapely.errors.GEOSException):
             continue
         for part in getattr(g, "geoms", [g]):

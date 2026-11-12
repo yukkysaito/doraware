@@ -22,7 +22,8 @@ def ego_box(state: VehicleState, vp: VehicleParameters):
 
 def make_traffic(scene: SimulationScene):
     """The traffic of a scene: its world's lane graph with the scene's counts (also none:
-    the signals still run), placed clear of the ego vehicle's start. None without a world
+    the signals still run), placed clear of the ego vehicle's start; a city model's lane graph
+    (worlds/plugins/plateau/lanes.py) with the walkways of its sidewalks. None without a world
     with a lane graph; asking for traffic in one without is an error."""
     from doraware.interfaces import Pose
     from doraware.simulation.traffic.model import TrafficModel
@@ -36,6 +37,10 @@ def make_traffic(scene: SimulationScene):
     directory, manifest = require_world(scene.world)
     if manifest.traffic:
         net = load_network(directory / manifest.traffic)
+        if not net.walkways.edges and manifest.surfaces and manifest.ground:
+            from doraware.simulation.traffic.city import sidewalk_network   # a city model's lane graph: its
+            net.walkways = sidewalk_network(directory / manifest.surfaces,  # people on the sidewalks
+                                            directory / manifest.ground).walkways
     elif scene.traffic_pedestrians > 0 and scene.traffic_vehicles == 0 and manifest.surfaces and manifest.ground:
         from doraware.simulation.traffic.city import sidewalk_network   # a city model: people on its sidewalks
         net = sidewalk_network(directory / manifest.surfaces, directory / manifest.ground)

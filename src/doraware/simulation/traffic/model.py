@@ -13,8 +13,10 @@ snapshot, then all moves (so the vehicles' order does not matter).
   junction), the ego vehicle in its corridor or about to cross its path through a
   junction or still clearing it when their green begins (waited for at the stop line, not inside
   the junction), and the curve speed ahead;
-* junctions: priority by movement (straight > near turn > far turn); among equals
-  the one that reaches the conflict first (then the lower id). A vehicle yields if a
+* junctions: priority by movement (straight > near turn > far turn), at an unsignalised
+  junction the priority road's traffic before all (``Lane.priority``); among equals
+  the one that reaches the conflict first (then the lower id). A road lane with a stop sign
+  (一時停止, ``Lane.stop_sign``) is left only after standing at its end for ``STOP_HOLD``. A vehicle yields if a
   vehicle is inside the conflict zone, or a priority vehicle will reach it within
   ``T_GAP``; it waits before the zone (far turns wait inside the junction);
 * routes: at each junction a random movement allowed from its lane (seeded per vehicle);
@@ -25,8 +27,10 @@ snapshot, then all moves (so the vehicles' order does not matter).
   ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``;
 * overtaking on a two-lane road: behind a vehicle standing at the kerb or a bus at its stop for
   ``OVERTAKE_WAIT``, a vehicle passes it in the oncoming lane when that lane (and the ego) is clear
-  for the whole manoeuvre at the oncoming traffic's speed, then returns; while it is out there the
-  oncoming traffic treats it as an obstacle (as the ego);
+  for the whole manoeuvre at the oncoming traffic's speed, the lane runs straight ahead over it and
+  the one passed will stand for all of it (its dwell left), then returns (also when the one passed
+  drives off before it got level); while it is out there the oncoming traffic treats it as an
+  obstacle (as the ego);
 * taxis drop off and pick up at the kerb: on entering a kerb lane long enough (no bus stops),
   ``TAXI_STOP_P`` of the time a taxi stops mid-block for ``TAXI_DWELL``, pulled over to the kerb
   with its hazard lights on (its kerb-side indicator on the way in); the traffic behind waits or
@@ -78,6 +82,7 @@ MAX_DECEL = 7.0           # [m/s^2]
 HEADWAY = 1.3             # [s]
 MIN_GAP = 2.0             # [m] at standstill behind a vehicle
 STOP_GAP = 0.5            # [m] at a stop line or a waiting point
+STOP_HOLD = 1.0           # [s] standing at a stop sign before going on
 YELLOW_DECEL = 3.5        # [m/s^2] a vehicle that would need more goes on yellow
 LOOKAHEAD = 70.0          # [m]
 T_GAP = 4.5               # [s] a priority vehicle this close to a crossing conflict is waited for
@@ -217,6 +222,7 @@ class Vehicle:
     over: float = 0.0              # [m] out towards the oncoming lane (>= 0)
     over_goal: float = 0.0
     stuck: float = 0.0             # [s] standing behind a standing taxi or bus
+    stop_since: Optional[float] = None   # standing at a stop sign since
 
 
 @dataclass
@@ -636,9 +642,14 @@ class TrafficModel:
                     if gap < BUS_STOP_GAP + 0.5 and v.v < 0.05:
                         v.at_stop = key
                     break
-        # signals at stop lines (road lanes ending at a signalised junction)
+        # signals at stop lines (road lanes ending at a signalised junction), stop signs
         for lid, off in path:
             ln = lanes[lid]
+            if ln.kind == "road" and ln.stop_sign:
+                gap = off + ln.length - front
+                if gap >= 0.0 and not v.go.get(lid):
+                    obstacles.append((gap, 0.0, STOP_GAP))
+                continue
             if ln.kind != "road" or not ln.group:
                 continue
             gap = off + ln.length - front
@@ -755,6 +766,15 @@ class TrafficModel:
         """At its own stop line: a vehicle too close to stop comfortably on yellow goes (and
         the decision holds for this passage); on green the decision is cleared."""
         ln = self.net.lanes[v.lane]
+        if ln.kind == "road" and ln.stop_sign:             # stood at the stop sign long enough: go on
+            gap = ln.length - v.s - v.length / 2
+            if gap < STOP_GAP + 1.5 and v.v < 0.1:
+                v.stop_since = t if v.stop_since is None else v.stop_since
+                if t - v.stop_since >= STOP_HOLD:
+                    v.go[ln.id] = True
+            else:
+                v.stop_since = None
+            return
         if ln.kind != "road" or not ln.group:
             return
         gap = ln.length - v.s - v.length / 2
@@ -866,7 +886,9 @@ class TrafficModel:
 
     def _box_obstacle(self, v: Vehicle, path, front: float, box: Ego):
         """A box (the ego, another vehicle) in this vehicle's corridor ahead: (gap, its speed
-        along the path, standstill gap), or None."""
+        along the path, standstill gap), or None. The corridor: its centre line within half its
+        width of the box, or its body (centred on the path, along it) touching the box there (on
+        a curve its front swings out; the gap is then to where its centre would be)."""
         x, y, _ = v.pose
         if math.hypot(box.x - x, box.y - y) > LOOKAHEAD + 10.0:
             return None
@@ -878,12 +900,17 @@ class TrafficModel:
             if not m.any():
                 continue
             dist = box.distance(ln.points[m])
-            hit = np.nonzero(dist < v.width / 2 + EGO_MARGIN)[0]
-            if len(hit):
-                k = hit[0]
-                h = ln.heading[m][k]
-                vo = max(box.speed * math.cos(box.yaw - h), 0.0)
-                return (float(d[m][k]) - 0.5, vo, MIN_GAP)
+            near = np.nonzero(dist < v.length / 2 + v.width / 2 + EGO_MARGIN)[0]   # (its body could reach it)
+            quad = box.corners()
+            for k in near:                     # its body, centred on the path there, along the path's heading
+                body = Ego(float(ln.points[m][k][0]), float(ln.points[m][k][1]), float(ln.heading[m][k]),
+                           v.length, v.width, 0.0)
+                on_line = dist[k] < v.width / 2 + EGO_MARGIN
+                if on_line or _box_hits_quad(body, quad, EGO_MARGIN):
+                    vo = max(box.speed * math.cos(box.yaw - ln.heading[m][k]), 0.0)
+                    # (on its line: its front to there; its body there: as far as its centre can go)
+                    gap = float(d[m][k]) - 0.5 if on_line else float(d[m][k]) + front - 1.0
+                    return (gap, vo, MIN_GAP)
         return None
 
     def _advance(self, v: Vehicle, a: float, dt: float) -> None:
@@ -959,8 +986,10 @@ class TrafficModel:
         lanes = self.net.lanes
         if v.passing >= 0:
             lead = next((w for w in self.vehicles if w.id == v.passing), None)
-            if lead is None or lead.lane != v.lane or v.s > lead.s + lead.length / 2 + v.length / 2 + 3.0:
-                v.over_goal = 0.0                          # past it: back into the own lane
+            behind = lead is not None and v.s + v.length / 2 < lead.s - lead.length / 2 - 1.0
+            if (lead is None or lead.lane != v.lane or v.s > lead.s + lead.length / 2 + v.length / 2 + 3.0
+                    or (behind and lead.v > 0.5)):          # past it, or it drove off before: back in
+                v.over_goal = 0.0
             if v.over_goal == 0.0 and v.over < 0.02:
                 v.passing, v.over = -1, 0.0
             return
@@ -985,7 +1014,15 @@ class TrafficModel:
         if ln.length - end < 15.0:
             return                                                  # too near the junction
         span = end - v.s
-        reach = span + 10.0 + OVERTAKE_ONCOMING * (span / 4.0 + 2.0 * ln.width / OVERTAKE_RATE)
+        needs = span / 4.0 + 2.0 * ln.width / OVERTAKE_RATE      # [s] out, past it and back in
+        left = (lead.kerb_dwell - lead.kerb_wait) if lead.kerb_wait > 0.0 else BUS_DWELL - lead.dwell
+        if left < needs + 2.0:
+            return                                                  # it will drive off before
+        k0, k1 = (int(np.searchsorted(ln.s, q)) for q in (v.s, min(ln.length, v.s + span + 10.0)))
+        turn = float(np.ptp(np.unwrap(ln.heading[max(k0 - 1, 0):k1 + 1]))) if k1 > k0 else 0.0
+        if turn > 0.15:
+            return                                                  # not straight ahead: cannot see far
+        reach = span + 10.0 + OVERTAKE_ONCOMING * needs
         x, y, yaw = v.pose
         c, s_ = math.cos(yaw), math.sin(yaw)
         out = -self._kerb_side * ln.width                           # the oncoming lane's centre, + left
@@ -1337,8 +1374,9 @@ class TrafficModel:
     # ------------------------------------------------------------------ outputs
     def frame(self, signals: bool = True) -> TrafficFrame:
         """Poses now (``signals``: with the signal states)."""
-        veh = np.array([[*v.pose, v.v, (1 if v.a < -0.6 or v.v < 0.05 else 0) | (v.indicator << 1)]
-                        for v in self.vehicles], dtype=float).reshape(-1, 5)
+        lanes = self.net.lanes
+        veh = np.array([[*v.pose, v.v, (1 if v.a < -0.6 or v.v < 0.05 else 0) | (v.indicator << 1), lanes[v.lane].z_at(v.s)]
+                        for v in self.vehicles], dtype=float).reshape(-1, 6)
         ped = np.array([[*p.pose, p.v, HIDDEN_Z if p.hidden else p.z] for p in self.pedestrians],
                        dtype=float).reshape(-1, 5)
         return TrafficFrame(veh, ped, self.signal_states() if signals else {})
@@ -1379,7 +1417,7 @@ class TrafficModel:
             x, y, yaw = v.pose
             out["x"][i], out["y"][i], out["yaw"][i] = x, y, yaw
             out["length"][i], out["width"][i], out["height"][i] = v.length, v.width, v.height
-            out["z"][i] = v.height / 2
+            out["z"][i] = self.net.lanes[v.lane].z_at(v.s) + v.height / 2
             out["velocity_x"][i], out["velocity_y"][i] = v.v * math.cos(yaw), v.v * math.sin(yaw)
             out["yaw_rate"][i] = v.yaw_rate
             cls[i] = v.cls

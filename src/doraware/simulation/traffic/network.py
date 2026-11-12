@@ -3,8 +3,10 @@
 
 * Lanes: centre line points with their arc length, width, speed limit, successors,
   the signal group of a road lane's stop line (its end) or of a connector, the
-  movement of a connector (straight / near / far turn: its priority ``rank``) and a
-  speed profile for curves (lateral acceleration ``A_LAT``).
+  movement of a connector (straight / near / far turn: its priority ``rank``; on the
+  priority road of an unsignalised junction ``priority`` 1 ranks it above the others), a
+  stop sign at a road lane's end (``stop_sign``) and a speed profile for curves (lateral
+  acceleration ``A_LAT``).
 * Conflicts between junction connectors (crossing or merging), with the stretch of
   each connector in the conflict zone; the crossings of connectors with crosswalks.
 * Signal plans: fixed cycles; :meth:`Signals.vehicle` and :meth:`Signals.pedestrian`
@@ -50,6 +52,9 @@ class Lane:
     conflicts: List[Tuple[int, float, float, float, float, bool]] = field(default_factory=list)
     crossings: List[Tuple[int, float, float, np.ndarray]] = field(default_factory=list)  # crosswalk, s0, s1, point
     stops: List[float] = field(default_factory=list)   # bus stops: arc lengths where a bus's middle stands
+    stop_sign: bool = False            # road lanes: a stop sign at the end (一時停止): stand there before going on
+    priority: int = 0                  # connectors: 1 on the priority road of an unsignalised junction
+    zs: Optional[np.ndarray] = None    # (n,) [m] heights of the points (a city model's roads), None: 0
 
     @property
     def length(self) -> float:
@@ -57,7 +62,13 @@ class Lane:
 
     @property
     def rank(self) -> int:
-        return RANKS.get(self.turn, 2)
+        return RANKS.get(self.turn, 2) + 10 * self.priority     # (the priority road's traffic before all)
+
+    def z_at(self, s: float) -> float:
+        """[m] the road's height at arc length ``s`` (0 without heights)."""
+        if self.zs is None:
+            return 0.0
+        return float(np.interp(s, self.s, self.zs))
 
     def pose(self, s: float) -> Tuple[float, float, float]:
         """(x, y, yaw) at arc length ``s`` (clamped)."""
@@ -183,7 +194,9 @@ def parse_network(d: dict) -> TrafficNetwork:
                           float(x["speed_limit"]), str(x["kind"]), str(x.get("group", "")), str(x.get("turn", "")),
                           [int(v) for v in x["successors"]], [int(v) for v in x["predecessors"]],
                           int(x.get("road", -1)), int(x.get("index", 0)), int(x.get("junction", -1)),
-                          stops=sorted(float(v) for v in x.get("stops", []))))
+                          stops=sorted(float(v) for v in x.get("stops", [])),
+                          stop_sign=bool(x.get("stop_sign", False)), priority=int(x.get("priority", 0)),
+                          zs=np.asarray(x["z"], float) if x.get("z") else None))
         if lanes[-1].id != len(lanes) - 1:
             raise ValueError("traffic network: lane ids must be 0..n-1 in order")
     by_road: Dict[int, List[Lane]] = {}

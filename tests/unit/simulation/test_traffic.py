@@ -230,7 +230,7 @@ def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     for v in m.vehicles:
         assert ego.distance(np.array([v.pose[:2]]))[0] > 15.0
     f = m.frame()
-    assert f.vehicles.shape == (20, 5) and f.pedestrians.shape == (30, 5) and f.signals
+    assert f.vehicles.shape == (20, 6) and np.all(f.vehicles[:, 5] == 0.0) and f.pedestrians.shape == (30, 5) and f.signals
     a = m.agents()
     assert [v["id"] for v in a.vehicles] == list(range(20)) and len(a.pedestrians) == 30
     o = m.objects()
@@ -629,3 +629,68 @@ def test_vehicles_overtake_a_standing_taxi_in_the_oncoming_lane_when_it_is_clear
     assert gap_at_stop is not None and gap_at_stop >= LC_ROOM, gap_at_stop
     assert started is not None and back is not None, (started, back)
     assert car.over == 0.0
+
+
+def _crossroads():
+    """A main road (west to east, priority) crossing a minor road (south to north, a stop sign)."""
+    def lane(i, pts, kind, succ, pred, **kw):
+        return {"id": i, "points": pts, "width": 3.0, "speed_limit": 12.0, "kind": kind, "group": "",
+                "turn": "straight" if kind == "connector" else "", "successors": succ, "predecessors": pred, **kw}
+    d = {"drive_side": "left", "lanes": [
+        lane(0, [[-80.0, 0.0], [-5.0, 0.0]], "road", [1], [], road=0),
+        lane(1, [[-5.0, 0.0], [5.0, 0.0]], "connector", [2], [0], junction=0, priority=1),
+        lane(2, [[5.0, 0.0], [120.0, 0.0]], "road", [], [1], road=1),
+        lane(3, [[0.0, -80.0], [0.0, -5.0]], "road", [4], [], road=2, stop_sign=True),
+        lane(4, [[0.0, -5.0], [0.0, 5.0]], "connector", [5], [3], junction=0),
+        lane(5, [[0.0, 5.0], [0.0, 120.0]], "road", [], [4], road=3)],
+        "conflicts": [{"a": 1, "b": 4, "a_s": [1.8, 8.2], "b_s": [1.8, 8.2], "merge": False}]}
+    return parse_network(d)
+
+
+def test_a_minor_road_stops_at_its_stop_sign_and_gives_way_to_the_priority_road():
+    """At an unsignalised junction a vehicle on the minor road stands at its stop sign for
+    STOP_HOLD, then waits for the one on the priority road (which does not wait for it) and
+    goes on after it, the two never touching."""
+    import random as _random
+    from doraware.simulation.traffic.model import STOP_HOLD, Vehicle
+    net = _crossroads()
+    assert net.lanes[1].rank > net.lanes[4].rank and net.lanes[3].stop_sign
+    m = TrafficModel(net, 0, 0, 0)
+    minor = Vehicle(1, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, 3, 40.0, 8.0, 1.0, _random.Random(1))
+    main = Vehicle(2, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, 0, 5.0, 11.0, 1.0, _random.Random(2))
+    minor.route, main.route = [4, 5], [1, 2]
+    for v in (minor, main):
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = [minor, main]
+    stood, entered, main_through = 0.0, None, None
+    for _ in range(int(40 / DT)):
+        m.step(DT)
+        if minor.lane == 3 and minor.v < 0.1 and net.lanes[3].length - minor.s - minor.length / 2 < 2.0:
+            stood += DT
+        if minor.lane == 4 and entered is None:
+            entered = m.t
+            assert stood >= STOP_HOLD - 2 * DT, stood                       # stood at the line first
+        if main.lane == 2 and main_through is None:
+            main_through = m.t
+        assert not _box_hits_quad(_box(minor), _box(main).corners(), -0.05)
+    assert main_through is not None and entered is not None and entered > main_through - 1.0, (entered, main_through)
+    assert minor.lane == 5 and main.lane == 2
+
+
+def test_a_minor_road_alone_stops_and_goes_on():
+    """With nobody on the priority road: a stop at the sign, then on through the junction."""
+    import random as _random
+    from doraware.simulation.traffic.model import STOP_HOLD, Vehicle
+    net = _crossroads()
+    m = TrafficModel(net, 0, 0, 0)
+    v = Vehicle(1, "kei", int(ObjectClass.CAR), 3.4, 1.48, 1.68, 0, 3, 30.0, 8.0, 1.0, _random.Random(1))
+    v.route = [4, 5]
+    v.pose = m._vehicle_pose(v)
+    m.vehicles = [v]
+    low, t_low = 1e9, None
+    for _ in range(int(30 / DT)):
+        m.step(DT)
+        if v.lane == 3 and v.v < low:
+            low, t_low = v.v, m.t
+    assert low < 0.1 and v.lane == 5 and v.s > 10.0, (low, v.lane, v.s)
+    assert STOP_HOLD > 0.0 and t_low is not None

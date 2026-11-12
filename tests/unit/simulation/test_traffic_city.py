@@ -5,7 +5,7 @@ import json
 import numpy as np
 import pytest
 
-from doraware.simulation.traffic.city import INSET, KERB, GroundHeight, sidewalk_network
+from doraware.simulation.traffic.city import INSET, KERB, ROAD_GAP, GroundHeight, sidewalk_network
 from doraware.simulation.traffic.model import TrafficModel
 
 
@@ -30,7 +30,8 @@ def test_a_sidewalk_is_a_loop_inside_its_outline_at_its_height(tmp_path):
     assert len(net.lanes) == 0 and len(net.walkways.edges) == 1        # the carriageway is not walked
     e = net.walkways.edges[0]
     pts = e["points"]
-    assert pts[:, 0].min() == pytest.approx(INSET, abs=0.05) and pts[:, 1].max() == pytest.approx(4 - INSET, abs=0.05)
+    assert pts[:, 0].min() == pytest.approx(INSET, abs=0.05)                        # INSET from its outline,
+    assert pts[:, 1].max() == pytest.approx(4 - INSET - ROAD_GAP, abs=0.05)          # more from the carriageway
     assert np.allclose(e["zs"], 2.0 + KERB)
 
 
@@ -43,3 +44,19 @@ def test_pedestrians_walk_the_loop_at_its_height(tmp_path):
     for p, s0 in zip(m.pedestrians, start):
         assert p.z == pytest.approx(2.0 + KERB) and np.hypot(p.pose[0] - s0[0], p.pose[1] - s0[1]) > 1.0
         assert INSET - 1.1 <= p.pose[1] <= 4 - INSET + 1.1          # on the sidewalk (its side offset)
+
+
+def test_nobody_walks_round_a_traffic_island_or_on_the_carriageway(tmp_path):
+    """A sidewalk area with carriageway all round (an island) has no loop; where a sidewalk area
+    overlaps the carriageway, its loop keeps off the carriageway."""
+    gb = tmp_path / "ground.bin"
+    np.array([(-50, 0, 50), (50, 0, 50), (50, 0, -50), (-50, 0, 50), (50, 0, -50), (-50, 0, -50)], dtype="<f4").tofile(gb)
+    island = {"id": "i", "class": "sidewalk", "points": [[10, 10], [30, 10], [30, 14], [10, 14]], "holes": []}
+    road = {"id": "r", "class": "carriageway", "points": [[0, 4], [40, 4], [40, 20], [0, 20]],
+            "holes": [[[10, 10], [30, 10], [30, 14], [10, 14]]]}
+    wide = {"id": "w", "class": "sidewalk", "points": [[0, -6], [40, -6], [40, 6], [0, 6]], "holes": []}   # 2 m over it
+    (tmp_path / "surfaces.json").write_text(json.dumps({"frame": "map", "polygons": [island, road, wide]}))
+    net = sidewalk_network(tmp_path / "surfaces.json", gb)
+    assert len(net.walkways.edges) == 1                                   # the island: none
+    pts = net.walkways.edges[0]["points"]
+    assert pts[:, 1].max() <= 4 - INSET - ROAD_GAP + 0.05 and pts[:, 1].min() >= -6 + INSET - 0.05
