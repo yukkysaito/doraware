@@ -19,7 +19,8 @@ snapshot, then all moves (so the vehicles' order does not matter).
   ``T_GAP``; it waits before the zone (far turns wait inside the junction);
 * routes: at each junction a random movement allowed from its lane (seeded per vehicle);
 * lane changes (roads with lanes side by side, away from the junctions): to pass a
-  stopped ego vehicle or a slow vehicle, where the lane beside has room;
+  stopped ego vehicle or a slow vehicle, where the lane beside has room and there is
+  ``LC_ROOM`` ahead to swing out (also before overtaking);
 * buses: keep to the kerb lane (change only into a lane with bus stops) and stand
   ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``;
 * overtaking on a two-lane road: behind a vehicle standing at the kerb or a bus at its stop for
@@ -107,6 +108,7 @@ LC_BIKE_START = 3.0       # [m] ... this far into the lane at least
 LC_BIKE_REST = 20.0       # [m] ... with this much of it left at least
 LC_COOLDOWN = 10.0        # [s] between lane changes of a vehicle
 LC_RATE = 1.0             # [m/s] lateral speed of a lane change
+LC_ROOM = 4.0             # [m] room ahead to a standing lead a vehicle needs to swing out of its lane
 EGO_MARGIN = 0.4          # [m] lateral margin to the ego box
 EGO_RESTART = 2.0         # [m/s] a stopped ego clearing a junction is assumed to move off at this speed
 BUS_DWELL = 15.0          # [s] a bus stands this long at a stop
@@ -518,6 +520,8 @@ class TrafficModel:
         v.blocked = v.blocked + dt if (held or slow) else 0.0
         if v.blocked < (LC_BLOCKED if held else (LC_BIKE if bike else LC_SLOW)):
             return
+        if lead is not None and lead.v < 1.0 and lead.s - lead.length / 2 - (v.s + front) < LC_ROOM:
+            return                                   # too close to swing out without touching it
         for target, off in sorted(ln.adjacent.items(), key=lambda kv: kv[0]):
             if self._lane_has_room(v, target, ego):
                 v.from_lane, v.lane, v.lat = v.lane, target, -off
@@ -614,7 +618,9 @@ class TrafficModel:
                 ahead = [w for w in ahead if w.s > v.s]
             if ahead:
                 w = ahead[0]
-                obstacles.append((off + w.s - w.length / 2 - front, w.v, MIN_GAP))
+                at_kerb = w.kerb_wait > 0.0 or w.pull > 0.0 or (w.kind == "bus" and w.at_stop is not None)
+                # behind one standing at the kerb (or a bus at its stop): room to pull out round it
+                obstacles.append((off + w.s - w.length / 2 - front, w.v, LC_ROOM + 0.5 if at_kerb else MIN_GAP))
                 break
         if v.kerb_stop is not None:                   # a taxi or delivery: its stop at the kerb (its middle there)
             obstacles.append((v.kerb_stop - v.s, 0.0, BUS_STOP_GAP))
@@ -973,6 +979,8 @@ class TrafficModel:
         v.stuck += dt
         if v.stuck < OVERTAKE_WAIT:
             return
+        if lead.s - lead.length / 2 - (v.s + v.length / 2) < LC_ROOM:
+            return                                                  # too close to swing out round it
         end = lead.s + lead.length / 2 + v.length + 6.0           # back in the own lane by here
         if ln.length - end < 15.0:
             return                                                  # too near the junction

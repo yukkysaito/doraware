@@ -181,8 +181,10 @@ lamps off. The town parking scenarios place their own instead.
   Deliveries stop the same way: trucks, kei trucks and one-box vans on 12 % of those kerb lanes, for
   30-90 s of unloading (on a short block the queue behind one can reach back into the junction
   before; the traffic there keeps the junction clear and waits). On a
-  two-lane road, a vehicle (not a bus or cyclist) standing behind one at the kerb or a bus at its
-  stop for 4 s overtakes it in the oncoming lane: only with 15 m of the lane left after it, room to
+  two-lane road, a vehicle (not a bus or cyclist) held up behind one at the kerb or a bus at its
+  stop (it stops 4.5 m behind such a vehicle, not 2 m as in a queue, so that it can pull out; no
+  lane change or overtake starts with less than 4 m to a standing lead) for 4 s overtakes it in the
+  oncoming lane: only with 15 m of the lane left after it, room to
   come back in after it, and the oncoming lane (and the ego vehicle) clear for the whole manoeuvre
   at 10 m/s of oncoming traffic; it moves out and back at 1.2 m/s with its indicators, and while it
   is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle.
@@ -213,10 +215,10 @@ lamps off. The town parking scenarios place their own instead.
   the oncoming lane without touching anything, passengers get off a bus at its stop before those waiting there get on (aboard, they
   have no ground truth), a pedestrian walks into a building, stays inside and comes out again, and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
-  contacts, 0 red light runs, with 1, 8 and 2 `deadlock_breaks`; 8, 9 and 5 passes of a road
-  cyclist; 21, 20 and 26 delivery stops; 12, 6 and 8 overtakes of a vehicle at the kerb or a bus;
-  2, 12 and 8 passengers boarding a bus (0, 7 and 1 getting off); 231, 235 and 151 people going
-  into a building; the longest standstill of a vehicle not at the kerb was 87, 125 and 96 s (dense
+  contacts, 0 red light runs, with 3, 9 and 1 `deadlock_breaks`; 9, 8 and 5 passes of a road
+  cyclist; 21, 19 and 26 delivery stops; 11, 6 and 8 overtakes of a vehicle at the kerb or a bus;
+  2, 14 and 8 passengers boarding a bus (0, 9 and 1 getting off); 231, 242 and 153 people going
+  into a building; the longest standstill of a vehicle was 92, 125 and 108 s (dense
   traffic queues through more than one signal cycle; the 125 s: a sedan at its stop line kept out of
   the next block by the queue behind an unloading kei truck).
 * **Photo textures and models** (optional, `doraware world assets`: CC0 PBR maps and prop models from

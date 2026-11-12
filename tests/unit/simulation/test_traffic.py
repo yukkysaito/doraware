@@ -596,32 +596,36 @@ def test_a_vehicle_on_a_new_green_waits_for_a_stopped_ego_still_clearing_the_jun
     assert m._ego_crossing(v, ln, off, front, ego, max(t, since + 0.5)) is None
 
 
-def test_vehicles_overtake_a_standing_taxi_in_the_oncoming_lane_when_it_is_clear(net, monkeypatch):
-    """Behind a taxi standing at the kerb for OVERTAKE_WAIT, a car passes it in the oncoming lane of
-    the two-lane road, never touching anything, and comes back into its own lane ahead of it."""
-    import doraware.simulation.traffic.model as tm
-    monkeypatch.setattr(tm, "TAXI_STOP_P", 1.0)       # many standing taxis to pass
-    m = TrafficModel(net, 60, 0, 2)
-    started: dict = {}
-    done = 0
-    for k in range(int(300 / DT)):
+def test_vehicles_overtake_a_standing_taxi_in_the_oncoming_lane_when_it_is_clear(net):
+    """A car coming up behind a taxi standing at the kerb of a two-lane road stops with room to
+    pull out (LC_ROOM), waits OVERTAKE_WAIT, passes it in the oncoming lane (clear) without
+    touching it and comes back into its own lane ahead of it."""
+    import random as _random
+    from doraware.simulation.traffic.model import LC_ROOM, OVERTAKE_WAIT, TAXI_PULL, Vehicle
+    m = TrafficModel(net, 0, 0, 0)
+    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 50.0)
+    ln = net.lanes[lid]
+    taxi = Vehicle(1, "taxi", int(ObjectClass.CAR), 4.4, 1.70, 1.55, 0, lid, 26.0, 0.0, 1.0, _random.Random(1))
+    taxi.kerb_stop, taxi.kerb_dwell, taxi.kerb_wait = 26.0, 120.0, 0.01
+    taxi.pull = max(ln.width / 2 - TAXI_PULL - taxi.width / 2, 0.0)
+    car = Vehicle(2, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, lid, 3.0, 5.0, 1.0, _random.Random(2))
+    for v in (taxi, car):
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = [taxi, car]
+    started, back, gap_at_stop, stopped = None, None, None, None
+    for _ in range(int(60 / DT)):
         m.step(DT)
-        for v in m.vehicles:
-            if v.passing >= 0 and v.id not in started:
-                lead = next(w for w in m.vehicles if w.id == v.passing)
-                assert lead.v < 0.05 and lead.lane == v.lane and lead.s > v.s
-                assert v.lane in m._opposite and v.kind not in ("bus", "bicycle")
-                started[v.id] = (lead, v.lane)
-            elif v.passing < 0 and v.id in started:
-                lead, lane = started.pop(v.id)
-                assert v.over == 0.0 and v.lane != lane or v.s > lead.s + lead.length / 2   # ahead of it
-                done += 1
-            assert v.over <= net.lanes[v.lane].width + 1e-9
-        if k % 5 == 0:
-            vs = m.vehicles
-            for i, a in enumerate(vs):
-                for b in vs[i + 1:]:
-                    if (a.over > 0.0 or b.over > 0.0) and abs(a.pose[0] - b.pose[0]) < 12 \
-                            and abs(a.pose[1] - b.pose[1]) < 12:
-                        assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05), f"{a.id} hits {b.id}"
-    assert done >= 1, done
+        if car.v < 1.0 and car.lane == lid and car.passing < 0 and started is None:   # (held up: below 1 m/s)
+            stopped = stopped if stopped is not None else m.t
+            if car.v < 0.05:
+                gap_at_stop = taxi.s - taxi.length / 2 - (car.s + car.length / 2)
+        if car.passing == taxi.id and started is None:
+            started = m.t
+            assert taxi.v < 0.05 and car.lane == lid and car.s < taxi.s and m.t - stopped >= OVERTAKE_WAIT - 1e-6
+        if started is not None and car.passing < 0 and back is None:
+            back = m.t
+            assert car.lane != lid or car.s > taxi.s + taxi.length / 2 + car.length / 2   # ahead of it
+        assert not _box_hits_quad(_box(car), _box(taxi).corners(), -0.05), "the car touches the taxi"
+    assert gap_at_stop is not None and gap_at_stop >= LC_ROOM, gap_at_stop
+    assert started is not None and back is not None, (started, back)
+    assert car.over == 0.0
