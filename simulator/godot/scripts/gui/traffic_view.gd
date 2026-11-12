@@ -613,7 +613,6 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 	_head_details(head, look, skin, hair, Vector3(0.01, 0.06, 0))
 	for side in ["l", "r"]:
 		_mi(at.call("shin_" + side), _shoe(), shoe, Transform3D(Basis(), Vector3(0.05, -0.425, 0)))
-		_mi(at.call("forearm_" + side), _sphere(0.045), skin, Transform3D(Basis().scaled(Vector3(0.8, 1.2, 0.6)), Vector3(0, -0.29, 0)))
 	if look % 5 == 1:                                   # a shoulder bag or a backpack for some
 		var bag := BoxMesh.new()
 		bag.size = Vector3(0.24, 0.2, 0.08)
