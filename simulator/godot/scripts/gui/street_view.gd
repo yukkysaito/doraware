@@ -258,11 +258,12 @@ func _tree_spec(kind: String, variant: int) -> Dictionary:
 	match kind:
 		"ginkgo":            # columnar: a leader with short side branches up its length
 			var h := 3.2
-			for k in 9:              # overlapping clumps round the leader, narrowing to the top
-				var y := 4.0 + k * 0.7 + rng.randf_range(-0.15, 0.15)
-				var spread := 0.8 * (1.0 - k / 10.0) + 0.15
+			for k in 15:             # irregular clumps round the leader, narrowing to the top (not a stack)
+				var f := k / 14.0
+				var y := 3.8 + f * 5.6 + rng.randf_range(-0.35, 0.35)
+				var spread := rng.randf_range(0.3, 1.25) * (1.0 - 0.6 * f)
 				var a := rng.randf() * TAU
-				blobs.append([cos(a) * spread, y, sin(a) * spread, rng.randf_range(1.05, 1.3) * (1.25 - k * 0.09)])
+				blobs.append([cos(a) * spread, y, sin(a) * spread, rng.randf_range(0.75, 1.15) * (1.2 - 0.5 * f)])
 			blobs.append([0, 10.2 + rng.randf_range(-0.2, 0.2), 0, 0.6])
 			return {"trunk_h": h, "trunk_r": 0.17, "colors": [Color(0.42, 0.62, 0.16), Color(0.50, 0.66, 0.18)],
 				"blobs": blobs, "fork": h}
@@ -348,7 +349,7 @@ func _crown(key: String, spec: Dictionary) -> ArrayMesh:
 		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
 		var out_v := PackedVector3Array()
 		for v in verts:
-			var k := 1.0 + 0.16 * noise.get_noise_3dv(c + v) + 0.06 * noise.get_noise_3dv((c + v) * 3.0)
+			var k := 1.0 + 0.26 * noise.get_noise_3dv((c + v) * 0.7) + 0.08 * noise.get_noise_3dv((c + v) * 3.0)   # (lumpy, not a ball)
 			out_v.append(c + v * k)
 		for i in range(0, idx.size(), 3):
 			var a := out_v[idx[i]]
@@ -373,7 +374,7 @@ func _crown(key: String, spec: Dictionary) -> ArrayMesh:
 		var r := float(b[3])
 		for i in int(26 * r * r):
 			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 1), rng.randf_range(-1, 1)).normalized()
-			var p := c + Vector3(dir.x, dir.y * 0.85, dir.z) * r * rng.randf_range(0.8, 1.12)
+			var p := c + Vector3(dir.x, dir.y * 0.85, dir.z) * r * rng.randf_range(0.8, 1.25)   # (some out: a broken outline)
 			var size := rng.randf_range(0.9, 1.5)
 			var nrm := (dir + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.3, 0.6), rng.randf_range(-0.5, 0.5))).normalized()
 			var t1 := nrm.cross(Vector3.UP if absf(nrm.y) < 0.9 else Vector3.RIGHT).normalized().rotated(nrm, rng.randf() * TAU)

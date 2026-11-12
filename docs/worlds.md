@@ -266,8 +266,9 @@ lamps off. The town parking scenarios place their own instead.
   posts (and no banners or doors).
 * **Trees** (GUI): clumps of leaves at the ends of tapered main branches (a ginkgo narrow and
   upright, a zelkova a wide vase from a fork, a cherry low and spreading, a pine in loose layers;
-  three crown shapes per kind, taken by position; gaps between the clumps let the sky through), each
-  clump a dense darker core with leaf cards round it, the leaves cut out by a shader
+  three crown shapes per kind, taken by position; gaps between the clumps let the sky through; the
+  ginkgo's 15 irregular clumps round its leader, not a stack of balls), each
+  clump a lumpy dense darker core with leaf cards round it (some standing out: a broken outline), the leaves cut out by a shader
   (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
   bounced off streets and walls) to SSAO, SSIL and SSR.
 * **Display** (GUI only): the ego vehicle is dark grey metallic in a city (the camera sees its bonnet;
