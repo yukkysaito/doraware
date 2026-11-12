@@ -80,6 +80,12 @@ class Quaternion:
         return Quaternion(-sz * sp, cz * sp, sz * cp, cz * cp)
 
     @property
+    def pitch(self) -> float:
+        """[rad] REP 103: positive tilts the nose down (an uphill road: negative)."""
+        s = 2.0 * (self.w * self.y - self.z * self.x)
+        return math.asin(max(-1.0, min(1.0, s)))
+
+    @property
     def yaw(self) -> float:
         # general formula (valid for any rotation, returns the heading)
         siny = 2.0 * (self.w * self.z + self.x * self.y)

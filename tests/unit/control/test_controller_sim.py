@@ -20,7 +20,7 @@ import numpy as np
 
 from doraware.core.config import load_config
 from doraware.control.plugins.mpc.follower import TrajectoryFollower
-from doraware.interfaces import (ControlCommand, Gear, Header, Pose, Trajectory, Twist,
+from doraware.interfaces import (ControlCommand, Gear, Header, Pose, Quaternion, Trajectory, Twist,
                                           Vector3, VehicleParameters, VehicleState, to_ns)
 from doraware.core.trajectory import sample
 
@@ -38,6 +38,7 @@ class PlantConfig:
     jerk_limit: float = 10.0
     gear_shift_time: float = 0.3
     gear_shift_max_speed: float = 0.05
+    grade: float = 0.0                  # [rad] the road rises ahead (along the heading) by this
 
 
 class Plant:
@@ -56,7 +57,8 @@ class Plant:
         self.t = 0.0
 
     def state(self) -> VehicleState:
-        return VehicleState(header=Header(stamp=to_ns(self.t)), pose=Pose.from_xyyaw(self.x, self.y, self.yaw),
+        pose = Pose(Vector3(self.x, self.y, 0.0), Quaternion.from_yaw_pitch(self.yaw, -self.cfg.grade))   # (REP 103)
+        return VehicleState(header=Header(stamp=to_ns(self.t)), pose=pose,
                             twist=Twist(linear=Vector3(self.v, 0.0, 0.0),
                                         angular=Vector3(0, 0, self.v * math.tan(self.delta) / self.vp.wheel_base)),
                             acceleration=Vector3(self.acc, 0, 0), steering_angle=self.delta, gear=self.gear)
@@ -95,10 +97,12 @@ class Plant:
         elif gdir == 0:
             self.v = math.copysign(max(abs(v0) - 5.0 * dt, 0.0), v0)        # PARK / NEUTRAL hold
         elif self.acc * gdir > 0:
-            self.v = v0 + self.acc * dt                                      # propulsion
+            self.v = v0 + (self.acc - 9.81 * math.sin(c.grade)) * dt        # propulsion (the slope pulls back)
         else:
-            mag = abs(self.acc) * dt                                         # braking
+            mag = abs(self.acc) * dt                                         # braking (the slope helps or not)
             self.v = math.copysign(max(abs(v0) - mag, 0.0), v0) if v0 != 0.0 else 0.0
+            if self.v != 0.0:
+                self.v -= 9.81 * math.sin(c.grade) * dt
         vm = 0.5 * (v0 + self.v)
         w = vm * math.tan(self.delta) / vp.wheel_base
         ym = self.yaw + 0.5 * dt * w

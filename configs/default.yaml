@@ -157,6 +157,7 @@ control:
       max_speed: 3.0             # [m/s] soft |v| bound in either gear (sign bound comes from the gear)
       gear_change_speed: 0.03    # [m/s] request a gear only below this speed
       stop_hold_acceleration: 0.8  # [m/s^2] brake magnitude while holding at standstill
+      grade_feedforward: true    # add the slope's pull (-g sin(pitch)) back to the acceleration (worlds with terrain)
       fallback_deceleration: 2.0 # [m/s^2] safe-stop deceleration (no valid trajectory / solver failure)
       max_consecutive_failures: 3  # reuse the previous solution at most this many times
       delay_compensation: true

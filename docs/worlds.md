@@ -548,10 +548,11 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   world with a lane graph, `configs/city_routes.yaml` (scenario source `routes`,
   `evaluation.routes.world`, default `kamata`; lane_follow, no NPC vehicles by default: it does not
   know the graph's stop signs, the NPCs do). Routes do not use the turning loops at dead ends.
-  `kamata` TR-000..TR-019: 14 reached the goal; 3 stopped 0.14-0.33 m short of it (outside the
-  0.1 m tolerance; TR-008's goal is on a 5 % grade); TR-013 touched a building right after its
-  start; TR-007 stood after 77 m (lane_follow's projection stuck behind the vehicle on a sharp turn
-  through a merged junction); TR-018 stopped on the lockstep's control command timeout (load).
+  `kamata` TR-000..TR-019: 16 reached the goal (all within 0.02 m, also on grades: the
+  controller's grade feed-forward, docs/mpc.md §8a; without it three stopped 0.14-0.33 m short);
+  TR-006 and TR-015 reached it too but stopped on the lockstep's control command timeout (load);
+  TR-013 touched a building right after its start; TR-007 stood after 77 m (lane_follow's
+  projection stuck behind the vehicle on a sharp turn through a merged junction).
   `doraware run --config configs/city_routes.yaml --suite random --random 20 --workers 4`.
 * The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
   0.15 m) and records it (`deck_room` in the manifest); a drive with a taller vehicle is refused at

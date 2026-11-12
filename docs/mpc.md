@@ -246,6 +246,17 @@ the MPC active, which creeps to the stop point. When the reference is about
 to depart (`hold_release` mode) the brake is released (jerk-limited) so the
 MPC starts from $a\approx 0$.
 
+## 8a. Grade feed-forward
+
+On a slope the vehicle (the simulator's, a real one) is pulled along base_link x by
+$g\sin\theta_{up}$ backwards; the MPC plans the vehicle's net acceleration (its model has no
+slope), so while tracking (and releasing the hold) the command sent to the actuator is
+$a_{cmd} = a_{MPC} - g\sin\theta$ with $\theta$ the state's pitch (REP 103: positive nose
+down), clipped to the gear's acceleration bounds and jerk-limited as a whole. The command
+history (delay compensation) and the MPC's previous acceleration stay net, so its model sees
+what the vehicle does. Without it a stop on a 4.7 % grade ended 0.33 m short of the goal (a
+city model's route); on flat ground the term is zero.
+
 ## 9. Failure handling and fallback
 
 * OSQP `solved` / `solved inaccurate` with finite solution = success.
@@ -284,6 +295,7 @@ $a^{cmd}\in[a_{lo}(g), a_{hi}(g)]$; `valid_until = stamp + command_validity`.
 | `control.controller.mpc.max_speed` | 3.0 m/s | soft speed magnitude bound |
 | `control.controller.mpc.gear_change_speed` | 0.03 m/s | gear request threshold |
 | `control.controller.mpc.stop_hold_acceleration` | 0.8 m/s² | brake at standstill / shifting |
+| `control.controller.mpc.grade_feedforward` | true | add the slope's pull $-g\sin\theta$ (pitch $\theta$, REP 103) to the command (§8a) |
 | `control.controller.mpc.fallback_deceleration` | 2.0 m/s² | safe stop |
 | `control.controller.mpc.max_consecutive_failures` | 3 | solution reuse budget |
 | `control.controller.mpc.delay_compensation`, `lag_compensation` | true, true | §7 |

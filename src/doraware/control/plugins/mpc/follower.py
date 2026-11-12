@@ -29,6 +29,8 @@ from doraware.control.plugins.mpc.reference import build_reference, is_stationar
 
 STANDSTILL_SPEED = 0.005   # [m/s] below this the car is considered stopped (brake release before shifting)
 
+GRAVITY = 9.81             # [m/s^2]
+
 
 class TrajectoryFollower:
     def __init__(self, config: Dict[str, Any], vehicle_params: VehicleParameters,
@@ -42,6 +44,8 @@ class TrajectoryFollower:
         self.trajectory: Optional[Trajectory] = None
         self.prev_delta: Optional[float] = None
         self.prev_accel: float = 0.0
+        self.prev_cmd_acc: float = 0.0             # the last command sent (with the grade's feed-forward)
+        self.prev_cmd_t: Optional[float] = None
         self.prev_t: Optional[float] = None
         self.failures = 0
         self.holding = False
@@ -114,9 +118,22 @@ class TrajectoryFollower:
                 if decision.phase == GearPhase.STOPPING:
                     mode = "gear_change"
 
-        cmd_delta, cmd_acc = self._limit(d_t, a_t, state.gear.direction, t)
-        self.history.push(t, cmd_delta, cmd_acc)
-        self.prev_delta, self.prev_accel = cmd_delta, cmd_acc
+        cmd_delta, net_acc = self._limit(d_t, a_t, state.gear.direction, t)
+        cmd_acc = net_acc
+        if p.grade_feedforward and mode in ("track", "hold_release"):
+            # a slope pulls the vehicle with g sin(grade) along base_link x (uphill: back): the MPC
+            # plans the vehicle's net acceleration, the actuator gets the pull added back (the
+            # history and the previous command stay net: what the MPC's model sees)
+            mp = p.mpc
+            ff = -GRAVITY * math.sin(state.pose.orientation.pitch)
+            lo, hi = accel_bounds(state.gear.direction, mp.max_acceleration, mp.max_deceleration)
+            cmd_acc = float(np.clip(net_acc + ff, lo, hi))
+        if p.grade_feedforward:                         # the actuator's command keeps the jerk limit too
+            da = p.mpc.max_jerk * (p.control_period if self.prev_cmd_t is None else max(t - self.prev_cmd_t, 0.0))
+            cmd_acc = float(np.clip(cmd_acc, self.prev_cmd_acc - da, self.prev_cmd_acc + da))
+        self.prev_cmd_acc, self.prev_cmd_t = cmd_acc, t
+        self.history.push(t, cmd_delta, net_acc)
+        self.prev_delta, self.prev_accel = cmd_delta, net_acc
         self.seq += 1
         dbg.mode = mode
         cmd = ControlCommand(header=Header(stamp=t_now_ns, sequence_id=self.seq),

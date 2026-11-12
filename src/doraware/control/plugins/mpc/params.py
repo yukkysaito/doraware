@@ -51,6 +51,7 @@ class ControllerParams:
     command_validity: float = 0.1           # [s]
     gear_change_speed: float = 0.03         # [m/s]
     stop_hold_acceleration: float = 0.8     # [m/s^2]
+    grade_feedforward: bool = True          # add -g sin(pitch) to the acceleration (the slope's pull)
     fallback_deceleration: float = 2.0      # [m/s^2]
     max_consecutive_failures: int = 3
     delay_compensation: bool = True
@@ -97,6 +98,7 @@ class ControllerParams:
             command_validity=float(timing.get("command_validity", 0.1)),
             gear_change_speed=float(c.get("gear_change_speed", 0.03)),
             stop_hold_acceleration=float(c.get("stop_hold_acceleration", 0.8)),
+            grade_feedforward=bool(c.get("grade_feedforward", True)),
             fallback_deceleration=float(c.get("fallback_deceleration", 2.0)),
             max_consecutive_failures=int(c.get("max_consecutive_failures", 3)),
             delay_compensation=bool(c.get("delay_compensation", True)),

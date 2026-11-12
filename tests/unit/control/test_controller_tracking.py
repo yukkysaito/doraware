@@ -147,3 +147,21 @@ def test_longitudinal_error_at_stationary_reference_is_corrected():
     assert pos < 0.03 and v <= V_TOL
     assert res.log.mode[-1] == "hold"
     check_constraints(res)
+
+
+def test_a_stop_on_an_uphill_grade_reaches_the_reference_with_the_grade_feedforward():
+    """On a 5 % uphill the slope pulls the car back by g sin(grade); with ``grade_feedforward``
+    (default) the controller adds that back and stops at the end of the drive as on the flat;
+    without it, it stops further from it."""
+    from test_controller_sim import PlantConfig
+    m = build_master([Seg(1, 6.0, 1.0, ramp_time=2.0)])
+    up = PlantConfig(grade=math.atan(0.05))
+    errs = {}
+    for ff in (True, False):
+        cfg = make_config()
+        cfg["control"]["controller"]["mpc"]["grade_feedforward"] = ff
+        res = run_closed_loop(m, cfg, plant_cfg=up, t_end=m.duration + 6.0)
+        errs[ff] = res.final_errors()[0]
+        check_constraints(res)                          # (the command with the pull keeps the jerk limit)
+    assert errs[True] < 0.05, errs
+    assert errs[False] > errs[True], errs
