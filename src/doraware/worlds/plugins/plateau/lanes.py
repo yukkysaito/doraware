@@ -317,7 +317,11 @@ def _lanes(centre, roads, grow, side: float, edge=None) -> List[Lane]:
                 pts = _dedupe(_cut(_offset(q, side * off), s0, s1))
                 if len(pts) < 2:
                     continue
-                ln = Lane(len(lanes), pts, lw, speed, "road", road=k, index=idx)
+                width = lw
+                if idx == n - 1:                       # the kerb lane: as wide as the room to the edge allows
+                    room = float(np.min(hw - off))      # (a road cyclist rides, a taxi pulls over at its edge)
+                    width = float(np.clip(2.0 * room, 2.2, lw))
+                ln = Lane(len(lanes), pts, width, speed, "road", road=k, index=idx)
                 ln.ends = (j0, j1)
                 lanes.append(ln)
                 ends[j1].append((ln.id, k, idx))

@@ -537,20 +537,21 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   752 lanes (43 km), 340 stop signs, 1 steep road left out (prepared in about 30 s). Turn it on with
   `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0, 3, 5) still
-  show 1, 0 and 0 sampled frames (every 0.2 s) with two vehicles touching, 69, 149 and 25 with a
+  show 2, 0 and 0 sampled frames (every 0.2 s) with two vehicles touching, 78, 36 and 25 with a
   vehicle within 0.25 m of a pedestrian (car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
   edge in their way, but one sweeping in from the side still reaches them; turns kept off the
-  buildings come nearer the sidewalks: more than before that, 7, 42 and 68), no lock (the longest
-  standstill 90, 90 and 91 s); 266, 267 and 271 km driven. No vehicle touched an ego vehicle parked at
+  buildings come nearer the sidewalks; a kerb lane is only as wide as the room to the
+  carriageway's edge, so that road cyclists and taxis at its edge stay off the sidewalk), no lock
+  (the longest standstill 90, 90 and 91 s); 265, 266 and 271 km driven. No vehicle touched an ego vehicle parked at
   either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
 * **Autonomous routes in a city model (experimental)**: the town's random routes (`TR-<n>`) in a
   world with a lane graph, `configs/city_routes.yaml` (scenario source `routes`,
   `evaluation.routes.world`, default `kamata`; lane_follow, no NPC vehicles by default: it does not
   know the graph's stop signs, the NPCs do). Routes do not use the turning loops at dead ends.
-  `kamata` TR-000..TR-019: 16 reached the goal (all within 0.02 m, also on grades: the
+  `kamata` TR-000..TR-019: 17 reached the goal (all within 0.02 m, also on grades: the
   controller's grade feed-forward, docs/mpc.md §8a; without it three stopped 0.14-0.33 m short);
-  TR-006 and TR-015 reached it too but stopped on the lockstep's control command timeout (load);
+  TR-012 reached it too but stopped on the lockstep's control command timeout (load);
   TR-013 touched a building right after its start; TR-007 stood after 77 m (lane_follow's
   projection stuck behind the vehicle on a sharp turn through a merged junction).
   `doraware run --config configs/city_routes.yaml --suite random --random 20 --workers 4`.
