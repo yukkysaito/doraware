@@ -611,7 +611,7 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		sk.add_child(ba)
 		return ba
 	var head: BoneAttachment3D = at.call("head")
-	_mi(head, _sphere(0.1), skin, Transform3D(Basis().scaled(Vector3(0.95, 1.12, 0.85)), Vector3(0.01, 0.06, 0)))
+	_mi(head, _head_mesh(), skin, Transform3D(Basis(), Vector3(0.01, 0.06, 0)))
 	_head_details(head, look, skin, hair, Vector3(0.01, 0.06, 0))
 	for side in ["l", "r"]:
 		_mi(at.call("shin_" + side), _shoe(), shoe, Transform3D(Basis(), Vector3(0.05, -0.425, 0)))
@@ -754,7 +754,7 @@ func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
 	_mi(torso, _capsule(0.15, 0.3), bottom, Transform3D(Basis().scaled(Vector3(0.7, 1.0, 1.0)), Vector3(0, 0.06, 0)))
 	_mi(torso, _capsule(0.17, 0.5), top, Transform3D(Basis().scaled(Vector3(0.65, 1.0, 1.0)), Vector3(0, 0.33, 0)))
 	_mi(torso, _capsule(0.045, 0.14), skin, Transform3D(Basis(), Vector3(0, 0.6, 0)))
-	_mi(torso, _sphere(0.1), skin, Transform3D(Basis().scaled(Vector3(0.95, 1.12, 0.85)), Vector3(0.02, 0.72, 0)))
+	_mi(torso, _head_mesh(), skin, Transform3D(Basis(), Vector3(0.02, 0.72, 0)))
 	_head_details(torso, look, skin, hair, Vector3(0.02, 0.72, 0))
 	for z in [0.2, -0.2]:                                    # arms reaching to the bar
 		var sh := Node3D.new()
@@ -784,18 +784,30 @@ func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
 ## A face (eyes, brows, nose, mouth, ears) and a hairstyle by look (short, long, bob, a cap)
 ## on the head centred at `c` (local +X forward).
 func _head_details(parent: Node3D, look: int, skin: Material, hair: Material, c: Vector3) -> void:
-	var dark := _mat("eye", Color(0.03, 0.025, 0.02), 0.4)
-	for z in [0.035, -0.035]:
-		_mi(parent, _sphere(0.013), _mat("eye_white", Color(0.85, 0.84, 0.8), 0.4), Transform3D(Basis(), c + Vector3(0.082, 0.02, z)))
-		_mi(parent, _sphere(0.008), dark, Transform3D(Basis(), c + Vector3(0.093, 0.02, z)))
+	# features on the head's surface (``_head_mesh``: its front at x ~ HEAD_FRONT at the eyes)
+	var dark := _mat("eye", Color(0.05, 0.035, 0.025), 0.3)
+	var white := _mat("eye_white", Color(0.78, 0.76, 0.72), 0.35)
+	for z in [0.031, -0.031]:
+		var ex := _head_front(0.022, z) - 0.006          # set into the face
+		_mi(parent, _sphere(0.0105), white, Transform3D(Basis().scaled(Vector3(0.7, 0.75, 1.15)), c + Vector3(ex, 0.022, z)))
+		_mi(parent, _sphere(0.0058), dark, Transform3D(Basis(), c + Vector3(ex + 0.0065, 0.022, z * 0.97)))
+		var lid := BoxMesh.new()                         # an upper lid's shadow line
+		lid.size = Vector3(0.004, 0.003, 0.024)
+		_mi(parent, lid, _mat("lid", Color(0.18, 0.12, 0.1), 0.6), Transform3D(Basis(Vector3.RIGHT, -signf(z) * 0.12), c + Vector3(ex + 0.0075, 0.0305, z)))
 		var brow := BoxMesh.new()
-		brow.size = Vector3(0.01, 0.008, 0.035)
-		_mi(parent, brow, hair, Transform3D(Basis(), c + Vector3(0.088, 0.048, z)))
-		_mi(parent, _sphere(0.022), skin, Transform3D(Basis().scaled(Vector3(0.5, 1.0, 0.4)), c + Vector3(0.0, 0.0, z * 2.6)))  # ears
-	_mi(parent, _capsule(0.012, 0.045), skin, Transform3D(Basis(Vector3.BACK, 0.25), c + Vector3(0.095, -0.005, 0)))   # nose
+		brow.size = Vector3(0.006, 0.0045, 0.03)
+		_mi(parent, brow, hair, Transform3D(Basis(Vector3.RIGHT, signf(z) * 0.12), c + Vector3(_head_front(0.042, z) + 0.002, 0.042, z * 1.05)))
+		_mi(parent, _sphere(0.02), skin, Transform3D(Basis().scaled(Vector3(0.45, 1.05, 0.35)), c + Vector3(-0.005, 0.005, signf(z) * 0.078)))  # ears
+	var nose := SphereMesh.new()                         # a ridge down from between the eyes, wider at its tip
+	nose.radius = 0.5
+	nose.height = 1.0
+	nose.radial_segments = 12
+	nose.rings = 6
+	_mi(parent, nose, skin, Transform3D(Basis().scaled(Vector3(0.022, 0.05, 0.022)) * Basis(Vector3.BACK, 0.0),
+		c + Vector3(_head_front(-0.002, 0.0) + 0.004, -0.002, 0)))
 	var mouth := BoxMesh.new()
-	mouth.size = Vector3(0.008, 0.006, 0.04)
-	_mi(parent, mouth, _mat("mouth", Color(0.45, 0.22, 0.2), 0.6), Transform3D(Basis(), c + Vector3(0.088, -0.045, 0)))
+	mouth.size = Vector3(0.004, 0.0035, 0.034)
+	_mi(parent, mouth, _mat("mouth", Color(0.38, 0.18, 0.16), 0.6), Transform3D(Basis(), c + Vector3(_head_front(-0.042, 0.0) + 0.001, -0.042, 0)))
 	match look % 4:
 		0:      # short
 			_mi(parent, _sphere(0.106), hair, Transform3D(Basis().scaled(Vector3(1.0, 0.85, 0.9)), c + Vector3(-0.022, 0.05, 0)))
@@ -810,6 +822,61 @@ func _head_details(parent: Node3D, look: int, skin: Material, hair: Material, c:
 			var brim := BoxMesh.new()
 			brim.size = Vector3(0.09, 0.012, 0.15)
 			_mi(parent, brim, cap, Transform3D(Basis(), c + Vector3(0.1, 0.07, 0)))
+
+
+## The head (+X forward, centred on the eyes' height minus 0.02): an egg narrowing to the
+## jaw and chin, its back flatter down to the neck, the face a little forward of the sides.
+const HEAD_H := 0.118           # [m] half height
+func _head_mesh() -> Mesh:
+	if _meshes.has("head"):
+		return _meshes["head"]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var nv := 18
+	var nu := 28
+	var pts := []
+	for i in nv + 1:
+		var phi := PI * float(i) / nv
+		var row := []
+		for j in nu:
+			var th := TAU * float(j) / nu
+			row.append(_head_point(phi, th))
+		pts.append(row)
+	for i in nv:
+		for j in nu:
+			var j2 := (j + 1) % nu
+			var a: Vector3 = pts[i][j]
+			var b: Vector3 = pts[i][j2]
+			var c2: Vector3 = pts[i + 1][j]
+			var d: Vector3 = pts[i + 1][j2]
+			for tri in [[a, c2, b], [b, c2, d]]:
+				for v in tri:
+					st.add_vertex(v)
+	st.generate_normals()
+	_meshes["head"] = st.commit()
+	return _meshes["head"]
+
+
+static func _head_point(phi: float, th: float) -> Vector3:
+	var t := (1.0 - cos(phi)) / 2.0                      # 0 at the crown, 1 under the chin
+	var sp := sin(phi)
+	var y := cos(phi) * HEAD_H
+	var jaw := smoothstep(0.55, 1.0, t)
+	var w := 0.074 * sp * (1.0 - 0.3 * jaw)               # half width: narrower at the jaw
+	var front := 0.088 * pow(sp, 0.75) * (1.0 - 0.18 * jaw) # the face (forward), the chin less
+	var back := 0.098 * sp * (1.0 - 0.4 * smoothstep(0.5, 1.0, t))   # the back of the head, flatter to the neck
+	var c := cos(th)
+	return Vector3(c * (front if c > 0.0 else back), y, sin(th) * w)
+
+
+## [m] the head's front (x) at height y (from its centre) and side z: where features sit.
+static func _head_front(y: float, z: float) -> float:
+	var phi := acos(clampf(y / HEAD_H, -1.0, 1.0))
+	var t := (1.0 - cos(phi)) / 2.0
+	var jaw := smoothstep(0.55, 1.0, t)
+	var front := 0.088 * pow(sin(phi), 0.75) * (1.0 - 0.18 * jaw)
+	var w := 0.074 * sin(phi) * (1.0 - 0.3 * jaw)
+	return front * sqrt(maxf(1.0 - (z / maxf(w, 1e-3)) * (z / maxf(w, 1e-3)), 0.0))
 
 
 func _torus() -> Mesh:
