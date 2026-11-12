@@ -694,3 +694,25 @@ def test_a_minor_road_alone_stops_and_goes_on():
             low, t_low = v.v, m.t
     assert low < 0.1 and v.lane == 5 and v.s > 10.0, (low, v.lane, v.s)
     assert STOP_HOLD > 0.0 and t_low is not None
+
+
+def test_a_pedestrian_waits_for_a_car_body_over_the_sidewalk_edge_but_not_for_a_road_cyclist():
+    """On a sidewalk, a vehicle's body within 0.6 m of the next 1.6 m stops the pedestrian (a city
+    model's corners); a road cyclist riding by at the kerb does not."""
+    import random as _random
+    from types import SimpleNamespace
+    from doraware.simulation.traffic.model import Vehicle
+    net = _crossroads()
+    m = TrafficModel(net, 0, 0, 0)
+    car = Vehicle(1, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, 0, 40.0, 0.0, 1.0, _random.Random(1))
+    bike = Vehicle(2, "bicycle", int(ObjectClass.BICYCLE), 1.8, 0.6, 1.7, 0, 2, 20.0, 4.0, 1.0, _random.Random(2))
+    for v in (car, bike):
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = [car, bike]
+    m.step(0.001)                                     # (caches the vehicles for the pedestrians)
+    cx, cy, _ = car.pose
+    near = SimpleNamespace(pose=(cx - 3.0, cy + 1.3, 0.0))          # walking towards the car's rear corner
+    away = SimpleNamespace(pose=(cx - 3.0, cy + 3.0, 0.0))
+    bx, by, _ = bike.pose
+    by_bike = SimpleNamespace(pose=(bx - 1.5, by + 0.5, 0.0))
+    assert m._car_over_edge(near) and not m._car_over_edge(away) and not m._car_over_edge(by_bike)

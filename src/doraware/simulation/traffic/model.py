@@ -56,7 +56,8 @@ Pedestrians (a tenth of them cyclists: faster, riding on the sidewalks as in Jap
 the same rules) walk the sidewalks, cross at crosswalks only on the walk signal (with
 time left to cross) and when no vehicle is on the crosswalk, keep to their side,
 follow slower pedestrians ahead and stop for a vehicle in front of them (on a
-crosswalk any vehicle, on a sidewalk, e.g. across a driveway, the ego vehicle); held up
+crosswalk any vehicle, on a sidewalk, e.g. across a driveway, the ego vehicle or a car's body
+over its edge, as at a city model's corners; not a road cyclist riding by); held up
 on a crosswalk by a vehicle standing on it, they step round it within the crosswalk.
 
 The ego vehicle is an obstacle to both; nothing here knows about the controller.
@@ -461,6 +462,9 @@ class TrafficModel:
             by_edge.setdefault((p.edge, p.forward), []).append(p)
         on_road = np.array([p.pose[:2] for p in walking if p.z == 0.0]).reshape(-1, 2)
         accs = [self._accel(v, occ, on_cw, ego, t, on_road) for v in self.vehicles]
+        cars = [v for v in self.vehicles if v.kind != "bicycle"]      # (for people on the sidewalks: one over its edge)
+        self._car_xy = np.array([v.pose[:2] for v in cars]).reshape(-1, 2)
+        self._cars = cars
         ped_v = [self._ped_speed(p, by_edge[(p.edge, p.forward)], ego, t) for p in walking]
         for v, a in zip(self.vehicles, accs):
             self._advance(v, a, dt)
@@ -1097,6 +1101,8 @@ class TrafficModel:
                 return 0.0                                     # sidestepping round it first
         elif ego is not None and self._ego_ahead(p, 1.6, ego):   # e.g. a car in a driveway
             return 0.0
+        elif self._car_over_edge(p):                    # a car's body over the sidewalk's edge (a city model's
+            return 0.0                                  # corners): wait for it rather than walk into it
         for q in same_edge:                                 # a slower pedestrian just ahead on the same side
             if q is p or q.at_bus_stop or q.indoor or abs(q.offset - p.offset) > 0.45:
                 continue                                    # (those waiting for a bus stand aside, ...)
@@ -1145,6 +1151,22 @@ class TrafficModel:
             return False
         probe = np.array([[x + math.cos(yaw) * dist * f, y + math.sin(yaw) * dist * f] for f in (0.0, 0.5, 1.0)])
         return float(ego.distance(probe).min()) < 0.6
+
+    def _car_over_edge(self, p: Pedestrian) -> bool:
+        """A vehicle (not a road cyclist) whose body is within 0.6 m of the pedestrian's next 1.6 m."""
+        xy = getattr(self, "_car_xy", None)
+        if xy is None or not len(xy):
+            return False
+        x, y, yaw = p.pose
+        near = np.nonzero((np.abs(xy[:, 0] - x) < 6.0) & (np.abs(xy[:, 1] - y) < 6.0))[0]
+        if not len(near):
+            return False
+        probe = np.array([[x + math.cos(yaw) * 1.6 * f, y + math.sin(yaw) * 1.6 * f] for f in (0.0, 0.5, 1.0)])
+        for k in near:
+            v = self._cars[k]
+            if float(Ego(*v.pose, v.length, v.width, v.v).distance(probe).min()) < 0.6:
+                return True
+        return False
 
     def _vehicle_ahead(self, p: Pedestrian, dist: float, ego: Optional[Ego]) -> Optional[Ego]:
         """The box of a vehicle (or the ego) in the pedestrian's way within ``dist``, else None."""

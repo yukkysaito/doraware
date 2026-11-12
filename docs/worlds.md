@@ -533,9 +533,10 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   756 lanes (43 km), 342 stop signs (prepared in about 30 s). Turn it on with
   `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0, 3, 5) still
-  show 6, 1 and 0 sampled frames (every 0.2 s) with two vehicles touching, 21, 44 and 88 with a
+  show 6, 1 and 0 sampled frames (every 0.2 s) with two vehicles touching, 15, 35 and 63 with a
   vehicle within 0.25 m of a pedestrian (car bodies over the edge of a sidewalk at junctions, where
-  the data's kerbs and the estimated lanes disagree) and one lock (seed 3: a vehicle standing 508 s,
+  the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
+  edge in their way, but one sweeping in from the side still reaches them) and one lock (seed 3: a vehicle standing 508 s,
   7725 `deadlock_breaks`); 265, 234 and 272 km driven. No vehicle touched an ego vehicle parked at
   either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
 * The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
