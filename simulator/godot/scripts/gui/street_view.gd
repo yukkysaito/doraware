@@ -547,8 +547,8 @@ func _build_poles(poles: Array, wires: Array) -> void:
 	_multi(tf, _mat(Color(0.40, 0.42, 0.42), 0.6, 0.3), with_tf, Vector3(0, 8.4 + KERB, 0), false)
 	# wires: each span between two poles, three cables with a sag, as thin segments
 	var seg := CylinderMesh.new()
-	seg.top_radius = 0.016
-	seg.bottom_radius = 0.016
+	seg.top_radius = 0.02
+	seg.bottom_radius = 0.02
 	seg.height = 1.0
 	seg.radial_segments = 4
 	seg.rings = 1
@@ -560,17 +560,21 @@ func _build_poles(poles: Array, wires: Array) -> void:
 		var a: Array = poles[int(w[0])]
 		var b: Array = poles[int(w[1])]
 		var side := Vector3(-sin(float(a[2])), 0, -cos(float(a[2])))     # across the road (local Z of the pole)
-		for cable: Array in [[10.65, 0.7], [10.65, -0.7], [9.95, 0.6]]:
+		# high voltage on the crossarms, low voltage below, telecom cables lower still (thick, black:
+		# the ones seen from the street)
+		for cable: Array in [[10.65, 0.7, 1.0], [10.65, -0.7, 1.0], [9.95, 0.6, 1.0], [8.7, 0.25, 1.3],
+				[8.5, -0.25, 1.3], [6.3, 0.2, 2.2], [5.9, 0.25, 2.6], [5.6, -0.15, 1.8]]:
 			var h: float = cable[0]
 			var off: float = cable[1]
+			var thick: float = cable[2]
 			var p0: Vector3 = Vector3(float(a[0]), h + KERB, float(a[1])) + side * off
 			var p1: Vector3 = Vector3(float(b[0]), h + KERB, float(b[1])) + side * off
 			var prev: Vector3 = p0
 			for i in range(1, 9):
 				var f := i / 8.0
-				var q: Vector3 = p0.lerp(p1, f) - Vector3(0, 0.45 * 4.0 * f * (1.0 - f), 0)
+				var q: Vector3 = p0.lerp(p1, f) - Vector3(0, (0.45 + 0.1 * thick) * 4.0 * f * (1.0 - f), 0)
 				var d: Vector3 = q - prev
-				var basis := Basis(Quaternion(Vector3.UP, d.normalized())).scaled(Vector3(1, d.length(), 1))
+				var basis := Basis(Quaternion(Vector3.UP, d.normalized())) * Basis.from_scale(Vector3(thick, d.length(), thick))
 				xfs.append(Transform3D(basis, (prev + q) / 2.0))
 				prev = q
 	mm.instance_count = xfs.size()
