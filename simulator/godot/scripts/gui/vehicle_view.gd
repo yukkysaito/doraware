@@ -158,6 +158,8 @@ func _build_model(path: String, paint_color: Color, L: float, length: float, W: 
 				var mat := mi.mesh.surface_get_material(i)
 				if mat != null and mat.resource_name == "paint":
 					mi.set_surface_override_material(i, paint)
+				elif mat != null and mat.resource_name == "glass":
+					mi.set_surface_override_material(i, CarBody.car_glass())
 			if name.begins_with("lamp_brake"):
 				mi.material_override = _brake_mat
 			elif name.begins_with("lamp_head"):

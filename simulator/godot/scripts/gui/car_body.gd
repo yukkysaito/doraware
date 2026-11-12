@@ -209,3 +209,18 @@ static func _tri_n(st: SurfaceTool, v: Array, n: Array) -> void:
 	for j in 3:
 		st.set_normal(n[j])
 		st.add_vertex(v[j])
+
+
+## Car glass: tinted and reflective, as a real car's (the models' own is nearly clear; one
+## material for every car).
+static var _glass: StandardMaterial3D = null
+static func car_glass() -> StandardMaterial3D:
+	if _glass == null:
+		_glass = StandardMaterial3D.new()
+		_glass.resource_name = "car_glass"
+		_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_glass.albedo_color = Color(0.035, 0.045, 0.055, 0.86)
+		_glass.metallic = 0.65
+		_glass.roughness = 0.04
+		_glass.metallic_specular = 0.9
+	return _glass

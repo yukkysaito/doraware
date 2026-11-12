@@ -232,7 +232,7 @@ lamps off. The town parking scenarios place their own instead.
 * **Car models** (optional, built by `doraware world assets` when Blender is installed): the
   in-house script `tools/blender/make_vehicles.py` builds the sedan, taxi, kei car and minivan
   (body smoothed from a cage of sections, windows set in behind frames with blacked-out B pillars,
-  lamp lenses and grille cut from the body's surface, see-through glass over a simple cabin with
+  lamp lenses and grille cut from the body's surface, see-through glass (drawn tinted and reflective, `car_body.gd` `car_glass`) over a simple cabin with
   seats, dashboard and steering wheel, mirrors, handles, five-spoke wheels; all surfaces single-sided,
   so the front camera sees out from inside the ego's roof, with its bonnet in the image's bottom) into
   `$DORAWARE_CACHE_DIR/models/vehicles` (rebuilt when the script changes). The GUI draws the NPC cars
