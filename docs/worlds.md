@@ -528,16 +528,18 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   more get 1, 2 or 3 lanes each way by width (30, 40 or 50 km/h), kept 1.3 m inside the
   carriageway's edge; at each junction the two widest arms are the priority road and the others
   have a stop sign (一時停止: the traffic model stands there 1 s, then gives way); dead ends (where
-  the extent clips a road) turn round on a loop beyond the end; heights from the roads' own. Real
+  the extent clips a road) turn round on a loop beyond the end; a junction takes 2 vehicles at a
+  time (3 with more than 8 connectors), as a roundabout does, so that crossing and turning traffic
+  does not lock up inside it; heights from the roads' own. Real
   lane counts, one-way streets, signals and turn rules are not in the data. `kamata`: 308 roads,
   756 lanes (43 km), 342 stop signs (prepared in about 30 s). Turn it on with
   `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0, 3, 5) still
-  show 6, 1 and 0 sampled frames (every 0.2 s) with two vehicles touching, 15, 35 and 63 with a
+  show 6, 7 and 0 sampled frames (every 0.2 s) with two vehicles touching, 7, 42 and 68 with a
   vehicle within 0.25 m of a pedestrian (car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
-  edge in their way, but one sweeping in from the side still reaches them) and one lock (seed 3: a vehicle standing 508 s,
-  7725 `deadlock_breaks`); 265, 234 and 272 km driven. No vehicle touched an ego vehicle parked at
+  edge in their way, but one sweeping in from the side still reaches them), no lock (the longest
+  standstill 90, 88 and 159 s); 265, 274 and 270 km driven. No vehicle touched an ego vehicle parked at
   either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
 * The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
   0.15 m) and records it (`deck_room` in the manifest); a drive with a taller vehicle is refused at

@@ -15,7 +15,8 @@
 5. **Junctions**: connectors (straight from the same lane index, the near turn from the kerb
    lane, the far turn from the lane by the centre line); the priority road is the two widest
    arms (``priority`` on their connectors), the other arms have a stop sign (一時停止); at a
-   dead end each lane turns round on a loop ahead of its end.
+   dead end each lane turns round on a loop ahead of its end; a junction takes ``CAPACITY``
+   vehicles at a time (as a roundabout: crossing and turning traffic inside it locks up otherwise).
 6. **Clearance**: a junction grows where a road lane comes within ``CLEAR`` of another road's
    lane or of a connector it does not feed; a short road crossed by another junction's
    connectors joins its two junctions.
@@ -56,6 +57,8 @@ INSIDE = 1.5         # [m] a turn's points at least this far inside the carriage
 EDGE = 1.3           # [m] a road lane's centre at least this far from the carriageway's edge (half a bus and margin) ...
 APART = 1.15         # [m] ... and from the road's centre line (two cars side by side clear of each other)
 ROUNDS = 12          # clearance rounds
+CAPACITY = 2         # vehicles inside a junction at a time ...
+CAPACITY_BIG = 3     # ... in one with more than 8 connectors
 
 
 def carriageway(polys: List[shapely.Polygon]) -> shapely.MultiPolygon:
@@ -498,6 +501,15 @@ def _inside(p: np.ndarray, u, edge, margin: float) -> np.ndarray:
     return out
 
 
+def _junction_sizes(lanes: List[Lane]) -> Dict[int, int]:
+    """Junction -> how many connectors it has (3 or more: two arms or more meet)."""
+    out: Dict[int, int] = defaultdict(int)
+    for ln in lanes:
+        if ln.kind == "connector" and lanes[ln.successors[0]].road != lanes[ln.predecessors[0]].road:
+            out[ln.junction] += 1
+    return out
+
+
 def lane_graph(polys: List[shapely.Polygon], height: Optional[Callable[[float, float], float]] = None,
                drive_side: str = "left", log: Callable[[str], None] = print) -> Tuple[dict, dict]:
     """``traffic.json`` (lanes and conflicts; no walkways, signals or crosswalks) from the
@@ -534,7 +546,11 @@ def lane_graph(polys: List[shapely.Polygon], height: Optional[Callable[[float, f
                      for ln in lanes],
            "conflicts": [{"a": c.a, "b": c.b, "a_s": [r3(v) for v in c.a_s], "b_s": [r3(v) for v in c.b_s],
                           "merge": c.merge} for c in conflicts],
-           "crosswalks": [], "crossings": [], "signals": [], "roundabouts": []}
+           "crosswalks": [], "crossings": [], "signals": [],
+           # every junction of 3 arms or more takes a few vehicles at a time (as a roundabout does):
+           # vehicles crossing and turning across each other inside an unsignalised junction lock up
+           "roundabouts": [{"junction": j, "capacity": CAPACITY_BIG if n > 8 else CAPACITY}
+                           for j, n in sorted(_junction_sizes(lanes).items()) if n >= 3]}
     road_lanes = [ln for ln in lanes if ln.kind == "road"]
     stats = {"roads": len(roads), "lanes": len(road_lanes), "connectors": len(lanes) - len(road_lanes),
              "km": round(sum(ln.length for ln in road_lanes) / 1000.0, 1),
