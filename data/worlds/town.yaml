@@ -13,6 +13,7 @@ town:
 traffic:                              # simulated traffic of a drive (simulation/traffic)
   vehicles: 100
   pedestrians: 500
+  parked: 0.6                         # share of the parking lot's bays with a parked car
 spawn_points:                         # map frame [m, rad]; checked to be on a carriageway / parking by prepare and drive
   - {name: avenue, x: -165.0, y: 6.5, yaw: 0.0}             # central avenue, kerb lane, heading east
   - {name: downtown, x: -42.0, y: 6.5, yaw: 0.0}            # central avenue before the central junction

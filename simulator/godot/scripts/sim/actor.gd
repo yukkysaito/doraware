@@ -31,6 +31,14 @@ func setup(spec: Dictionary) -> void:
 	move_to(0.0)
 
 
+## True when the script never moves it (a parked car).
+func is_stationary() -> bool:
+	for w in _wps:
+		if Vector3(float(w[1]), float(w[2]), float(w[3])) != Vector3(float(_wps[0][1]), float(_wps[0][2]), float(_wps[0][3])):
+			return false
+	return true
+
+
 func pose_at(t: float) -> Vector3:
 	## (x, z, rot_y) at sim time t
 	if _wps.is_empty():

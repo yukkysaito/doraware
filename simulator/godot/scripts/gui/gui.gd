@@ -421,6 +421,9 @@ func _build_actor_visual(a: Node3D) -> void:
 	var cls := clampi(int(a.cls), 0, CLASS_COLORS.size() - 1)
 	var c: Color = CLASS_COLORS[cls]
 	var size: Vector3 = a.size
+	if cls == 1 and not traffic_view.actor_car(a, int(a.actor_id), size.x, size.z, size.y,
+			a.is_stationary()).is_empty():
+		return                          # a car of the traffic's kinds: its model (parked: lamps off)
 	if cls >= 1 and cls <= 3:          # car, truck, bus
 		var L := size.x
 		var vp := {"wheel_base": L * 0.6, "front_overhang": L * 0.22, "rear_overhang": L * 0.18,

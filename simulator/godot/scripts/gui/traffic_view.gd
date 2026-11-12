@@ -23,6 +23,8 @@ const BOTTOMS := [Color(0.12, 0.18, 0.32), Color(0.05, 0.05, 0.06), Color(0.35, 
 const SKINS := [Color(0.80, 0.64, 0.52), Color(0.72, 0.56, 0.44), Color(0.86, 0.70, 0.58), Color(0.60, 0.45, 0.35)]
 const HAIRS := [Color(0.03, 0.03, 0.03), Color(0.10, 0.07, 0.05), Color(0.25, 0.17, 0.10), Color(0.5, 0.5, 0.5)]
 
+const CAR_SIZES := {"sedan": Vector3(4.5, 1.76, 1.45), "kei": Vector3(3.4, 1.48, 1.68),   # model.VEHICLE_TYPES
+	"minivan": Vector3(4.7, 1.72, 1.85), "suv": Vector3(4.6, 1.85, 1.70), "van": Vector3(4.7, 1.70, 1.98)}
 const FALLBACK_SHAPE := {"suv": "minivan", "van": "minivan", "kei_truck": "truck"}   # kinds drawn as another without a model
 var traffic: Node = null
 var _cars: Array = []        # per vehicle: {wheels, brake, ind_l, ind_r, r}
@@ -115,12 +117,40 @@ func _process(delta: float) -> void:
 		p.body.position.y = abs(c) * 0.025 * p.amp
 
 
+## A parked car's head lamps are off.
+static func _head(spec: Dictionary) -> String:
+	return "head_off" if bool(spec.get("parked", false)) else "head"
+
+
+## The traffic kind of a passenger car of this size (a scene actor), "" for none near it.
+static func kind_of(L: float, W: float, H: float) -> String:
+	var best := ""
+	var err := 0.35
+	for k in CAR_SIZES:
+		var s: Vector3 = CAR_SIZES[k]
+		var e := absf(s.x - L) + absf(s.y - W) + absf(s.z - H)
+		if e < err:
+			best = k
+			err = e
+	return best
+
+
+## Scene actor: a car of the traffic's kinds drawn with its model (or generated body); a
+## stationary one (parked) with its lamps off. Empty when the size is not one of them.
+func actor_car(body: Node3D, actor_id: int, L: float, W: float, H: float, parked: bool) -> Dictionary:
+	var kind := kind_of(L, W, H)
+	if kind == "":
+		return {}
+	return _car(body, {"kind": kind, "length": L, "width": W, "height": H, "color": actor_id * 7919 + 13,
+		"parked": parked})
+
+
 func _light(kind: String) -> StandardMaterial3D:
 	if _mats.has(kind):
 		return _mats[kind]
 	var spec := {"brake_on": [Color(1.0, 0.05, 0.03), 4.0], "brake_off": [Color(0.45, 0.03, 0.03), 0.5],
 		"ind_on": [Color(1.0, 0.55, 0.05), 5.0], "ind_off": [Color(0.45, 0.30, 0.10), 0.0],
-		"head": [Color(0.95, 0.95, 0.90), 6.0 if night else 0.6]}
+		"head": [Color(0.95, 0.95, 0.90), 6.0 if night else 0.6], "head_off": [Color(0.72, 0.72, 0.70), 0.0]}
 	var m := StandardMaterial3D.new()
 	m.albedo_color = spec[kind][0]
 	if float(spec[kind][1]) > 0.0:
@@ -368,7 +398,7 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 		half = W / 2.0 * CarBody.END_WIDTH
 	var inset := 0.24 if loft else 0.2
 	for z in [half - inset, -half + inset]:
-		_mi(root, lamp, _light("head"), Transform3D(Basis(), Vector3(L / 2.0 + 0.005, y_head, z)))
+		_mi(root, lamp, _light(_head(spec)), Transform3D(Basis(), Vector3(L / 2.0 + 0.005, y_head, z)))
 		brake.append(_mi(root, lamp, _light("brake_off"), Transform3D(Basis(), Vector3(-L / 2.0 - 0.005, y_brake, z))))
 		var small := BoxMesh.new()
 		small.size = Vector3(0.05, 0.08, 0.12)
@@ -430,7 +460,7 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 				mi.material_override = _light("brake_off")
 				out.brake.append(mi)
 			elif name.begins_with("lamp_head"):
-				mi.material_override = _light("head")
+				mi.material_override = _light(_head(spec))
 			elif name.begins_with("ind_left"):
 				out.ind_l.append(mi)
 			elif name.begins_with("ind_right"):

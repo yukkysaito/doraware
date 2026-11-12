@@ -24,7 +24,7 @@ from typing import Dict, List, Tuple
 import numpy as np
 
 from doraware.evaluation.scenarios.bundle import FEASIBLE, ExpectedBehavior, ScenarioBundle
-from doraware.evaluation.scenarios.city import GRID_RESOLUTION, traffic_counts
+from doraware.evaluation.scenarios.city import GRID_RESOLUTION, parked_actors, traffic_counts
 from doraware.evaluation.scenarios.road import _vehicle
 from doraware.interfaces import (Header, LaneMap, OccupancyGrid, PlanningRequest, Pose2D, Route,
                                  SimulationScene)
@@ -162,7 +162,8 @@ class TownScenarios:
                                 map_ymax=float(ymin + h * GRID_RESOLUTION), initial_pose=start, goal_pose=goal,
                                 vehicle=sim_vehicle, world=WORLD, traffic_vehicles=vehicles,
                                 traffic_pedestrians=pedestrians,
-                                traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0))
+                                traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0),
+                                **parked_actors(d, cfg))
         request = PlanningRequest(header=Header(frame_id="map"), request_id=f"{scenario_id}/0", start=start,
                                   goal=goal, map=grid, vehicle=planner_vehicle, lanes=lanes,
                                   route=Route(lane_ids=np.asarray(route, dtype=np.int64)))

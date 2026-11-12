@@ -51,6 +51,28 @@ def traffic_counts(definition: dict, manifest, cfg: dict) -> Tuple[int, int]:
     return out[0], out[1]
 
 
+def parked_actors(definition: dict, cfg: dict) -> dict:
+    """Stationary actors (SimulationScene fields) for the cars parked in a generated town's
+    parking lot: ``simulation.traffic.parked`` of its bays (null: the definition's ``traffic``
+    default), seeded by ``simulation.traffic.seed``. Other worlds: none."""
+    tc = cfg["simulation"]["traffic"]
+    share = tc.get("parked")
+    share = float((definition.get("traffic") or {}).get("parked", 0.0) if share is None else share)
+    if definition.get("source") != "town" or share <= 0.0:
+        if share < 0.0:
+            raise ValueError("simulation.traffic.parked must be in [0, 1]")
+        return {}
+    from doraware.interfaces import ObjectClass
+    from doraware.worlds.plugins.town.parked import parked_cars
+    cars = parked_cars(definition["town"], share, int(tc.get("seed") or 0))
+    n = len(cars)
+    col = lambda k: np.array([c[k] for c in cars], float)   # noqa: E731
+    return dict(actor_id=np.arange(n, dtype=np.int64), actor_class=np.full(n, int(ObjectClass.CAR), dtype=np.int8),
+                actor_length=col(4), actor_width=col(5), actor_height=col(6),
+                waypoint_actor=np.arange(n, dtype=np.int64), waypoint_time=np.zeros(n),
+                waypoint_x=col(1), waypoint_y=col(2), waypoint_yaw=col(3))
+
+
 class CityScenarios:
     """Scenario source ``city``. Suites: ``fixed`` / ``all`` (every defined world)."""
 
@@ -85,7 +107,8 @@ class CityScenarios:
                                 map_ymax=float(ymin + h * GRID_RESOLUTION), initial_pose=start, goal_pose=start,
                                 vehicle=sim_vehicle, world=name, traffic_vehicles=vehicles,
                                 traffic_pedestrians=pedestrians,
-                                traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0))
+                                traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0),
+                                **parked_actors(d, cfg))
         request = PlanningRequest(header=Header(frame_id="map"), request_id=f"{sid}/0", start=start, goal=start,
                                   map=grid, vehicle=planner_vehicle)
         expected = ExpectedBehavior(FREE_DRIVE, None, notes="free drive by a human operator")

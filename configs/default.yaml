@@ -235,6 +235,7 @@ simulation:
   traffic:                       # NPC vehicles and pedestrians of worlds with a lane graph (simulation/traffic)
     vehicles: null               # null = the world's default (its definition's `traffic`), 0 = none
     pedestrians: null
+    parked: null                 # share of a generated town's parking-lot bays with a parked car (null = the world's default)
     seed: 0                      # placement and routes
   godot:
     binary: tools/godot

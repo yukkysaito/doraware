@@ -5,6 +5,7 @@ import json
 import numpy as np
 import pytest
 import shapely
+import shapely.affinity
 import yaml
 from shapely.ops import unary_union
 
@@ -380,6 +381,37 @@ def test_the_town_world_is_prepared_and_drives_with_traffic(tmp_path, monkeypatc
     assert b.scene.traffic_pedestrians == definition["traffic"]["pedestrians"]
     cfg["simulation"]["traffic"]["vehicles"] = 0
     assert CityScenarios().build("town", 0, cfg).scene.traffic_vehicles == 0
+
+
+def test_cars_are_parked_in_the_lot_for_drives_and_routes(tmp_path, monkeypatch):
+    """The town's drives and routes have parked cars in ``traffic.parked`` of the lot's bays:
+    stationary car actors of the traffic's sizes, in the bays (none overlapping), seeded."""
+    from doraware.evaluation.scenarios.town import TownScenarios
+    from doraware.worlds.plugins.town.parked import CARS, lot_geometry, parked_cars
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert prepare("town") == 0
+    definition = yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())
+    lot, bays, (bw, bd) = lot_geometry(definition["town"])
+    cfg = load_config()
+    share = definition["traffic"]["parked"]
+    for scene in (CityScenarios().build("town", 0, cfg).scene,
+                  TownScenarios().build("T1", 0, load_config(path="configs/town.yaml")).scene):
+        n = len(scene.actor_id)
+        assert abs(n / len(bays) - share) < 0.1 and set(scene.actor_class) == {1}
+        assert list(scene.waypoint_actor) == list(scene.actor_id) and not np.any(scene.waypoint_time)  # stationary
+        boxes = []
+        for x, y, yaw, L, W, H in zip(scene.waypoint_x, scene.waypoint_y, scene.waypoint_yaw, scene.actor_length,
+                                      scene.actor_width, scene.actor_height):
+            assert (L, W, H) in {c[:3] for c in CARS.values()} and L < bd and W < bw
+            box = shapely.affinity.rotate(shapely.box(x - L / 2, y - W / 2, x + L / 2, y + W / 2), yaw, use_radians=True)
+            assert lot.contains(box)
+            assert min(np.hypot(x - bx, y - by) for bx, by, _ in bays) < 1e-6        # in the middle of a bay
+            boxes.append(box)
+        assert not any(a.intersects(b) for i, a in enumerate(boxes) for b in boxes[i + 1:])
+    assert parked_cars(definition["town"], share, 3) == parked_cars(definition["town"], share, 3)
+    assert parked_cars(definition["town"], share, 3) != parked_cars(definition["town"], share, 4)
+    cfg["simulation"]["traffic"]["parked"] = 0.0
+    assert len(CityScenarios().build("town", 0, cfg).scene.actor_id) == 0
 
 
 def test_town_scenarios_route_through_the_lane_graph(tmp_path, monkeypatch):

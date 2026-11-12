@@ -41,14 +41,9 @@ SCENES: Dict[str, Tuple[str, int, int, int, float]] = {
 def lot_geometry():
     """The parking lot (polygon) and its bays (x, y, yaw facing the aisle) and the aisles'
     centre lines (y), from the town's own generator (the same geometry as its markings)."""
-    from doraware.worlds.plugins.town.layout import build_layout
-    from doraware.worlds.plugins.town.markings import AISLE, BAY, parking_bays
-    from doraware.worlds.plugins.town.network import build_network
-    from doraware.worlds.plugins.town.params import TownParams
-    d = load_definition(WORLD)
-    layout = build_layout(build_network(TownParams.parse(d["town"])))
-    lot = next(b.lot for b in layout.blocks if b.kind == "parking")
-    bays, _ = parking_bays(lot)
+    from doraware.worlds.plugins.town.markings import AISLE
+    from doraware.worlds.plugins.town.parked import lot_geometry as town_lot
+    lot, bays, BAY = town_lot(load_definition(WORLD)["town"])
     rows = sorted({round(b[1], 3) for b in bays})
     aisles = [(rows[k] + rows[k + 1]) / 2 for k in range(0, len(rows) - 1, 2)]
     return lot, bays, rows, aisles, BAY, AISLE
