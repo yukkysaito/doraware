@@ -7,8 +7,8 @@
    it), spurs shorter than ``SPUR`` pruned.
 3. **Roads and junctions**: the skeleton's chains between its branch points; branch points
    joined by a chain shorter than the roads there are one junction; roads narrower than
-   ``MIN_WIDTH`` dropped, short dead ends (where the extent clips a road) dropped, the largest
-   connected part kept.
+   ``MIN_WIDTH`` dropped, short dead ends (where the extent clips a road) dropped, roads steeper than
+   ``MAX_GRADE`` anywhere dropped (the vehicles could not climb them), the largest connected part kept.
 4. **Lanes** (left-hand traffic): per direction 1 (under 10 m), 2 (under 16 m) or 3, at most
    3.5 m wide, at 30 / 40 / 50 km/h; each road's lanes start where its corridor stops
    overlapping the other arms' at a junction.
@@ -22,8 +22,9 @@
    connectors joins its two junctions.
 7. **Inside**: a road lane's centre keeps ``EDGE`` from the carriageway's edge (where the road
    is wide enough to keep ``APART`` from its centre line too); a turn's points closer than
-   ``INSIDE`` to it are moved in, so that it does not cut the kerb's corner (the turning loops
-   at dead ends are beyond the extent).
+   ``INSIDE`` to it are moved in, so that it does not cut the kerb's corner, and away from
+   buildings to ``BUILDING_CLEAR`` (the turning loops at dead ends are beyond the extent; the
+   autonomous routes do not use them).
 8. **Conflicts**: the junction's crossing and merging connectors, diverging ones over their
    first stretch (a far turn waiting part-way is in the straight's way), and connectors close
    to lanes of a neighbouring junction.
@@ -57,6 +58,8 @@ INSIDE = 1.5         # [m] a turn's points at least this far inside the carriage
 EDGE = 1.3           # [m] a road lane's centre at least this far from the carriageway's edge (half a bus and margin) ...
 APART = 1.15         # [m] ... and from the road's centre line (two cars side by side clear of each other)
 ROUNDS = 12          # clearance rounds
+BUILDING_CLEAR = 3.0 # [m] a turn's points at least this far from a building (a turning front swings ~1 m out)
+MAX_GRADE = 0.15     # a road steeper than this anywhere (over 3 m) gets no lanes (the data's steps; docs/worlds.md)
 CAPACITY = 2         # vehicles inside a junction at a time ...
 CAPACITY_BIG = 3     # ... in one with more than 8 connectors
 
@@ -196,7 +199,12 @@ def road_graph(u, adj) -> Tuple[Dict[tuple, np.ndarray], List[list]]:
         if not stub:
             break
         roads = _join_through([r for k, r in enumerate(roads) if k not in stub])
-    nb = defaultdict(set)                             # the largest connected part
+    return centre, _largest(roads)
+
+
+def _largest(roads: List[list]) -> List[list]:
+    """The roads of the largest connected part."""
+    nb = defaultdict(set)
     for r in roads:
         nb[r[0]].add(r[1])
         nb[r[1]].add(r[0])
@@ -213,7 +221,7 @@ def road_graph(u, adj) -> Tuple[Dict[tuple, np.ndarray], List[list]]:
         left -= comp
         if len(comp) > len(best):
             best = comp
-    return centre, [r for r in roads if r[0] in best and r[0] != r[1]]
+    return [r for r in roads if r[0] in best and r[0] != r[1]]
 
 
 def _smooth(p: np.ndarray, step: float = 1.0) -> np.ndarray:
@@ -498,7 +506,7 @@ def _inside(p: np.ndarray, u, edge, margin: float) -> np.ndarray:
             continue
         away = (p[i] - q[i]) / d[i] * (1.0 if inside[i] else -1.0)   # from the edge into the carriageway
         out[i] = q[i] + away * margin
-    return out
+    return _ends_kept(p, out)
 
 
 def _junction_sizes(lanes: List[Lane]) -> Dict[int, int]:
@@ -510,8 +518,40 @@ def _junction_sizes(lanes: List[Lane]) -> Dict[int, int]:
     return out
 
 
+def _ends_kept(p: np.ndarray, moved: np.ndarray, fade: float = 4.0) -> np.ndarray:
+    """``moved`` with its shift faded out over ``fade`` metres at both ends: a connector still
+    starts and ends exactly on the lanes it joins (no jump in a route), and has no kink."""
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))])
+    w = np.clip(np.minimum(s, s[-1] - s) / fade, 0.0, 1.0)
+    w = w * w * (3.0 - 2.0 * w)                         # (smooth)
+    return p + (moved - p) * w[:, None]
+
+
+def _away(p: np.ndarray, walls, margin: float) -> np.ndarray:
+    """Points closer than ``margin`` to the walls moved away from them to ``margin``."""
+    pts = shapely.points(p)
+    q = np.array([ln.coords[1] for ln in shapely.shortest_line(pts, walls)])
+    d = np.linalg.norm(p - q, axis=1)
+    out = p.copy()
+    for i in np.nonzero((d < margin) & (d > 1e-6))[0]:
+        out[i] = q[i] + (p[i] - q[i]) / d[i] * margin
+    return _ends_kept(p, out)
+
+
+def _max_grade(p: np.ndarray, height: Callable[[float, float], float], step: float = 3.0) -> float:
+    """The steepest grade along a road's centre line (heights ``step`` apart; NaN ones skipped)."""
+    line = shapely.LineString(p)
+    if line.length < step:
+        return 0.0
+    pts = [line.interpolate(t) for t in np.arange(0.0, line.length, step)]
+    z = np.array([height(q.x, q.y) for q in pts], float)
+    dz = np.abs(np.diff(z)) / step
+    return float(np.nanmax(dz)) if np.isfinite(dz).any() else 0.0
+
+
 def lane_graph(polys: List[shapely.Polygon], height: Optional[Callable[[float, float], float]] = None,
-               drive_side: str = "left", log: Callable[[str], None] = print) -> Tuple[dict, dict]:
+               drive_side: str = "left", log: Callable[[str], None] = print,
+               buildings: Optional[List[shapely.Polygon]] = None) -> Tuple[dict, dict]:
     """``traffic.json`` (lanes and conflicts; no walkways, signals or crosswalks) from the
     carriageway polygons, the heights of its points from ``height`` (map x, y -> z; NaN: 0),
     and statistics for the world's notes."""
@@ -520,14 +560,25 @@ def lane_graph(polys: List[shapely.Polygon], height: Optional[Callable[[float, f
     if u.is_empty:
         return {"format": 1, "frame": "map", "drive_side": drive_side, "lanes": [], "conflicts": []}, {"lanes": 0}
     centre, roads = road_graph(u, skeleton(u))
+    steep = 0
+    if height is not None:                            # no lanes up a step the vehicles cannot climb
+        keep = [r for r in roads if _max_grade(r[2], height) <= MAX_GRADE]
+        steep = len(roads) - len(keep)
+        roads = _largest(_join_through(keep)) if steep else roads
     if not roads:
         return {"format": 1, "frame": "map", "drive_side": drive_side, "lanes": [], "conflicts": []}, {"lanes": 0}
     edge = u.boundary
     lanes, close = build(centre, roads, side, log, edge)
+    walls = None
+    if buildings:
+        near = shapely.unary_union([b.buffer(0) for b in buildings if b.distance(u) < BUILDING_CLEAR])
+        walls = near.boundary if not near.is_empty else None
     for ln in lanes:                                   # turns: not across the kerb's corner
         if ln.kind == "connector" and ln.turn in ("near", "far") and \
                 lanes[ln.successors[0]].road != lanes[ln.predecessors[0]].road:      # (not the turning loops)
             ln.points = _dedupe(_inside(ln.points, u, edge, INSIDE))
+            if walls is not None:                      # nor so near a building's corner that a front swings into it
+                ln.points = _dedupe(_away(ln.points, walls, BUILDING_CLEAR))
     conflicts = _conflicts(lanes) + _diverging(lanes)
     conflicts += _cross(lanes, conflicts)
     r3 = lambda v: round(float(v), 3)               # noqa: E731
@@ -554,6 +605,6 @@ def lane_graph(polys: List[shapely.Polygon], height: Optional[Callable[[float, f
     road_lanes = [ln for ln in lanes if ln.kind == "road"]
     stats = {"roads": len(roads), "lanes": len(road_lanes), "connectors": len(lanes) - len(road_lanes),
              "km": round(sum(ln.length for ln in road_lanes) / 1000.0, 1),
-             "stop_signs": sum(bool(getattr(ln, "stop_sign", False)) for ln in road_lanes),
+             "stop_signs": sum(bool(getattr(ln, "stop_sign", False)) for ln in road_lanes), "steep_roads": steep,
              "close_junctions": close}
     return out, stats

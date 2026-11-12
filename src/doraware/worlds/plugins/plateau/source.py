@@ -187,7 +187,7 @@ class PlateauSource:
                     for r in roads]
         (out_dir / "surfaces.json").write_text(json.dumps({"frame": "map", "polygons": surfaces},
                                                           separators=(",", ":")), encoding="utf-8")
-        traffic = self._lane_graph(roads, heights, kinds, terrain, out_dir, notes, log)
+        traffic = self._lane_graph(roads, heights, kinds, terrain, out_dir, notes, log, footprints)
         if archive.requests:
             log(f"  downloaded with {archive.requests} range requests")
         steep = steep_ground(terrain, [r.poly for r in at_grade if r.cls in ("carriageway", "parking")])
@@ -205,7 +205,7 @@ class PlateauSource:
 
     # ------------------------------------------------------------------ traffic
     def _lane_graph(self, roads: List[RoadSurface], heights: RoadHeights, kinds: List[str], terrain, out_dir: Path,
-                    notes: List[str], log) -> str:
+                    notes: List[str], log, footprints: List[Dict[str, Any]]) -> str:
         """``traffic.json``: a lane graph estimated from the at-grade and bridge carriageways
         (``lanes.py``), its points at the road's height; "" if none comes out."""
         from doraware.worlds.plugins.plateau.lanes import lane_graph
@@ -222,12 +222,14 @@ class PlateauSource:
             if k is None or drive[int(k)].poly.distance(pt) > 3.0:
                 return float(terrain.sample(x, y))
             return float(heights.z(drive[int(k)].owner, np.array([[x, y]]))[0])
-        graph, stats = lane_graph([r.poly for r in drive], height, log=log)
+        walls = [shapely.Polygon(p["points"]) for p in footprints if p.get("kind") == "building" and len(p["points"]) >= 3]
+        graph, stats = lane_graph([r.poly for r in drive], height, log=log, buildings=walls)
         if not stats.get("lanes"):
             return ""
         (out_dir / "traffic.json").write_text(json.dumps(graph, separators=(",", ":")), encoding="utf-8")
         log(f"  traffic: {stats['roads']} roads, {stats['lanes']} lanes ({stats['km']} km), {stats['connectors']} "
-            f"connectors, {stats['stop_signs']} stop signs ({time.monotonic() - t0:.1f} s)")
+            f"connectors, {stats['stop_signs']} stop signs, {stats['steep_roads']} steep roads left out "
+            f"({time.monotonic() - t0:.1f} s)")
         notes.append(f"ESTIMATED: the traffic's lane graph is derived from the carriageway areas ({stats['roads']} roads, "
                      f"{stats['km']} km of lanes; at-grade and bridge roads of 5 m or more): lane counts from the width, "
                      "priority roads and stop signs from the widths, no signals, one-way streets or turn rules "

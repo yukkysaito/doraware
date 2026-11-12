@@ -530,17 +530,29 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   have a stop sign (一時停止: the traffic model stands there 1 s, then gives way); dead ends (where
   the extent clips a road) turn round on a loop beyond the end; a junction takes 2 vehicles at a
   time (3 with more than 8 connectors), as a roundabout does, so that crossing and turning traffic
-  does not lock up inside it; heights from the roads' own. Real
-  lane counts, one-way streets, signals and turn rules are not in the data. `kamata`: 308 roads,
-  756 lanes (43 km), 342 stop signs (prepared in about 30 s). Turn it on with
+  does not lock up inside it; turns keep 1.5 m from the carriageway's edge and 3 m from buildings
+  (a turning front swings out), their ends on the lanes they join; roads steeper than 15 % somewhere
+  (the data's steps) get no lanes; heights from the roads' own. Real
+  lane counts, one-way streets, signals and turn rules are not in the data. `kamata`: 306 roads,
+  752 lanes (43 km), 340 stop signs, 1 steep road left out (prepared in about 30 s). Turn it on with
   `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0, 3, 5) still
-  show 6, 7 and 0 sampled frames (every 0.2 s) with two vehicles touching, 7, 42 and 68 with a
+  show 1, 0 and 0 sampled frames (every 0.2 s) with two vehicles touching, 69, 149 and 25 with a
   vehicle within 0.25 m of a pedestrian (car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
-  edge in their way, but one sweeping in from the side still reaches them), no lock (the longest
-  standstill 90, 88 and 159 s); 265, 274 and 270 km driven. No vehicle touched an ego vehicle parked at
+  edge in their way, but one sweeping in from the side still reaches them; turns kept off the
+  buildings come nearer the sidewalks: more than before that, 7, 42 and 68), no lock (the longest
+  standstill 90, 90 and 91 s); 266, 267 and 271 km driven. No vehicle touched an ego vehicle parked at
   either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
+* **Autonomous routes in a city model (experimental)**: the town's random routes (`TR-<n>`) in a
+  world with a lane graph, `configs/city_routes.yaml` (scenario source `routes`,
+  `evaluation.routes.world`, default `kamata`; lane_follow, no NPC vehicles by default: it does not
+  know the graph's stop signs, the NPCs do). Routes do not use the turning loops at dead ends.
+  `kamata` TR-000..TR-019: 14 reached the goal; 3 stopped 0.14-0.33 m short of it (outside the
+  0.1 m tolerance; TR-008's goal is on a 5 % grade); TR-013 touched a building right after its
+  start; TR-007 stood after 77 m (lane_follow's projection stuck behind the vehicle on a sharp turn
+  through a merged junction); TR-018 stopped on the lockstep's control command timeout (load).
+  `doraware run --config configs/city_routes.yaml --suite random --random 20 --workers 4`.
 * The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
   0.15 m) and records it (`deck_room` in the manifest); a drive with a taller vehicle is refused at
   start (`worlds/check.py`).

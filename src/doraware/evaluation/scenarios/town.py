@@ -111,7 +111,8 @@ def random_route(traffic: dict, k: int) -> Tuple[str, Tuple[float, float], List[
         first = rng.choice(roads)
         lane, moves = first, []
         for _ in range(rng.randint(2, 4)):
-            opts = movements(by_id, lane)
+            opts = {mv: path for mv, path in movements(by_id, lane).items()     # (not round a dead end's loop)
+                    if by_id[by_id[path[-1]]["successors"][0]].get("road", -1) != lane.get("road", -2)}
             if not opts:
                 break
             mv = rng.choice(sorted(opts))
@@ -125,12 +126,17 @@ def random_route(traffic: dict, k: int) -> Tuple[str, Tuple[float, float], List[
 
 class TownScenarios:
     """Scenario source ``town``. Suites: ``fixed`` (T1-T4), ``random`` (``TR-000`` ...,
-    seeded random routes) and ``all``."""
+    seeded random routes) and ``all``. As source ``routes`` (``evaluation.routes.world``) the
+    same random routes in another world with a lane graph, e.g. a city model's estimated one
+    (``worlds/plugins/plateau/lanes.py``; its fixed routes are the town's only)."""
+
+    def __init__(self, world: str = WORLD):
+        self.world = str(world)
 
     def suite(self, name: str, n_random: int = 0) -> List[str]:
         if name not in ("fixed", "random", "all"):
             raise ValueError("town scenarios: suites 'fixed', 'random' and 'all'")
-        out = sorted(ROUTES) if name in ("fixed", "all") else []
+        out = sorted(ROUTES) if name in ("fixed", "all") and self.world == WORLD else []
         if name in ("random", "all") or n_random:
             out += [f"TR-{k:03d}" for k in range(n_random or 20)]
         return out
@@ -138,14 +144,14 @@ class TownScenarios:
     def build(self, scenario_id: str, seed: int, cfg: dict) -> ScenarioBundle:
         import json
         from doraware.maps.registry import load_lane_map
-        d = load_definition(WORLD)
-        directory, manifest = require_world(WORLD)
+        d = load_definition(self.world)
+        directory, manifest = require_world(self.world)
         if not manifest.traffic:
-            raise RuntimeError(f"world {WORLD!r} has no lane graph")
+            raise RuntimeError(f"world {self.world!r} has no lane graph")
         traffic = json.loads((directory / manifest.traffic).read_text(encoding="utf-8"))
         if scenario_id.startswith("TR-") and scenario_id[3:].isdigit():
             title, start_xy, moves = random_route(traffic, int(scenario_id[3:]))
-        elif scenario_id in ROUTES:
+        elif scenario_id in ROUTES and self.world == WORLD:
             title, start_xy, moves = ROUTES[scenario_id]
         else:
             raise ValueError(f"unknown town scenario {scenario_id!r}; available: {sorted(ROUTES)}, TR-<n>")
@@ -160,7 +166,7 @@ class TownScenarios:
         scene = SimulationScene(header=Header(frame_id="map"), scenario_id=scenario_id, map_xmin=float(xmin),
                                 map_xmax=float(xmin + w * GRID_RESOLUTION), map_ymin=float(ymin),
                                 map_ymax=float(ymin + h * GRID_RESOLUTION), initial_pose=start, goal_pose=goal,
-                                vehicle=sim_vehicle, world=WORLD, traffic_vehicles=vehicles,
+                                vehicle=sim_vehicle, world=self.world, traffic_vehicles=vehicles,
                                 traffic_pedestrians=pedestrians,
                                 traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0),
                                 **parked_actors(d, cfg))
@@ -168,6 +174,7 @@ class TownScenarios:
                                   goal=goal, map=grid, vehicle=planner_vehicle, lanes=lanes,
                                   route=Route(lane_ids=np.asarray(route, dtype=np.int64)))
         expected = ExpectedBehavior(FEASIBLE, True, max_direction_changes=0)
-        return ScenarioBundle(scenario_id, title, "town", f"{title} (doraware Town, among its traffic)", scene,
+        where = "doraware Town" if self.world == WORLD else d["title"]
+        return ScenarioBundle(scenario_id, title, "town", f"{title} ({where}, among its traffic)", scene,
                               request, expected, tags=("town", "road"),
-                              extra={"world": WORLD, "attribution": manifest.attribution})
+                              extra={"world": self.world, "attribution": manifest.attribution})

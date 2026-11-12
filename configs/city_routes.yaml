@@ -1,0 +1,24 @@
+# Autonomous drives in a city model (PLATEAU) along random routes of its estimated lane graph
+# (worlds/plugins/plateau/lanes.py): the town's route scenarios (configs/town.yaml) in another
+# world. The lane graph has no signals; lane_follow does not know its stop signs (the NPC traffic
+# does), so run without NPC vehicles (the default) or with them as an experiment.
+#   doraware world prepare kamata
+#   doraware run --config configs/city_routes.yaml --suite random --random 5 --workers 3
+#   doraware run --config configs/city_routes.yaml --scenario TR-000 --gui --set evaluation.routes.world=heiwajima
+dataflow: dataflows/trajectory_planner.yml
+
+planning:
+  trajectory_planner:
+    type: lane_follow
+  trajectory_generation:
+    max_forward_speed: 2.5        # [m/s] kinematic MPC domain (as configs/town.yaml)
+    max_acceleration: 0.8
+    max_deceleration: 0.8
+  signals:
+    policy: turn_indicators
+
+evaluation:
+  scenario_source: routes
+  routes:
+    world: kamata
+  max_sim_time: 600.0

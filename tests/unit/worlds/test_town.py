@@ -495,3 +495,20 @@ def test_the_outskirts_surround_the_town_out_of_reach():
     assert r.min() >= HILLS[0][0] - 1e-6 and hills[:, 2].max() <= HILLS[1][2][1] + 1e-6
     a, b = Builder(), Builder()
     assert outskirts(bounds, 1, a, b) == rows                                              # seeded
+
+
+def test_the_routes_source_plans_the_same_random_routes_in_a_world_given_by_name(tmp_path, monkeypatch):
+    """``evaluation.scenario_source: routes`` with ``routes.world``: the town's random routes in
+    any world with a lane graph (here the town itself: the same routes; no fixed ones elsewhere)."""
+    from doraware.evaluation.scenarios.registry import make_scenario_source
+    from doraware.evaluation.scenarios.town import TownScenarios
+    monkeypatch.setenv("DORAWARE_CACHE_DIR", str(tmp_path / "cache"))
+    assert prepare("town") == 0
+    cfg = load_config(path="configs/town.yaml")
+    cfg["evaluation"]["scenario_source"] = "routes"
+    cfg["evaluation"]["routes"] = {"world": "town"}
+    src = make_scenario_source(cfg)
+    assert isinstance(src, TownScenarios) and src.world == "town"
+    a, b = src.build("TR-003", 0, cfg), TownScenarios().build("TR-003", 0, cfg)
+    assert list(a.request.route.lane_ids) == list(b.request.route.lane_ids) and a.scene.world == "town"
+    assert TownScenarios("kamata").suite("all", 2) == ["TR-000", "TR-001"]          # no fixed routes elsewhere

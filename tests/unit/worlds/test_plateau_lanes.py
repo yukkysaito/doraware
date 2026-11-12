@@ -32,6 +32,9 @@ def test_lanes_both_ways_by_width_with_a_way_on_from_every_lane(graph):
     assert stats["lanes"] == len(road) and stats["roads"] == 3      # the ring's halves and the main road
     assert min(np.linalg.norm(np.diff(np.array(ln["points"]), axis=0), axis=1).sum() for ln in road) > 80.0
     assert all(ln["successors"] for ln in lanes)                     # nobody stops dead at a lane's end
+    for ln in lanes:                                                   # a route runs on without a jump
+        for c in ln["successors"]:
+            assert np.hypot(*(np.array(lanes[c]["points"][0]) - np.array(ln["points"][-1]))) < 0.01
     by_road = {}
     for ln in road:
         by_road.setdefault(ln["road"], []).append(ln)

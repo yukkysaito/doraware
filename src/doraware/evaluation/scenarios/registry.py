@@ -49,6 +49,12 @@ def _town(params: Dict[str, Any]) -> ScenarioSource:
     return TownScenarios()
 
 
+@SOURCES.register("routes")
+def _routes(params: Dict[str, Any]) -> ScenarioSource:
+    from doraware.evaluation.scenarios.town import TownScenarios
+    return TownScenarios(params.get("world", "town"))
+
+
 @SOURCES.register("town_parking")
 def _town_parking(params: Dict[str, Any]) -> ScenarioSource:
     from doraware.evaluation.scenarios.town_parking import TownParkingScenarios
