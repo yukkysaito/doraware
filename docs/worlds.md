@@ -162,7 +162,12 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   off and pick up at the kerb: on a fifth of the kerb lanes they enter that are at least 50 m long
   and have no bus stop, they stop mid-block (20 m past the lane's start to 25 m before its end) for
   8-15 s, pulled over to the kerb with their hazard lights on (the kerb-side indicator on the way
-  in, the other on the way out); the traffic behind waits or passes them in a lane beside.
+  in, the other on the way out); the traffic behind waits or passes them in a lane beside. On a
+  two-lane road, a vehicle (not a bus or cyclist) standing behind a taxi at the kerb or a bus at its
+  stop for 4 s overtakes it in the oncoming lane: only with 15 m of the lane left after it, room to
+  come back in after it, and the oncoming lane (and the ego vehicle) clear for the whole manoeuvre
+  at 10 m/s of oncoming traffic; it moves out and back at 1.2 m/s with its indicators, and while it
+  is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle.
 * **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
   BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
   ride at 4 to 5.5 m/s on the kerb lanes of the four-lane roads, 0.5 m from the lane's kerb edge
@@ -186,14 +191,13 @@ and contacts with them are collisions. The ground truth objects include it (ids 
   ego vehicle driving through a junction on green, pedestrians do not step onto a crosswalk a vehicle
   stands on nor walk into an ego vehicle standing in the driveway, road cyclists keep to the kerb
   edge below their speed and are passed, taxis stand at the kerb mid-block with their hazards on and
-  drive on, passengers get off a bus at its stop before those waiting there get on (aboard, they
+  drive on, a car overtakes a standing taxi in the oncoming lane without touching anything, passengers get off a bus at its stop before those waiting there get on (aboard, they
   have no ground truth), a pedestrian walks into a building, stays inside and comes out again, and the ground truth has yaw rates. Ten-minute runs of the town (seeds 0, 3, 5 with
   100 / 500, 120 / 500 and 70 / 300 vehicles / pedestrians) gave the same: 0 overlaps, 0 pedestrian
-  contacts, 0 red light runs, with 1, 8 and 6 `deadlock_breaks`; 9, 13 and 7 passes of a road
-  cyclist; 2, 14 and 9 passengers boarding a bus (0, 9 and 5 getting off); 233, 243 and 151 people
-  going into a building; the longest standstill of a vehicle was 51, 52 and 38 s (dense traffic
-  queues through more than one signal cycle; the 52 s: a van creeping up to its stop line held
-  through its green by a pedestrian waiting at the crosswalk's end in its corridor, then at its red).
+  contacts, 0 red light runs, with 1, 8 and 2 `deadlock_breaks`; 9, 13 and 7 passes of a road
+  cyclist; 1, 3 and 4 overtakes of a standing taxi or bus; 2, 14 and 9 passengers boarding a bus
+  (0, 9 and 5 getting off); 238, 243 and 148 people going into a building; the longest standstill
+  of a vehicle was 51, 50 and 38 s (dense traffic queues through more than one signal cycle).
 * **Photo textures and models** (optional, `doraware world assets`: CC0 PBR maps and prop models from
   Poly Haven listed in `data/textures.yaml`, downloaded into `$DORAWARE_CACHE_DIR/textures` and
   `/models`, never into the repository; fire hydrants, air conditioner units and the park's bins are

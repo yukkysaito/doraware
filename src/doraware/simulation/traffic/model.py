@@ -22,6 +22,10 @@ snapshot, then all moves (so the vehicles' order does not matter).
   stopped ego vehicle or a slow vehicle, where the lane beside has room;
 * buses: keep to the kerb lane (change only into a lane with bus stops) and stand
   ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``;
+* overtaking on a two-lane road: behind a taxi standing at the kerb or a bus at its stop for
+  ``OVERTAKE_WAIT``, a vehicle passes it in the oncoming lane when that lane (and the ego) is clear
+  for the whole manoeuvre at the oncoming traffic's speed, then returns; while it is out there the
+  oncoming traffic treats it as an obstacle (as the ego);
 * taxis drop off and pick up at the kerb: on entering a kerb lane long enough (no bus stops),
   ``TAXI_STOP_P`` of the time a taxi stops mid-block for ``TAXI_DWELL``, pulled over to the kerb
   with its hazard lights on (its kerb-side indicator on the way in); the traffic behind waits or
@@ -114,6 +118,9 @@ HIDDEN_Z = -50.0          # [m] the body of a pedestrian out of the world (aboar
 ENTER_P = 0.12            # a pedestrian walking a sidewalk with a door ahead goes in this share of the time
 INSIDE = (20.0, 120.0)    # [s] inside a building
 DOOR_REACH = 8.0          # [m] doors farther from a sidewalk's walking line are not used
+OVERTAKE_WAIT = 4.0       # [s] standing behind a standing taxi or bus this long before passing it
+OVERTAKE_RATE = 1.2       # [m/s] lateral speed out into the oncoming lane and back
+OVERTAKE_ONCOMING = 10.0  # [m/s] the oncoming traffic's speed the clear stretch allows for
 TAXI_STOP_P = 0.2         # a taxi stops at the kerb on this share of the kerb lanes it can
 TAXI_DWELL = (8.0, 15.0)  # [s] standing there (passengers on or off)
 TAXI_LANE = 50.0          # [m] kerb lanes at least this long (the stop mid-block, below)
@@ -198,6 +205,10 @@ class Vehicle:
     kerb_dwell: float = 0.0        # [s] taxi: how long it stands there
     kerb_wait: float = 0.0         # [s] taxi: standing there so far
     pull: float = 0.0              # [m] taxi: pulled over towards the kerb (>= 0)
+    passing: int = -1              # the vehicle (id) it overtakes in the oncoming lane, -1: none
+    over: float = 0.0              # [m] out towards the oncoming lane (>= 0)
+    over_goal: float = 0.0
+    stuck: float = 0.0             # [s] standing behind a standing taxi or bus
 
 
 @dataclass
@@ -271,6 +282,16 @@ class TrafficModel:
         for k, st in enumerate(self._bus_stops):
             self._edge_stops.setdefault(st[1], []).append(k)
         self._last_board: Dict[int, float] = {}      # bus id -> when a passenger last got on or off
+        by_road: Dict[int, List[int]] = {}
+        for ln in net.road_lanes:
+            if ln.road >= 0:
+                by_road.setdefault(ln.road, []).append(ln.id)
+        self._opposite: Dict[int, int] = {}          # a two-lane road's lane -> the oncoming one
+        for ids in by_road.values():
+            if len(ids) == 2:
+                a, b = (net.lanes[i] for i in ids)
+                if float(np.dot(a.points[-1] - a.points[0], b.points[-1] - b.points[0])) < 0.0:
+                    self._opposite[a.id], self._opposite[b.id] = b.id, a.id
         self._doors = self._door_points()            # [sidewalk edge, its s, the door's front (x, y)]
         self._edge_doors: Dict[int, List[int]] = {}
         for k, d in enumerate(self._doors):
@@ -350,7 +371,7 @@ class TrafficModel:
         """[m] a road cyclist's offset from its lane's centre line to the kerb side (+ left), or a
         taxi's while pulled over."""
         if v.kind != "bicycle":
-            return self._kerb_side * v.pull
+            return self._kerb_side * (v.pull - v.over)        # (out towards the oncoming lane: away from the kerb)
         return self._kerb_side * max(self.net.lanes[v.lane].width / 2 - KERB_GAP - v.width / 2, 0.0)
 
     def _vehicle_pose(self, v: Vehicle, lat_rate: float = 0.0) -> Tuple[float, float, float]:
@@ -410,6 +431,8 @@ class TrafficModel:
             for lst in occ.values():
                 lst.sort(key=lambda q: q.s)
         self._track_ego(ego, t)
+        for v in self.vehicles:
+            self._maybe_overtake(v, occ, ego, dt)
         for v in self.vehicles:                      # decisions everyone else reads, before any acceleration
             self._extend_route(v, LOOKAHEAD + v.length / 2)
             self._decide_yellow(v, t)
@@ -580,7 +603,7 @@ class TrafficModel:
                                 ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, w.v))
                                 if ob is not None:
                                     obstacles.append(ob)
-            ahead = [w for w in occ.get(lid, []) if w is not v and off + w.s > 0.0]
+            ahead = [w for w in occ.get(lid, []) if w is not v and off + w.s > 0.0 and w.id != v.passing]
             if lid == v.lane:
                 ahead = [w for w in ahead if w.s > v.s]
             if ahead:
@@ -697,6 +720,11 @@ class TrafficModel:
             ob = self._box_obstacle(v, path, front, ego)
             if ob is not None:
                 obstacles.append(ob)
+        for w in self._overtakers:                     # out in the oncoming lane: in that traffic's way
+            if w is not v and w.id != v.passing:
+                ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, 0.0))
+                if ob is not None:
+                    obstacles.append(ob)
         ob = self._pedestrian_obstacle(v, path, front, on_road)
         if ob is not None:
             obstacles.append(ob)
@@ -867,6 +895,10 @@ class TrafficModel:
                 self._plan_kerb_stop(v)
         v.cooldown = max(v.cooldown - dt, 0.0)
         lat_rate = 0.0
+        if v.over != v.over_goal and (v.v > 0.3 or v.over_goal < v.over):   # out to overtake, or back
+            step = max(min(v.over_goal - v.over, OVERTAKE_RATE * dt), -OVERTAKE_RATE * dt)
+            v.over += step
+            lat_rate -= self._kerb_side * step / dt
         if v.kind == "taxi":                           # pull over before its stop, back out after
             near = v.kerb_stop is not None and v.kerb_stop - v.s < 12.0
             target = max(lanes[v.lane].width / 2 - TAXI_PULL - v.width / 2, 0.0) if near else 0.0
@@ -895,12 +927,64 @@ class TrafficModel:
             if dist < 30.0:
                 left = (nxt[0].turn == "near") == (self.net.drive_side == "left")
                 v.indicator = 1 if left else 2
+        if v.passing >= 0 or v.over > 0.0:               # out to overtake (towards the centre), back in
+            kerb, away = (1, 2) if self._kerb_side > 0 else (2, 1)
+            v.indicator = away if v.over_goal > v.over or (v.over_goal > 0.0 and v.over < v.over_goal) else kerb
         if v.kind == "taxi":
             kerb, away = (1, 2) if self._kerb_side > 0 else (2, 1)
             if v.kerb_stop is not None and v.kerb_stop - v.s < 30.0:
                 v.indicator = 3 if v.v < 0.05 and v.kerb_stop - v.s < BUS_STOP_GAP + 0.5 else kerb   # hazards
             elif v.pull > 0.0:
                 v.indicator = away                     # pulling out
+
+    @property
+    def _overtakers(self) -> List[Vehicle]:
+        return [w for w in self.vehicles if w.over > 0.3]
+
+    def _maybe_overtake(self, v: Vehicle, occ, ego: Optional[Ego], dt: float) -> None:
+        """Start, carry on or end passing a standing taxi or bus in the oncoming lane (module doc)."""
+        lanes = self.net.lanes
+        if v.passing >= 0:
+            lead = next((w for w in self.vehicles if w.id == v.passing), None)
+            if lead is None or lead.lane != v.lane or v.s > lead.s + lead.length / 2 + v.length / 2 + 3.0:
+                v.over_goal = 0.0                          # past it: back into the own lane
+            if v.over_goal == 0.0 and v.over < 0.02:
+                v.passing, v.over = -1, 0.0
+            return
+        ln = lanes[v.lane]
+        if (v.kind in ("bus", "bicycle") or v.lane not in self._opposite or v.lat != 0.0 or v.from_lane >= 0
+                or v.kerb_stop is not None or v.pull > 0.0 or v.v > 1.0):
+            v.stuck = 0.0
+            return
+        ahead = [w for w in occ.get(v.lane, []) if w is not v and w.lane == v.lane and 0.0 < w.s - v.s < 20.0]
+        lead = min(ahead, key=lambda q: q.s) if ahead else None
+        standing = lead is not None and lead.v < 0.05 and (
+            (lead.kind == "taxi" and lead.kerb_wait > 0.0) or (lead.kind == "bus" and lead.at_stop is not None))
+        if not standing:
+            v.stuck = 0.0
+            return
+        v.stuck += dt
+        if v.stuck < OVERTAKE_WAIT:
+            return
+        end = lead.s + lead.length / 2 + v.length + 6.0           # back in the own lane by here
+        if ln.length - end < 15.0:
+            return                                                  # too near the junction
+        span = end - v.s
+        reach = span + 10.0 + OVERTAKE_ONCOMING * (span / 4.0 + 2.0 * ln.width / OVERTAKE_RATE)
+        x, y, yaw = v.pose
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        out = -self._kerb_side * ln.width                           # the oncoming lane's centre, + left
+        boxes = [(w.pose[0], w.pose[1]) for w in self.vehicles if w is not v and w is not lead]
+        if ego is not None:
+            boxes.append((ego.x, ego.y))
+        for bx, by in boxes:
+            along = (bx - x) * c + (by - y) * s_
+            side = -(bx - x) * s_ + (by - y) * c
+            if -10.0 < along < reach and abs(side - out) < ln.width:
+                return                                              # oncoming traffic (or the ego) in the way
+            if lead.s - v.s < along < span + 8.0 and abs(side) < ln.width * 0.6:
+                return                                              # no room to come back in after it
+        v.passing, v.over_goal, v.stuck = lead.id, ln.width, 0.0
 
     def _plan_kerb_stop(self, v: Vehicle) -> None:
         """A taxi entering a lane: on a kerb lane long enough without bus stops, stop mid-block

@@ -568,3 +568,34 @@ def test_a_vehicle_on_a_new_green_waits_for_a_stopped_ego_still_clearing_the_jun
     m._track_ego(None, since)
     m._track_ego(ego, since + 0.1)                              # entered on this green
     assert m._ego_crossing(v, ln, off, front, ego, max(t, since + 0.5)) is None
+
+
+def test_vehicles_overtake_a_standing_taxi_in_the_oncoming_lane_when_it_is_clear(net, monkeypatch):
+    """Behind a taxi standing at the kerb for OVERTAKE_WAIT, a car passes it in the oncoming lane of
+    the two-lane road, never touching anything, and comes back into its own lane ahead of it."""
+    import doraware.simulation.traffic.model as tm
+    monkeypatch.setattr(tm, "TAXI_STOP_P", 1.0)       # many standing taxis to pass
+    m = TrafficModel(net, 60, 0, 2)
+    started: dict = {}
+    done = 0
+    for k in range(int(300 / DT)):
+        m.step(DT)
+        for v in m.vehicles:
+            if v.passing >= 0 and v.id not in started:
+                lead = next(w for w in m.vehicles if w.id == v.passing)
+                assert lead.v < 0.05 and lead.lane == v.lane and lead.s > v.s
+                assert v.lane in m._opposite and v.kind not in ("bus", "bicycle")
+                started[v.id] = (lead, v.lane)
+            elif v.passing < 0 and v.id in started:
+                lead, lane = started.pop(v.id)
+                assert v.over == 0.0 and v.lane != lane or v.s > lead.s + lead.length / 2   # ahead of it
+                done += 1
+            assert v.over <= net.lanes[v.lane].width + 1e-9
+        if k % 5 == 0:
+            vs = m.vehicles
+            for i, a in enumerate(vs):
+                for b in vs[i + 1:]:
+                    if (a.over > 0.0 or b.over > 0.0) and abs(a.pose[0] - b.pose[0]) < 12 \
+                            and abs(a.pose[1] - b.pose[1]) < 12:
+                        assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05), f"{a.id} hits {b.id}"
+    assert done >= 1, done
