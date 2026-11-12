@@ -41,8 +41,8 @@ static func joints() -> Dictionary:
 ## section there.
 static func _tubes() -> Array:
 	var out := [
-		[BOTTOM, 0.0, 0.0, 2.6, true, false, [[0.73, 0.060, 0.070, {"hips": 1.0}], [0.79, 0.100, 0.135, {"hips": 1.0}],   # (the crotch between the thighs)
-			[0.88, 0.112, 0.162, {"hips": 1.0}], [0.96, 0.110, 0.158, {"hips": 1.0}],
+		[BOTTOM, 0.0, 0.0, 2.6, true, false, [[0.70, 0.070, 0.080, {"hips": 1.0}], [0.75, 0.090, 0.118, {"hips": 1.0}],   # (the crotch between the thighs,
+			[0.81, 0.104, 0.150, {"hips": 1.0}], [0.88, 0.112, 0.162, {"hips": 1.0}],      # tapering gently: not a dark shelf) [0.96, 0.110, 0.158, {"hips": 1.0}],
 			[1.04, 0.102, 0.146, {"hips": 0.6, "spine": 0.4}]]],
 		[TOP, 0.0, 0.0, 2.8, false, true, [[1.04, 0.106, 0.151, {"hips": 0.6, "spine": 0.4}],
 			[1.12, 0.100, 0.142, {"spine": 1.0}], [1.21, 0.106, 0.152, {"spine": 0.5, "chest": 0.5}],
@@ -57,7 +57,8 @@ static func _tubes() -> Array:
 		var sh := "shin_" + n
 		var ua := "upper_arm_" + n
 		var fa := "forearm_" + n
-		out.append([BOTTOM, 0.0, 0.092 * z, 2.0, true, false, [[0.90, 0.070, 0.070, {"hips": 0.4, th: 0.6}],   # (its top inside the pelvis)
+		out.append([BOTTOM, 0.0, 0.092 * z, 2.0, true, true, [[0.92, 0.055, 0.050, {"hips": 0.5, th: 0.5}],   # (its top inside the pelvis, closed)
+			[0.88, 0.072, 0.066, {"hips": 0.3, th: 0.7}],
 			[0.82, 0.080, 0.080, {th: 1.0}], [0.72, 0.073, 0.073, {th: 1.0}], [0.59, 0.065, 0.064, {th: 1.0}],
 			[0.50, 0.062, 0.060, {th: 0.5, sh: 0.5}], [0.42, 0.062, 0.059, {sh: 1.0}], [0.30, 0.057, 0.056, {sh: 1.0}],
 			[0.17, 0.055, 0.054, {sh: 1.0}], [0.085, 0.055, 0.054, {sh: 1.0}]]])
@@ -127,7 +128,8 @@ static func mesh() -> ArrayMesh:
 				continue
 			var r: int = end[0]
 			var sec: Array = secs[r]
-			var dir := -1.0 if r == 0 else 1.0
+			var nb: Array = secs[1] if r == 0 else secs[secs.size() - 2]
+			var dir := signf(float(sec[0]) - float(nb[0]))     # outward: away from the next section in
 			var y := float(sec[0]) + dir * 0.5 * minf(float(sec[1]), float(sec[2]))
 			var ci: int = d.v.size()
 			d.v.append(Vector3(x0, y, z0))
