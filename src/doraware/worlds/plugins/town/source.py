@@ -37,6 +37,7 @@ from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_l
 from doraware.worlds.plugins.town.markings import markings
 from doraware.worlds.plugins.town.meshkit import Builder, polygons, ring_points
 from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, build_network, to_json
+from doraware.worlds.plugins.town.outskirts import outskirts
 from doraware.worlds.plugins.town.params import TownParams
 
 MARK_Z = 0.012            # [m] markings above the road surface
@@ -63,6 +64,7 @@ MATERIALS = {
     "ground_grass": Material("ground_grass", (0.10, 0.20, 0.05, 1.0), 0.95),
     "ground_garden": Material("ground_garden", (0.14, 0.20, 0.08, 1.0), 0.95),
     "ground_hedge": Material("ground_hedge", (0.06, 0.16, 0.04, 1.0), 0.95),
+    "ground_hill": Material("ground_hill", (0.07, 0.13, 0.05, 1.0), 0.95),     # the distant hills (outskirts.py)
     **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
     "block_wall": Material("block_wall", (0.50, 0.49, 0.46, 1.0), 0.9),
     **{facade_material(k, w): Material(facade_material(k, w), (*v, 1.0), 0.85) for k, v in STYLES.items()
@@ -146,14 +148,22 @@ class TownSource:
         log(f"  {len(buildings)} buildings, {len(furniture['trees'])} trees, {len(furniture['lights'])} street "
             f"lights, {len(furniture['signals'])} signal heads, {len(furniture['fences'])} guard fence runs, "
             f"{len(furniture['bus_stops'])} bus stops, {len(furniture['benches'])} benches")
+        around, around_houses = Builder(), Builder()
+        around_collision = outskirts(layout.bounds, p.seed, around, around_houses)
+        log(f"  outskirts: {len(around_collision)} buildings within reach of a LiDAR, "
+            f"{around.triangles() + around_houses.triangles()} triangles")
         layers = [roads.write(out_dir / "roads.glb", "roads", "roads", MATERIALS),
                   ground.write(out_dir / "ground.glb", "blocks", "other", MATERIALS),
-                  bmesh.write(out_dir / "buildings.glb", "buildings", "buildings", MATERIALS)]
+                  bmesh.write(out_dir / "buildings.glb", "buildings", "buildings", MATERIALS),
+                  around.write(out_dir / "outskirts.glb", "outskirts", "other", MATERIALS),
+                  around_houses.write(out_dir / "outskirts_buildings.glb", "outskirts_buildings", "buildings",
+                                      MATERIALS)]
         collision = [{"id": f"building_{k}", "kind": "building",
                       "points": [list(c) for c in unary_union([bd.footprint] + ([bd.podium[0]] if bd.podium else []))
                                  .exterior.coords[:-1]],
                       "base": 0.0, "top": KERB_HEIGHT + bd.height} for k, bd in enumerate(buildings)]
         collision += furniture_footprints(furniture)
+        collision += around_collision
         collision += [{"id": f"island_{k}", "kind": "island", "points": [list(c) for c in g.exterior.coords[:-1]],
                        "base": 0.0, "top": KERB_HEIGHT + 0.3} for k, g in enumerate(layout.islands)]
         (out_dir / "collision.json").write_text(json.dumps({"frame": "map", "polygons": collision}), encoding="utf-8")

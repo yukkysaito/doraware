@@ -87,6 +87,13 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   corners, a crown (a narrower top with a spire) or a twisting glass tower (3.8 m slabs turned
   90 to 130 degrees in all, their floor edges standing out), each tier within the footprint, mid-rise perimeter blocks, houses with gable roofs (tiles in four colours, eaves and verges over the walls with fascia boards), a park, a parking lot with painted
   bays (a `parking` surface; on drives and routes 60 % of them hold a parked car, below), a belt of buildings around the town.
+  Around it, out of reach (`outskirts.py`, the `outskirts` and `outskirts_buildings` layers): a grid
+  of streets and blocks 420 m deep, mid-rise buildings (urban facades with windows, a few towers)
+  near the town and low houses farther out, fields beyond them and two rings of hills (1.25-1.9 km,
+  30-260 m high, hazy in the fog), so that the cameras see a city and a horizon past the outer belt
+  instead of an empty plain. The outskirts' buildings within 160 m of the bounds are collision
+  footprints (a LiDAR on the perimeter road sees them as the cameras do); nothing out there has
+  lanes, traffic or walkways.
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
   Street-facing facades get balconies (apartment blocks), shop awnings, vertical signboards and,
@@ -304,6 +311,7 @@ their rendering assets. A feature by feature comparison against CARLA's document
 | Markings | lanes, stop lines, crosswalks, arrows | lanes, stop lines, zebra crosswalks, diamond marks, arrows, parking bays, tactile paving |
 | Street furniture | detailed props: lights, signals, benches, bins, bus stops, hydrants, hedges, ... | street trees in pits, hedges between them, street lights (Blender models) with banners on the arterials, bollards at the crosswalks, signal heads, utility poles with wires, guard fences, bus stops with shelters, park benches, litter and recycling bins, fire hydrants, air conditioner units, awnings, signboards, vending machines (hydrants, units and bins as CC0 scanned models when downloaded) |
 | Buildings | hand-modelled, photo-textured meshes | procedural boxes in eleven urban colours and towers in six forms (setbacks, chamfered and rounded corners, crowns with spires, twisting glass towers), photo-textured walls (plaster, brick, concrete, tiles; optional download) with a facade shader (storeys; windows recessed by parallax (the reveals show at an angle) with frames, sills, mullions and blinds; shop fronts with fascias; tile or panel joints), cornices, podiums, gables, parapets, balconies, rooftop equipment; window surrounds, sills, hoods, bands, fins, shop front pilasters and classic stone facades (pediments, pilasters, arcades) modelled in Blender (no modelled ornaments beyond those, no photo-textured facades) |
+| Surroundings | a few towns with terrain and distant scenery | generated outskirts (streets and blocks of buildings 420 m deep), fields and two rings of hills; not drivable |
 | Road surface | photo-textured asphalt with cracks, patches, manholes, tyre marks | photo asphalt and pavers (optional download) or procedural, with tone variation, patches, cracks, stains, manholes (no tyre marks along the lanes) |
 | Vehicles | ~30 scanned / modelled cars, trucks, vans, motorbikes, bicycles | sedans, kei cars, minivans, crossover SUVs, one-box vans, taxis, box trucks, kei trucks and city buses modelled in Blender (with Blender; else lofted procedural bodies and boxes); scooters with riders; cyclists on the sidewalks and on the kerb lanes of the four-lane roads, parked bicycles |
 | Pedestrians | rigged, animated human meshes | a skinned body generated in code (`gui/human.gd`: one mesh, a skeleton per person; hips, knees, shoulders and elbows bend without seams, walking with bent knees at their speed; posed within 50 m of the viewing camera), a face with eyes, brows, nose, mouth and ears, four hairstyles or a cap, clothes, bags and backpacks by look (no scanned or sculpted meshes) |

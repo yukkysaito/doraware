@@ -472,3 +472,26 @@ def test_random_town_routes_are_seeded_and_drivable(tmp_path, monkeypatch):
         assert list(a.request.route.lane_ids) == list(b.request.route.lane_ids)     # the id fixes the route
         r = a.request
         assert route_centerline(r.lanes, r.route, r.start, r.goal).s[-1] > 100.0
+
+
+def test_the_outskirts_surround_the_town_out_of_reach():
+    """Past the bounds: blocks of buildings (none inside the bounds; those a LiDAR on the
+    perimeter road can reach are collision footprints), streets, fields and hills."""
+    from doraware.worlds.plugins.town.meshkit import Builder
+    from doraware.worlds.plugins.town.outskirts import COLLIDE, HILLS, REACH, outskirts
+    bounds = (-258.0, 258.0, -258.0, 258.0)
+    town = shapely.box(-258.0, -258.0, 258.0, 258.0)
+    ground, houses = Builder(), Builder()
+    rows = outskirts(bounds, 1, ground, houses)
+    assert len(rows) > 300 and all(r["kind"] == "building" and r["top"] > 5.0 for r in rows)
+    for r in rows:
+        fp = shapely.Polygon(r["points"])
+        assert not fp.intersects(town) and town.distance(fp) < COLLIDE
+    pts = np.concatenate([p for parts in houses.parts.values() for p, *_ in parts])
+    assert np.all(np.maximum(np.abs(pts[:, 0]), np.abs(pts[:, 1])) > 258.0 - 1e-6)        # all out of the town
+    assert np.all(np.maximum(np.abs(pts[:, 0]), np.abs(pts[:, 1])) < 258.0 + REACH + 1e-6)
+    hills = np.concatenate([p for p, *_ in ground.parts["ground_hill"]])
+    r = np.hypot(hills[:, 0], hills[:, 1])
+    assert r.min() >= HILLS[0][0] - 1e-6 and hills[:, 2].max() <= HILLS[1][2][1] + 1e-6
+    a, b = Builder(), Builder()
+    assert outskirts(bounds, 1, a, b) == rows                                              # seeded
