@@ -553,7 +553,10 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   `kamata` TR-000..TR-019: 17 reached the goal (all within 0.02 m, also on grades: the
   controller's grade feed-forward, docs/mpc.md §8a; without it three stopped 0.14-0.33 m short);
   TR-012 reached it too but stopped on the lockstep's control command timeout (load);
-  TR-013 touched a building right after its start; TR-007 stood after 77 m (lane_follow's
+  TR-013 touched a building right after its start (its lane passes 0.66 m from a building that
+  overlaps the road area: 52 road lanes run within 1 m of a building; moving lanes off them locally,
+  as the turns are, made other routes touch buildings and the NPC traffic worse, so not done);
+  TR-007 stood after 77 m (lane_follow's
   projection stuck behind the vehicle on a sharp turn through a merged junction).
   `doraware run --config configs/city_routes.yaml --suite random --random 20 --workers 4`.
 * The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
