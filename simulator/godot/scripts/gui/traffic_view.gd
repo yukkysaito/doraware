@@ -52,6 +52,9 @@ func build(t: Node, at_night := false, models: Dictionary = {}) -> void:
 		return
 	for i in t.vehicles.size():
 		_cars.append(_car(t.vehicles[i], t.vehicle_specs[i]))
+		var spec: Dictionary = t.vehicle_specs[i]
+		if night and str(spec.get("kind", "")) != "bicycle":   # its beam on the road ahead
+			headlight(t.vehicles[i], Vector3(float(spec.length) / 2.0 + 0.1, 0.7, 0.0), 40.0, 14.0, false)
 	for j in t.pedestrians.size():
 		_peds.append(_person(t.pedestrians[j], t.pedestrian_specs[j]))
 
@@ -115,6 +118,27 @@ func _process(delta: float) -> void:
 		Human.pose(p.skeleton, sw, 0.9 * maxf(c, 0.0) * p.amp, 0.9 * maxf(-c, 0.0) * p.amp,  # the swinging knee bends
 			0.15 + 0.35 * maxf(-sw, 0.0), 0.15 + 0.35 * maxf(sw, 0.0))                  # elbows bent more forward
 		p.body.position.y = abs(c) * 0.025 * p.amp
+
+
+## A vehicle's low beam at night: a spot light at `pos` (its node's frame, +X forward)
+## pointing ahead and slightly down, fading out with the distance to the camera (and,
+## for the traffic, without shadows: there are many of them).
+static func headlight(parent: Node3D, pos: Vector3, reach: float, energy: float, shadow: bool) -> SpotLight3D:
+	var s := SpotLight3D.new()
+	s.transform = Transform3D(Basis(Vector3.UP, -PI / 2.0) * Basis(Vector3.RIGHT, -0.06), pos)
+	s.light_color = Color(1.0, 0.95, 0.86)
+	s.light_energy = energy
+	s.spot_range = reach
+	s.spot_angle = 28.0
+	s.spot_angle_attenuation = 1.6
+	s.spot_attenuation = 0.9
+	s.shadow_enabled = shadow
+	s.distance_fade_enabled = not shadow
+	s.distance_fade_begin = 90.0
+	s.distance_fade_length = 30.0
+	s.name = "headlight"
+	parent.add_child(s)
+	return s
 
 
 ## A parked car's head lamps are off.

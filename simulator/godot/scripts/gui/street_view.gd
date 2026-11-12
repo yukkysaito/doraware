@@ -602,9 +602,9 @@ func _light_up(lights: Array) -> void:
 		var o := OmniLight3D.new()
 		o.position = head + Vector3(0, 7.8 + KERB, 0)
 		o.light_color = Color(1.0, 0.86, 0.66)
-		o.light_energy = 3.0
-		o.omni_range = 22.0
-		o.omni_attenuation = 1.2
+		o.light_energy = 5.0
+		o.omni_range = 30.0             # down to the middle of the junction (a lamp 7.8 m up)
+		o.omni_attenuation = 0.8
 		o.shadow_enabled = false
 		add_child(o)
 

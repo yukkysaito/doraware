@@ -156,7 +156,15 @@ void fragment() {
 	}
 	float on = step(1.0 - lit * 0.45, hash(cell * 1.7 + floor(t.xz * 3.0) + 3.1));
 	if (shop) { on = step(0.2, lit); }
-	EMISSION = glass_mask * open * on * vec3(1.0, 0.82, 0.55) * 0.45 * lit + fascia * sign_col * 0.25 * lit;
+	// each lit window its own light: warm (homes) or cool white (offices, fluorescent), dimmer or
+	// brighter, brighter towards the ceiling (a lamp in the room), some behind a drawn curtain
+	vec2 wid = cell * 1.7 + floor(t.xz * 3.0);
+	vec3 tint = mix(vec3(1.0, 0.74, 0.46), vec3(0.86, 0.93, 1.0), step(0.55, hash(wid + 11.3)));
+	float level = 0.12 + 0.22 * hash(wid + 17.9);
+	level *= mix(1.0, 0.45, step(0.75, hash(wid + 23.1)));             // a curtain
+	level *= 0.75 + 0.5 * fract(h / storey);                           // the ceiling light
+	if (shop) { tint = vec3(1.0, 0.92, 0.8); level = 0.4; }
+	EMISSION = glass_mask * open * on * tint * level * lit + fascia * sign_col * 0.25 * lit;
 	float g = glass_mask * open * (1.0 - cover);
 	ROUGHNESS = mix(mix(wall_rough, 0.5, frame + bars), 0.06, g);
 	METALLIC = mix(mix(0.0, 0.3, frame + bars), 0.5, g);

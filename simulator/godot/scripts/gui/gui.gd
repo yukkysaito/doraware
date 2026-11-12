@@ -187,6 +187,11 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	vehicle.add_child(car)
 	var city: bool = not scene.get("world", {}).is_empty()   # in a city: a test car's dark grey, not the lot's blue
 	car.build(vp, VehicleView.CITY_PAINT if city else VehicleView.PAINT, scene.get("world", {}).get("models", {}))
+	if night:                          # the low beams on the road (the origin is the rear axle)
+		var front := float(vp.get("wheel_base", 2.7)) + float(vp.get("front_overhang", 0.9))
+		var half := float(vp.get("wheel_tread", 1.5)) / 2.0
+		for z in [half - 0.1, -half + 0.1]:
+			TrafficView.headlight(car, Vector3(front + 0.25, 0.7, z), 55.0, 18.0, true)   # (ahead of its own body: shadows)
 	for a in actors:
 		_build_actor_visual(a)
 	_trail.clear()

@@ -278,8 +278,11 @@ lamps off. The town parking scenarios place their own instead.
   moves in front of buildings and of buses and trucks (not of cars and people passing between).
 * **Time of day and weather** (`simulation.environment`: `time_of_day` day / evening / night,
   `weather` clear / cloudy / rain / fog; GUI and camera only, the physics and the traffic are unchanged):
-  a low warm sun in the evening; at night moonlight, lit windows, glowing street lights that light
-  the street, bright headlights; overcast skies and soft shadows when cloudy; rain adds haze, wet
+  a low warm sun in the evening; at night moonlight, lit windows (each its own light: warm or cool
+  white, dimmer or brighter, some behind a curtain), glowing street lights that light the street
+  down to the middle of the junctions, low beams that light the road ahead (the ego's two with
+  shadows, one per traffic vehicle without, fading out beyond 90 m from the camera; the cameras
+  see them too); overcast skies and soft shadows when cloudy; rain adds haze, wet
   glossy roads and sidewalks (with reflections) and streaks around the viewing camera; fog hides
   the sky and the distance (contrast half at about 25 m, gone by about 100 m; the camera only).
   `doraware drive town --set simulation.environment.time_of_day=night simulation.environment.weather=rain`
