@@ -6,6 +6,7 @@
 ## their speed (a skinned body on a skeleton: hips, knees, shoulders, elbows). Body origin: the box centre on the ground, local +X forward.
 extends Node
 
+const CHILD_HEIGHT := 1.45           # [m] shorter: a child (a school satchel)
 const UMBRELLA_SHARE := 8         # of 10 pedestrians under an umbrella in the rain
 const CarBody = preload("res://scripts/gui/car_body.gd")
 const Human = preload("res://scripts/gui/human.gd")
@@ -620,7 +621,14 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 	_head_details(head, look, skin, hair, Vector3(0.01, 0.06, 0))
 	for side in ["l", "r"]:
 		_mi(at.call("shin_" + side), _shoe(), shoe, Transform3D(Basis(), Vector3(0.05, -0.425, 0)))
-	if look % 5 == 1:                                   # a shoulder bag or a backpack for some
+	if h < CHILD_HEIGHT:                                # a child: a school satchel (ランドセル)
+		var bag := BoxMesh.new()
+		bag.size = Vector3(0.16, 0.3, 0.24)
+		var col: Color = [Color(0.5, 0.05, 0.06), Color(0.05, 0.05, 0.06), Color(0.32, 0.12, 0.08),
+			Color(0.08, 0.12, 0.3)][(look >> 4) % 4]
+		_mi(at.call("chest"), bag, _mat("randoseru_%d" % ((look >> 4) % 4), col, 0.35, 0.0, true),
+			Transform3D(Basis(), Vector3(-0.2, 0.0, 0)))
+	elif look % 5 == 1:                                 # a shoulder bag or a backpack for some
 		var bag := BoxMesh.new()
 		bag.size = Vector3(0.24, 0.2, 0.08)
 		_mi(at.call("hips"), bag, _mat("bag", Color(0.16, 0.11, 0.08), 0.7), Transform3D(Basis(), Vector3(0.0, 0.06, 0.24)))

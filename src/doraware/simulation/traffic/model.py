@@ -102,6 +102,9 @@ DETOUR_WAIT = 2.0         # [s] a pedestrian held up on a crosswalk by a standin
 STANDING = 0.3            # [m/s] a vehicle slower than this stands (pedestrians step round it)
 DETOUR_LOOK = 4.5         # [m] the walking line round it must be clear this far ahead
 SIDESTEP = 0.8            # [m/s] sideways pace of a detour (and back to the walking line after it)
+CHILDREN = 8             # in 100 of the people on foot are children (1.1-1.4 m, a little slower)
+CHILD_HEIGHT = (1.1, 1.4)  # [m]
+CHILD_PACE = 0.85
 CYCLISTS = 0.1            # share of the people on the sidewalks who ride a bicycle (as in Japan, on the sidewalk)
 CYCLE_SPEED = (3.0, 4.2)  # [m/s]
 BIKE_SIZE = (1.8, 0.6)    # [m] length, width of a cyclist's box
@@ -419,6 +422,9 @@ class TrafficModel:
                            rng.random() < 0.5, s, rng.uniform(1.05, 1.5), rng.uniform(0.25, 1.0), rng)
             if rng.random() < CYCLISTS:                  # its own stream: the others are unchanged
                 p.bike, p.v_des = True, rng.uniform(*CYCLE_SPEED)
+            elif p.look % 100 < CHILDREN:                # a child (from its look: no draw, the others unchanged)
+                p.height = CHILD_HEIGHT[0] + (CHILD_HEIGHT[1] - CHILD_HEIGHT[0]) * ((p.look >> 8) % 16) / 15.0
+                p.v_des *= CHILD_PACE
             pose = self._ped_pose(p)
             if ego is not None and float(ego.distance(np.array([pose[:2]]))[0]) < 6.0:
                 continue
