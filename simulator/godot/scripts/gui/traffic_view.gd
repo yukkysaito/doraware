@@ -95,6 +95,10 @@ func _process(delta: float) -> void:
 			b.material_override = _light("ind_on" if (ind & 1) != 0 and blink_on else "ind_off")
 		for b in c.ind_r:
 			b.material_override = _light("ind_on" if (ind & 2) != 0 and blink_on else "ind_off")
+		if c.has("beacons"):                               # an ambulance's beacons, in turn
+			var turn := int(_blink / 0.25) % 2
+			for k in c.beacons.size():
+				c.beacons[k].material_override = _light("beacon_on" if k == turn else "beacon_off")
 	var prow: Array = traffic.pedestrian_rows
 	var cam := get_viewport().get_camera_3d() if is_inside_tree() else null
 	for j in mini(_peds.size(), prow.size()):
@@ -180,7 +184,8 @@ func _light(kind: String) -> StandardMaterial3D:
 		return _mats[kind]
 	var spec := {"brake_on": [Color(1.0, 0.05, 0.03), 4.0], "brake_off": [Color(0.45, 0.03, 0.03), 0.5],
 		"ind_on": [Color(1.0, 0.55, 0.05), 5.0], "ind_off": [Color(0.45, 0.30, 0.10), 0.0],
-		"head": [Color(0.95, 0.95, 0.90), 6.0 if night else 0.6], "head_off": [Color(0.72, 0.72, 0.70), 0.0]}
+		"head": [Color(0.95, 0.95, 0.90), 6.0 if night else 0.6], "head_off": [Color(0.72, 0.72, 0.70), 0.0],
+		"beacon_on": [Color(1.0, 0.04, 0.03), 8.0], "beacon_off": [Color(0.4, 0.04, 0.04), 0.0]}
 	var m := StandardMaterial3D.new()
 	m.albedo_color = spec[kind][0]
 	if float(spec[kind][1]) > 0.0:
@@ -334,6 +339,13 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 		var b := _cyclist(body, {"look": int(spec.get("color", 0))})
 		return {"wheels": b.wheels, "brake": [], "ind_l": [], "ind_r": [], "r": 0.335, "spin": 0.0,
 			"legs": b.legs, "knees": b.knees, "phase": b.phase}
+	if kind == "ambulance":                             # a van in white, a red stripe, red beacons on the roof
+		var van := spec.duplicate()
+		van.kind = "van"
+		van.color = 0                                    # (white)
+		var a := _car(body, van)
+		_ambulance(body, a, float(spec.length), float(spec.width), float(spec.height))
+		return a
 	if _models.has("car_" + kind):
 		var r := _car_model(body, spec)
 		if not r.is_empty():
@@ -502,6 +514,24 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 			out.bases.append((n as Node3D).basis)        # (the axle is the node's local Y: a glTF cylinder)
 			out.r = (n as Node3D).position.y
 	return out
+
+
+## An ambulance's markings on a van: a red stripe along each side, a roof bar with two red
+## beacons that flash in turn (``beacons``, driven by _process).
+func _ambulance(body: Node3D, c: Dictionary, L: float, W: float, H: float) -> void:
+	var red := _mat("amb_red", Color(0.75, 0.05, 0.06), 0.5)
+	for side in [1.0, -1.0]:
+		var stripe := BoxMesh.new()
+		stripe.size = Vector3(L * 0.8, 0.14, 0.01)
+		_mi(body, stripe, red, Transform3D(Basis(), Vector3(-0.1, H * 0.45, side * (W / 2 + 0.005))))
+	var bar := BoxMesh.new()
+	bar.size = Vector3(0.3, 0.1, W * 0.75)
+	_mi(body, bar, _mat("amb_bar", Color(0.85, 0.85, 0.85), 0.4), Transform3D(Basis(), Vector3(L * 0.22, H - 0.12, 0)))
+	c["beacons"] = []
+	for side in [1.0, -1.0]:
+		var lamp := BoxMesh.new()
+		lamp.size = Vector3(0.24, 0.12, 0.22)
+		c.beacons.append(_mi(body, lamp, _light("beacon_off"), Transform3D(Basis(), Vector3(L * 0.22, H - 0.04, side * W * 0.27))))
 
 
 ## Paint with panel gaps (car_paint.gdshader) for a passenger car of `kind` and length L.

@@ -143,6 +143,8 @@ TAXI_PULL = 0.3           # [m] between its box and the lane's kerb edge when pu
 TAXI_PULL_RATE = 0.4      # [m/s] lateral speed pulling over and back
 DELIVERY_KINDS = ("truck", "kei_truck", "van")
 DELIVERY_STOP_P = 0.12    # a delivery vehicle stops at the kerb on this share of the kerb lanes it can
+AMBULANCE_FROM = 50      # with this many vehicles or more, one van is an ambulance (救急車: the GUI's beacons;
+                         # it keeps to the rules like the others)
 DELIVERY_DWELL = (30.0, 90.0)   # [s] unloading
 KERB_KINDS = ("taxi",) + DELIVERY_KINDS
 
@@ -363,6 +365,10 @@ class TrafficModel:
                                          v0, rng.uniform(0.85, 1.08), rng))
             placed.setdefault(ln.id, []).append((s, L))
             at.append((x, y, L))
+        if len(self.vehicles) >= AMBULANCE_FROM:           # one van is an ambulance (no draw: the others stay)
+            van = next((v for v in self.vehicles if v.kind == "van"), None)
+            if van is not None:
+                van.kind = "ambulance"
 
     def _spawn_road_cyclists(self, n: int, ego: Optional[Ego], rng: random.Random) -> None:
         lanes = [self.net.lanes[k] for k in sorted(self._kerb) if self.net.lanes[k].length > 15.0]
