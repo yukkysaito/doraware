@@ -84,6 +84,16 @@ def test_no_lane_through_a_building_over_the_road_area():
             assert np.hypot(*(np.array(js["lanes"][c]["points"][0]) - np.array(ln["points"][-1]))) < 0.01
 
 
+def test_lane_points_are_dense_enough_to_find_the_conflicts(graph):
+    """Conflicts are found from the lanes' points: no gap between two points longer than the
+    town's sample (a turn moved in off the kerb could leave a long straight chord without points,
+    and a vehicle waiting on it stood in the crossing traffic's way)."""
+    from doraware.worlds.plugins.town.network import SAMPLE
+    for ln in graph[0]["lanes"]:
+        gaps = np.linalg.norm(np.diff(np.array(ln["points"]), axis=0), axis=1)
+        assert gaps.max() <= SAMPLE + 1e-3, (ln["id"], gaps.max())
+
+
 def test_the_graph_is_deterministic():
     a, _ = lane_graph(_carriageway(), _height, log=lambda m: None)
     b, _ = lane_graph(_carriageway(), _height, log=lambda m: None)

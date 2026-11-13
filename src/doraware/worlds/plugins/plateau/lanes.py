@@ -26,7 +26,7 @@
    buildings to ``BUILDING_CLEAR`` (the turning loops at dead ends are beyond the extent; the
    autonomous routes do not use them). Buildings over the carriageway (the data's footprints
    overlap the road areas) are cut out of it first: their walls are its edge.
-8. **Conflicts**: the junction's crossing and merging connectors, diverging ones over their
+8. **Conflicts** (from points every ``SAMPLE``): the junction's crossing and merging connectors, diverging ones over their
    first stretch (a far turn waiting part-way is in the straight's way), and connectors close
    to lanes of a neighbouring junction.
 
@@ -44,7 +44,7 @@ import shapely
 import shapely.ops
 from shapely.ops import unary_union, voronoi_diagram
 
-from doraware.worlds.plugins.town.network import (CONFLICT_DIST, CONFLICT_DIST_TURNS, Conflict, Lane, _conflicts,
+from doraware.worlds.plugins.town.network import (CONFLICT_DIST, CONFLICT_DIST_TURNS, SAMPLE, Conflict, Lane, _conflicts,
                                                   _hermite, arc_length)
 
 MIN_AREA = 2000.0    # [m^2] carriageway pieces smaller than this get no lanes
@@ -597,6 +597,8 @@ def lane_graph(polys: List[shapely.Polygon], height: Optional[Callable[[float, f
             ln.points = _dedupe(_inside(ln.points, u, edge, INSIDE))
             if walls is not None:                      # nor so near a building's corner that a front swings into it
                 ln.points = _dedupe(_away(ln.points, walls, BUILDING_CLEAR))
+    for ln in lanes:                                   # points every SAMPLE (as the town's): the conflicts are
+        ln.points = np.asarray(shapely.segmentize(shapely.LineString(ln.points), SAMPLE).coords)   # found from them
     conflicts = _conflicts(lanes) + _diverging(lanes)
     conflicts += _cross(lanes, conflicts)
     r3 = lambda v: round(float(v), 3)               # noqa: E731
