@@ -24,7 +24,8 @@
    is wide enough to keep ``APART`` from its centre line too); a turn's points closer than
    ``INSIDE`` to it are moved in, so that it does not cut the kerb's corner, and away from
    buildings to ``BUILDING_CLEAR`` (the turning loops at dead ends are beyond the extent; the
-   autonomous routes do not use them).
+   autonomous routes do not use them). Buildings over the carriageway (the data's footprints
+   overlap the road areas) are cut out of it first: their walls are its edge.
 8. **Conflicts**: the junction's crossing and merging connectors, diverging ones over their
    first stretch (a far turn waiting part-way is in the straight's way), and connectors close
    to lanes of a neighbouring junction.
@@ -72,6 +73,17 @@ def carriageway(polys: List[shapely.Polygon]) -> shapely.MultiPolygon:
             continue
         holes = [h for h in g.interiors if 2.0 * shapely.Polygon(h).area / shapely.Polygon(h).length >= MEDIAN]
         out.append(shapely.Polygon(g.exterior, holes))
+    return shapely.MultiPolygon(out)
+
+
+def without_buildings(u, buildings: List[shapely.Polygon]) -> shapely.MultiPolygon:
+    """The carriageway ``u`` less the building footprints that overlap it (their walls are then
+    its edge: lanes keep ``EDGE`` from them as from a kerb), without pieces under ``MIN_AREA``."""
+    over = [b.buffer(0) for b in buildings if b.intersects(u)]
+    if not over:
+        return u
+    rest = u.difference(unary_union(over))
+    out = [g for g in getattr(rest, "geoms", [rest]) if isinstance(g, shapely.Polygon) and g.area > MIN_AREA]
     return shapely.MultiPolygon(out)
 
 
@@ -561,6 +573,8 @@ def lane_graph(polys: List[shapely.Polygon], height: Optional[Callable[[float, f
     and statistics for the world's notes."""
     side = 1.0 if drive_side == "left" else -1.0
     u = carriageway(polys)
+    if buildings:                                     # a building over the road area is not drivable (data overlaps)
+        u = without_buildings(u, buildings)
     if u.is_empty:
         return {"format": 1, "frame": "map", "drive_side": drive_side, "lanes": [], "conflicts": []}, {"lanes": 0}
     centre, roads = road_graph(u, skeleton(u))

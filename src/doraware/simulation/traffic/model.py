@@ -572,12 +572,23 @@ class TrafficModel:
                     keep = [float(q in self._kerb or any(n in self._kerb for n in lanes[q].successors)) for q in succ]
                     if any(keep):
                         ws = [w * k for w, k in zip(ws, keep)]
+                fits = [float(self._fits(v, q)) for q in succ]      # a bus or a truck: not into a lane too narrow
+                if any(fits) and not all(fits):
+                    ws = [w * f for w, f in zip(ws, fits)]
                 v.route.append(succ[0] if len(succ) == 1 else v.rng.choices(succ, ws)[0])
             nxt = v.route[k]
             path.append((nxt, dist))
             dist += lanes[nxt].length
             k += 1
         return path
+
+    def _fits(self, v: Vehicle, q: int) -> bool:
+        """The lane ``q`` (a connector: the lane it leads into) is as wide as the vehicle (an
+        estimated lane graph has lanes of 2.2 m on narrow streets: two buses would not pass)."""
+        ln = self.net.lanes[q]
+        if ln.kind == "connector" and ln.successors:
+            ln = self.net.lanes[ln.successors[0]]
+        return ln.width >= v.width
 
     def _pedestrian_obstacle(self, v: Vehicle, path, front: float, on_road: np.ndarray):
         """The first pedestrian on the road (not on a sidewalk) in this vehicle's swept

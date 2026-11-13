@@ -532,33 +532,38 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   the extent clips a road) turn round on a loop beyond the end; a junction takes 2 vehicles at a
   time (3 with more than 8 connectors), as a roundabout does, so that crossing and turning traffic
   does not lock up inside it; turns keep 1.5 m from the carriageway's edge and 3 m from buildings
-  (a turning front swings out), their ends on the lanes they join; roads steeper than 15 % somewhere
+  (a turning front swings out), their ends on the lanes they join; buildings over the carriageway
+  (the data's footprints overlap the road areas) are cut out of it first, so that lanes keep off
+  their walls as off a kerb (lanes whose 1.8 m body would touch a building, away from the extent's
+  edge: 23 instead of 84); roads steeper than 15 % somewhere
   (the data's steps) get no lanes; heights from the roads' own. Real
-  lane counts, one-way streets, signals and turn rules are not in the data. `kamata`: 306 roads,
-  752 lanes (43 km), 340 stop signs, 1 steep road left out (prepared in about 30 s). Turn it on with
+  lane counts, one-way streets, signals and turn rules are not in the data. Narrow streets get
+  2.2 m lanes: a bus (2.3 m) turns into one only if it has no other way. `kamata`: 299 roads,
+  752 lanes (43 km), 333 stop signs, 1 steep road left out (prepared in about 35 s). Turn it on with
   `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
-  standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0, 3, 5) still
-  show 2, 0 and 0 sampled frames (every 0.2 s) with two vehicles touching, 78, 36 and 25 with a
-  vehicle within 0.25 m of a pedestrian (car bodies over the edge of a sidewalk at junctions, where
+  standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0-5) still
+  show 0, 5, 6, 0, 6 and 14 sampled frames (every 0.2 s) with two vehicles touching (most of them a
+  bus and a car inside one long conflict zone of a junction by the extent's edge; before the
+  buildings were cut out: 21 in all), 70, 8, 76, 23, 46 and 64 with a
+  vehicle within 0.25 m of a pedestrian (before: 340 in all) (car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
   edge in their way, but one sweeping in from the side still reaches them; turns kept off the
   buildings come nearer the sidewalks; a kerb lane is only as wide as the room to the
   carriageway's edge, so that road cyclists and taxis at its edge stay off the sidewalk), no lock
-  (the longest standstill 90, 90 and 91 s); 265, 266 and 271 km driven. No vehicle touched an ego vehicle parked at
+  (the longest standstill 91 s; before, one seed stood 301 s); 270-284 km driven. No vehicle touched an ego vehicle parked at
   either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
 * **Autonomous routes in a city model (experimental)**: the town's random routes (`TR-<n>`) in a
   world with a lane graph, `configs/city_routes.yaml` (scenario source `routes`,
   `evaluation.routes.world`, default `kamata`; lane_follow, no NPC vehicles by default: it does not
   know the graph's stop signs, the NPCs do). Routes do not use the turning loops at dead ends.
-  `kamata` TR-000..TR-019: 17 reached the goal (all within 0.02 m, also on grades: the
-  controller's grade feed-forward, docs/mpc.md §8a; without it three stopped 0.14-0.33 m short);
-  TR-012 reached it too but stopped on the lockstep's control command timeout (load);
-  TR-013 touched a building right after its start (its lane passes 0.66 m from a building that
-  overlaps the road area: 52 road lanes run within 1 m of a building; moving lanes off them locally,
-  as the turns are, made other routes touch buildings and the NPC traffic worse, so not done);
-  TR-007 stood after 77 m (lane_follow's
-  projection stuck behind the vehicle on a sharp turn through a merged junction).
-  `doraware run --config configs/city_routes.yaml --suite random --random 20 --workers 4`.
+  `kamata` TR-000..TR-059: 50 reached the goal (within 0.02 m, also on grades: the
+  controller's grade feed-forward, docs/mpc.md §8a; without it some stopped 0.14-0.33 m short);
+  7 touched a building on a turn or where a lane still passes close to one (lanes are not moved
+  off buildings locally: tried, it made other routes touch buildings and the NPC traffic worse),
+  TR-038 did not get going (timeout), TR-022 and TR-056 stopped on the lockstep's control command
+  timeout (load). Before the buildings were cut out of the carriageway: 46 of 60, 11 touching a
+  building. A route set depends on the graph: lane ids change with it, so compare on many routes.
+  `doraware run --config configs/city_routes.yaml --suite random --random 60 --workers 3`.
 * The converter leaves 1.7 m under decks over roads (the default vehicle's 1.55 m collision box +
   0.15 m) and records it (`deck_room` in the manifest); a drive with a taller vehicle is refused at
   start (`worlds/check.py`).

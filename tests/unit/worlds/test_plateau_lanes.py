@@ -70,6 +70,20 @@ def test_lanes_keep_inside_the_carriageway_at_the_road_height(graph):
             assert shapely.distance(u.boundary, shapely.points(p)).min() >= EDGE - 0.35   # (off the kerb)
 
 
+def test_no_lane_through_a_building_over_the_road_area():
+    """A building whose corner juts 1.5 m into the main road (the data's footprints overlap the
+    road areas) is not drivable: no lane runs through it."""
+    block = shapely.Polygon([(10, 4.5), (30, 4.5), (30, 20), (10, 20)])
+    plain, _ = lane_graph(_carriageway(), _height, log=lambda m: None)
+    js, _ = lane_graph(_carriageway(), _height, log=lambda m: None, buildings=[block])
+    through = lambda g: [ln["id"] for ln in g["lanes"] if shapely.LineString(ln["points"]).intersects(block)]  # noqa: E731
+    assert through(plain)                              # (without it a lane runs through the building)
+    assert not through(js)
+    for ln in js["lanes"]:                             # still joined without a jump
+        for c in ln["successors"]:
+            assert np.hypot(*(np.array(js["lanes"][c]["points"][0]) - np.array(ln["points"][-1]))) < 0.01
+
+
 def test_the_graph_is_deterministic():
     a, _ = lane_graph(_carriageway(), _height, log=lambda m: None)
     b, _ = lane_graph(_carriageway(), _height, log=lambda m: None)
@@ -95,3 +109,34 @@ def test_traffic_runs_on_it_without_overlaps(graph):
     f = m.frame()
     assert f.vehicles.shape == (25, 6) and np.allclose(f.vehicles[:, 5], [_height(*v.pose[:2]) for v in m.vehicles],
                                                        atol=0.05)
+
+
+def test_buses_keep_off_lanes_narrower_than_they_are(graph):
+    """On an estimated graph narrow streets get 2.2 m lanes; a bus (2.3 m) turns into one only
+    if it has no other way (two of them would not pass each other there)."""
+    import copy
+    js = copy.deepcopy(graph[0])
+    ring = {ln["road"] for ln in js["lanes"] if ln["kind"] == "road" and any(abs(y) > 50 for _, y in ln["points"])}
+    for ln in js["lanes"]:
+        if ln["kind"] == "road" and ln["road"] in ring:
+            ln["width"] = 2.2                          # the ring road: narrow lanes
+    m = TrafficModel(parse_network(js), 40, 0, 3)
+    buses = [v for v in m.vehicles if v.kind == "bus"]
+    assert buses
+    driven = {v.id: [v.lane] for v in buses}
+    for _ in range(int(300 / 0.05)):
+        m.step(0.05)
+        for v in buses:
+            if v.lane != driven[v.id][-1]:
+                driven[v.id].append(v.lane)
+    lanes = m.net.lanes
+    checked = 0
+    for v in buses:
+        for a, b in zip(driven[v.id], driven[v.id][1:]):
+            if lanes[a].kind != "road" or lanes[b].kind != "connector":
+                continue
+            fits = [m._fits(v, q) for q in lanes[a].successors]
+            if any(fits) and not all(fits):
+                checked += 1
+                assert m._fits(v, b), (v.id, a, b)
+    assert checked > 0                                 # (it had the choice somewhere)
