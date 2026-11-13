@@ -621,11 +621,12 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		var bag := BoxMesh.new()
 		bag.size = Vector3(0.24, 0.2, 0.08)
 		_mi(at.call("hips"), bag, _mat("bag", Color(0.16, 0.11, 0.08), 0.7), Transform3D(Basis(), Vector3(0.0, 0.06, 0.24)))
-	elif look % 5 == 3:
-		var pack := BoxMesh.new()
-		pack.size = Vector3(0.14, 0.38, 0.28)
-		_mi(at.call("chest"), pack, _mat("pack_%d" % (look % 3), [Color(0.05, 0.05, 0.06), Color(0.12, 0.2, 0.4),
-			Color(0.35, 0.1, 0.08)][look % 3], 0.8), Transform3D(Basis(), Vector3(-0.17, 0.02, 0)))
+	elif look % 5 == 3:                                 # a backpack: rounded, with a front pocket
+		var chest: BoneAttachment3D = at.call("chest")
+		var pm := _mat("pack_%d" % (look % 3), [Color(0.05, 0.05, 0.06), Color(0.12, 0.2, 0.4),
+			Color(0.35, 0.1, 0.08)][look % 3], 0.8)
+		_mi(chest, _capsule(0.14, 0.42), pm, Transform3D(Basis().scaled(Vector3(0.5, 1.0, 1.0)), Vector3(-0.17, 0.02, 0)))
+		_mi(chest, _capsule(0.1, 0.2), pm, Transform3D(Basis().scaled(Vector3(0.35, 1.0, 0.95)), Vector3(-0.235, -0.06, 0)))
 	return {"skeleton": sk, "body": root, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
 		"lift": 0.0, "scale": s}
 
