@@ -26,7 +26,7 @@ void fragment() {
 	float leaf = vnoise(wpos * 45.0);
 	float gap = smoothstep(0.35, 0.15, vnoise(wpos * 14.0));       // dark gaps between the clumps
 	float top = smoothstep(0.5, 0.9, wnrm.y);
-	ALBEDO = base_color * (0.35 + 0.65 * clump) * (0.75 + 0.4 * leaf) * (1.0 + 0.12 * top) * (1.0 - 0.6 * gap);
+	ALBEDO = base_color * (0.6 + 0.6 * clump) * (0.8 + 0.45 * leaf) * (1.0 + 0.3 * top) * (1.0 - 0.45 * gap);
 	NORMAL = normalize(NORMAL + (vec3(vnoise(wpos * 7.0), vnoise(wpos * 7.0 + 7.1), vnoise(wpos * 7.0 + 3.3)) - 0.5) * 1.1);
 	ROUGHNESS = 0.85;
 	SPECULAR = 0.25;

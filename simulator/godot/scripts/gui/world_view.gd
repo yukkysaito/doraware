@@ -338,7 +338,63 @@ static func _load_gltf(path: String) -> Node3D:
 				else:
 					done[m] = m
 			mesh.surface_set_material(i, done[m])
+			if (done[m] as Material).resource_name == "ground_hedge":
+				_hedge_clumps(mi as MeshInstance3D, i, done[m])
 	return node
+
+
+## Leaf clumps over a hedge surface's top and sides (GUI only): squashed spheres scattered on
+## its faces (seeded, so the same each run), breaking the clipped box's straight outline.
+static func _hedge_clumps(mi: MeshInstance3D, surface: int, mat: Material) -> void:
+	var arr := mi.mesh.surface_get_arrays(surface)
+	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+	if idx.is_empty():
+		for k in v.size():
+			idx.append(k)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7341
+	var xfs: Array[Transform3D] = []
+	for t in range(0, idx.size() - 2, 3):
+		var a := v[idx[t]]
+		var b := v[idx[t + 1]]
+		var c := v[idx[t + 2]]
+		var cr := (b - a).cross(c - a)
+		var area := cr.length() / 2.0
+		if area < 1e-4:
+			continue
+		var nrm := -cr.normalized()                  # (Godot's front faces wind clockwise)
+		var dens := 12.0 if nrm.y > 0.7 else (7.0 if absf(nrm.y) < 0.3 else 0.0)   # top, sides (not the bottom)
+		var count := int(area * dens + rng.randf())
+		for _k in count:
+			var r1 := rng.randf()
+			var r2 := rng.randf()
+			if r1 + r2 > 1.0:
+				r1 = 1.0 - r1
+				r2 = 1.0 - r2
+			var p := a + (b - a) * r1 + (c - a) * r2
+			var r := rng.randf_range(0.1, 0.17)
+			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r, r * 0.75, r))
+			xfs.append(Transform3D(basis, p + nrm * r * 0.3))
+	if xfs.is_empty():
+		return
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	sphere.radial_segments = 7
+	sphere.rings = 4
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = sphere
+	mm.instance_count = xfs.size()
+	for k in xfs.size():
+		mm.set_instance_transform(k, xfs[k])
+	var clumps := MultiMeshInstance3D.new()
+	clumps.name = "hedge_clumps"
+	clumps.multimesh = mm
+	clumps.material_override = mat
+	clumps.set_meta("seg", "vegetation")             # (seg_view: a multimesh has no surface material name)
+	mi.add_child(clumps)
 
 
 ## Photo textures offered with the world (worlds/textures.py: role -> {albedo, normal, rough,
