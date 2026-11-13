@@ -6,6 +6,7 @@
 ## their speed (a skinned body on a skeleton: hips, knees, shoulders, elbows). Body origin: the box centre on the ground, local +X forward.
 extends Node
 
+const UMBRELLA_SHARE := 8         # of 10 pedestrians under an umbrella in the rain
 const CarBody = preload("res://scripts/gui/car_body.gd")
 const Human = preload("res://scripts/gui/human.gd")
 const CAR_PAINT = preload("res://scripts/gui/car_paint.gdshader")
@@ -33,6 +34,7 @@ var _meshes := {}
 var _mats := {}
 var _blink := 0.0
 var night := false                 # brighter headlights
+var rain := false                  # most pedestrians under an umbrella
 const ANIMATE_DIST := 50.0         # [m] pedestrians farther from the viewing camera are not re-posed
 
 
@@ -40,7 +42,8 @@ var _models := {}                 # role -> {path, ...}: car_<kind> glTF models 
 var _scenes := {}                 # kind -> the loaded model (duplicated per car)
 
 
-func build(t: Node, at_night := false, models: Dictionary = {}) -> void:
+func build(t: Node, at_night := false, models: Dictionary = {}, raining := false) -> void:
+	rain = raining
 	traffic = t
 	_models = models
 	if at_night != night:
@@ -627,8 +630,44 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 			Color(0.35, 0.1, 0.08)][look % 3], 0.8)
 		_mi(chest, _capsule(0.14, 0.42), pm, Transform3D(Basis().scaled(Vector3(0.5, 1.0, 1.0)), Vector3(-0.17, 0.02, 0)))
 		_mi(chest, _capsule(0.1, 0.2), pm, Transform3D(Basis().scaled(Vector3(0.35, 1.0, 0.95)), Vector3(-0.235, -0.06, 0)))
+	if rain and look % 10 < UMBRELLA_SHARE:
+		_umbrella(at.call("chest"), look)
 	return {"skeleton": sk, "body": root, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
 		"lift": 0.0, "scale": s}
+
+
+## An umbrella held over the head (in the rain): a clear vinyl one (ビニール傘) for half the
+## people, else a coloured one; its shaft by the right shoulder.
+func _umbrella(chest: Node3D, look: int) -> void:
+	var clear := (look / 10) % 2 == 0
+	var canopy_mat: StandardMaterial3D
+	if clear:
+		canopy_mat = _mat("umbrella_clear", Color(0.92, 0.94, 0.96, 0.35), 0.15)
+		canopy_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		canopy_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	else:
+		var c: Color = [Color(0.05, 0.06, 0.12), Color(0.04, 0.04, 0.045), Color(0.45, 0.06, 0.08),
+			Color(0.62, 0.55, 0.42), Color(0.1, 0.25, 0.18)][(look / 20) % 5]
+		canopy_mat = _mat("umbrella_%s" % c.to_html(), c, 0.6)
+		canopy_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if not _meshes.has("umbrella_canopy"):
+		var dome := SphereMesh.new()
+		dome.radius = 0.5
+		dome.height = 0.5
+		dome.is_hemisphere = true
+		dome.radial_segments = 16
+		dome.rings = 4
+		_meshes["umbrella_canopy"] = dome
+		var shaft := CylinderMesh.new()
+		shaft.top_radius = 0.008
+		shaft.bottom_radius = 0.008
+		shaft.height = 0.85
+		shaft.radial_segments = 6
+		_meshes["umbrella_shaft"] = shaft
+	var top := Vector3(0.1, 0.78, 0.1)                   # (chest bone frame: x forward, the head above)
+	_mi(chest, _meshes["umbrella_canopy"], canopy_mat, Transform3D(Basis().scaled(Vector3(1.0, 0.45, 1.0)), top))
+	_mi(chest, _meshes["umbrella_shaft"], _mat("umbrella_shaft", Color(0.3, 0.3, 0.32), 0.4, 0.6),
+		Transform3D(Basis(), top - Vector3(0, 0.42, 0)))
 
 
 ## A scooter (原付) and its rider in a helmet: wheels that turn, a body in a colour of the

@@ -164,8 +164,9 @@ func build_scene(scene: Dictionary, vp: Dictionary, vehicle: Node3D, actors: Arr
 	var night: bool = str(env.get("time_of_day", "day")) == "night" and not scene.get("world", {}).is_empty()
 	street.build(scene.get("world", {}).get("furniture", {}), night or str(env.get("time_of_day", "")) == "evening",
 		scene.get("world", {}).get("models", {}))
-	traffic_view.build(traffic, night, scene.get("world", {}).get("models", {}))
-	_set_rain(str(env.get("weather", "clear")) == "rain" and not scene.get("world", {}).is_empty())
+	var raining: bool = str(env.get("weather", "clear")) == "rain" and not scene.get("world", {}).is_empty()
+	traffic_view.build(traffic, night, scene.get("world", {}).get("models", {}), raining)
+	_set_rain(raining)
 	if traffic != null:
 		street.update_signals(traffic.signals)
 	operator.enabled = keyboard_operator
