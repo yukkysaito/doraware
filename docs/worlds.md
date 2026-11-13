@@ -562,8 +562,11 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   know the graph's stop signs, the NPCs do). Routes do not use the turning loops at dead ends.
   `kamata` TR-000..TR-059: 53 reached the goal (within 0.02 m, also on grades: the
   controller's grade feed-forward, docs/mpc.md §8a; without it some stopped 0.14-0.33 m short);
-  6 touched a building on a turn or where a lane still passes close to one (lanes are not moved
-  off buildings locally: tried, it made other routes touch buildings and the NPC traffic worse),
+  6 touched a building in the last 1-2 m of a turn, where the lane it joins starts 1.2-2.5 m from a
+  building's corner and the body is still turned (a turn's shift off buildings fades out over its
+  last 4 m so that it meets that lane; moving lanes off buildings locally was tried: it made other
+  routes touch buildings and the NPC traffic worse; a junction grown where its exits pass a
+  building's corner would be the fix),
   1 stopped on the lockstep's control command timeout (load). Before the buildings were cut out
   of the carriageway: 46 of 60, 11 touching a building. A route set depends on the graph: lane ids change with it, so compare on many routes.
   `doraware run --config configs/city_routes.yaml --suite random --random 60 --workers 3`.
