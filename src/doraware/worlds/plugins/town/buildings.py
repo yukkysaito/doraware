@@ -74,6 +74,7 @@ class Building:
     podium: Optional[Tuple[shapely.Polygon, float]] = None
     kind: str = ""                                        # the block's kind
     street: Optional[Tuple[np.ndarray, np.ndarray]] = None   # the footprint edge facing the street (ccw order)
+    carport: Optional[Tuple[float, float, float]] = None     # a house's parking space beside it: x, y, yaw (nose in)
 
 
 def _rows(lot: shapely.Polygon, rng: random.Random, depth: Tuple[float, float], width: Tuple[float, float],
@@ -122,8 +123,35 @@ def _street_edge(fp: shapely.Polygon, edge_of_lot) -> Tuple[np.ndarray, np.ndarr
     return edge
 
 
+def _carport(bd: Building, edge_of_lot, rng: random.Random) -> None:
+    """Some houses (``CARPORT_SHARE``, at least ``CARPORT_MIN`` m along the street) give a
+    ``CARPORT[0]`` m strip at one end of their street side to a parking space (駐車場 of a
+    Japanese house): the house is that much narrower, the space's car stands nose in."""
+    if rng.random() >= CARPORT_SHARE:
+        return
+    a, b = bd.street
+    e = b - a
+    length = float(np.linalg.norm(e))
+    if length < CARPORT_MIN:
+        rng.random()
+        return
+    u = e / length
+    out = np.array([u[1], -u[0]])                       # (to the street)
+    at_end = rng.random() < 0.5
+    o = b - u * CARPORT[0] if at_end else a
+    strip = shapely.Polygon([o - out * 40.0, o + u * CARPORT[0] - out * 40.0, o + u * CARPORT[0] + out, o + out])
+    rest = bd.footprint.difference(strip)
+    if rest.geom_type != "Polygon" or rest.area < 40.0:
+        return
+    bd.footprint = rest
+    bd.street = _street_edge(rest, edge_of_lot)
+    c = o + u * CARPORT[0] / 2 + out * (HOUSE_WALL[0] - 0.2 - CARPORT[1] / 2)   # its rear by the wall's line
+    bd.carport = (float(c[0]), float(c[1]), float(math.atan2(-out[1], -out[0])))
+
+
 def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
     out: List[Building] = []
+    carports = random.Random(seed * 7349 + 11)          # (its own: the buildings stay as they were)
     for b in blocks:
         first = len(out)
         rng = random.Random(seed * 7919 + b.id * 104729)
@@ -164,6 +192,8 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
         for bd in out[first:]:
             bd.kind = b.kind
             bd.street = _street_edge(bd.podium[0] if bd.podium else bd.footprint, edge_of_lot)
+            if bd.kind == "residential":
+                _carport(bd, edge_of_lot, carports)
     return out
 
 
@@ -241,6 +271,9 @@ def tower_form(bd: Building, base: float, top: float, rng: random.Random) -> Tup
     return "box", [(fp, base, top)]
 
 
+CARPORT = (3.0, 4.8)             # [m] a house's parking space: width along the street, depth
+CARPORT_SHARE = 0.5              # share of the houses with one ...
+CARPORT_MIN = 8.0                # [m] ... of those this wide along the street (5 m of house left)
 HOUSE_WALL = (1.6, 1.1, 0.12)   # [m] a house's block wall: out from its front, height, thickness
 GATE = 1.3                       # [m] the gap in it in front of the door
 

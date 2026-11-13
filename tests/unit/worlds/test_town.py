@@ -1,6 +1,7 @@
 """The ``town`` world source: a generated city's network, land use, markings,
 buildings, furniture and prepared files (no simulator)."""
 import json
+import math
 
 import numpy as np
 import pytest
@@ -394,14 +395,15 @@ def test_cars_are_parked_in_the_lot_for_drives_and_routes(tmp_path, monkeypatch)
     lot, bays, (bw, bd) = lot_geometry(definition["town"])
     cfg = load_config()
     share = definition["traffic"]["parked"]
+    n_lot = len(parked_cars(definition["town"], share, 0))
     for scene in (CityScenarios().build("town", 0, cfg).scene,
                   TownScenarios().build("T1", 0, load_config(path="configs/town.yaml")).scene):
         n = len(scene.actor_id)
-        assert abs(n / len(bays) - share) < 0.1 and set(scene.actor_class) == {1}
+        assert abs(n_lot / len(bays) - share) < 0.1 and n > n_lot and set(scene.actor_class) == {1}   # (+ carports)
         assert list(scene.waypoint_actor) == list(scene.actor_id) and not np.any(scene.waypoint_time)  # stationary
         boxes = []
-        for x, y, yaw, L, W, H in zip(scene.waypoint_x, scene.waypoint_y, scene.waypoint_yaw, scene.actor_length,
-                                      scene.actor_width, scene.actor_height):
+        for x, y, yaw, L, W, H in list(zip(scene.waypoint_x, scene.waypoint_y, scene.waypoint_yaw, scene.actor_length,
+                                           scene.actor_width, scene.actor_height))[:n_lot]:
             assert (L, W, H) in {c[:3] for c in CARS.values()} and L < bd and W < bw
             box = shapely.affinity.rotate(shapely.box(x - L / 2, y - W / 2, x + L / 2, y + W / 2), yaw, use_radians=True)
             assert lot.contains(box)
@@ -412,6 +414,35 @@ def test_cars_are_parked_in_the_lot_for_drives_and_routes(tmp_path, monkeypatch)
     assert parked_cars(definition["town"], share, 3) != parked_cars(definition["town"], share, 4)
     cfg["simulation"]["traffic"]["parked"] = 0.0
     assert len(CityScenarios().build("town", 0, cfg).scene.actor_id) == 0
+
+
+def test_some_houses_have_a_car_in_their_parking_space():
+    """Some houses give a strip beside them to a parking space (buildings.CARPORT): its car
+    stands nose in, clear of every building, of the block walls, the sidewalk and the street."""
+    from doraware.worlds.plugins.town.buildings import plan_buildings
+    from doraware.worlds.plugins.town.layout import build_layout
+    from doraware.worlds.plugins.town.network import build_network
+    from doraware.worlds.plugins.town.params import TownParams
+    from doraware.worlds.plugins.town.parked import carport_cars
+    definition = yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())
+    tp = TownParams.parse(definition["town"])
+    layout = build_layout(build_network(tp))
+    buildings = plan_buildings(layout.blocks, tp.seed)
+    houses = [bd for bd in buildings if bd.carport]
+    assert len(houses) >= 10
+    homes = shapely.unary_union([bd.footprint for bd in buildings])
+    lots = shapely.unary_union([b.lot for b in layout.blocks if b.kind == "residential"])
+    cars = carport_cars(definition["town"], 1.0, 0)
+    assert len(cars) == len(houses) and carport_cars(definition["town"], 1.0, 0) == cars
+    for _, x, y, yaw, L, W, _ in cars:
+        box = shapely.affinity.rotate(shapely.box(x - L / 2, y - W / 2, x + L / 2, y + W / 2), yaw, use_radians=True)
+        assert not box.intersects(homes) and lots.contains(box)             # off the houses, inside the block
+        edge = lots.boundary
+        near = np.asarray(shapely.ops.nearest_points(edge, shapely.Point(x, y))[0].coords[0])
+        to_street = (near - np.array([x, y])) / np.linalg.norm(near - np.array([x, y]))
+        assert np.dot(to_street, [math.cos(yaw), math.sin(yaw)]) < -0.99      # nose in, its rear to the street
+        assert edge.distance(box) > 1.0                                       # inside its lot, off the sidewalk
+    assert len(carport_cars(definition["town"], 0.5, 0)) < len(cars) and carport_cars(definition["town"], 0.0, 0) == []
 
 
 def test_town_scenarios_route_through_the_lane_graph(tmp_path, monkeypatch):

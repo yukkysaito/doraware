@@ -99,7 +99,8 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   Street-facing facades get balconies (apartment blocks), shop awnings, vertical signboards and,
   on a fifth of the mixed, residential and outer buildings, vending machines in the setback (display
   only). Urban buildings have an entrance in the middle bay of their street wall and houses a front
-  door; houses stand behind a block wall (ブロック塀) open at a gate with posts before the door
+  door; some houses (half of those 8 m wide or more along the street) give a 3 m strip beside them
+  to a parking space (駐車場), the block wall open in front of it; houses stand behind a block wall (ブロック塀) open at a gate with posts before the door
   (collision footprints; the doors are drawn by the GUI as Blender models of `doraware world assets`:
   glass double doors under a steel canopy, a wooden door under a small canopy). The local streets
   have utility poles with wires (電柱), a third of them street trees; the
@@ -134,10 +135,11 @@ routes it). It is a deterministic model in plain Python (`simulation/traffic/`),
 bridge between physics chunks with the ego vehicle as an obstacle; the simulator moves its bodies,
 and contacts with them are collisions. The ground truth objects include it (ids `2_000_000 + k`).
 
-Cars are parked in the town's parking lot on its drives and routes (`simulation.traffic.parked`:
-the share of its bays, default the definition's 0.6, `0` none; seeded by `seed`;
-`worlds/plugins/town/parked.py`): sedans, kei cars, minivans, SUVs and vans of the traffic's
-sizes, in the middle of their bays, most reversed in. They are stationary scene actors (collisions,
+Cars are parked in the town's parking lot and in the houses' parking spaces on its drives and
+routes (`simulation.traffic.parked`: the share of the bays and of the spaces, default the
+definition's 0.6, `0` none; seeded by `seed`; `worlds/plugins/town/parked.py`): sedans, kei cars,
+minivans, SUVs and vans of the traffic's sizes, in the middle of their bays, most reversed in;
+at the houses mostly kei cars, nose in. They are stationary scene actors (collisions,
 ground truth objects, LiDAR and cameras see them); the GUI draws them with the traffic's car models,
 lamps off. The town parking scenarios place their own instead.
 

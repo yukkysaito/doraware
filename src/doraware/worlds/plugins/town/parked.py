@@ -1,4 +1,5 @@
-"""Parked cars in the generated town's parking lot: scenery for drives and routes (the town
+"""Parked cars in the generated town's parking lot and the houses' parking spaces: scenery
+for drives and routes (the town
 parking scenarios place their own, ``evaluation/scenarios/town_parking.py``).
 
 Seeded: ``share`` of the bays hold a car, a passenger car of the traffic's kinds and sizes
@@ -31,6 +32,32 @@ def lot_geometry(params: dict):
     lot: shapely.Polygon = next(b.lot for b in layout.blocks if b.kind == "parking")
     bays, _ = parking_bays(lot)
     return lot, bays, BAY
+
+
+def carport_cars(params: dict, share: float, seed: int) -> List[Tuple[str, float, float, float, float, float, float]]:
+    """(kind, x, y, yaw, length, width, height) of the cars in the houses' parking spaces
+    (``share`` of them; buildings.py ``CARPORT``), nose in; kei cars and compacts most."""
+    if not 0.0 <= share <= 1.0:
+        raise ValueError(f"parked cars: share {share} not in [0, 1]")
+    if share == 0.0:
+        return []
+    from doraware.worlds.plugins.town.buildings import plan_buildings
+    from doraware.worlds.plugins.town.layout import build_layout
+    from doraware.worlds.plugins.town.network import build_network
+    from doraware.worlds.plugins.town.params import TownParams
+    tp = TownParams.parse(params)
+    houses = [bd for bd in plan_buildings(build_layout(build_network(tp)).blocks, tp.seed) if bd.carport]
+    rng = random.Random(seed * 4421 + 5)
+    kinds = ["kei", "sedan", "minivan", "suv"]
+    out = []
+    for bd in houses:
+        if rng.random() >= share:
+            continue
+        kind = rng.choices(kinds, [0.45, 0.2, 0.2, 0.15])[0]
+        L, W, H, _ = CARS[kind]
+        x, y, yaw = bd.carport
+        out.append((kind, x, y, yaw, L, W, H))
+    return out
 
 
 def parked_cars(params: dict, share: float, seed: int) -> List[Tuple[str, float, float, float, float, float, float]]:

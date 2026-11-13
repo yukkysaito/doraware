@@ -53,7 +53,7 @@ def traffic_counts(definition: dict, manifest, cfg: dict) -> Tuple[int, int]:
 
 def parked_actors(definition: dict, cfg: dict) -> dict:
     """Stationary actors (SimulationScene fields) for the cars parked in a generated town's
-    parking lot: ``simulation.traffic.parked`` of its bays (null: the definition's ``traffic``
+    parking lot and its houses' parking spaces: ``simulation.traffic.parked`` of them (null: the definition's ``traffic``
     default), seeded by ``simulation.traffic.seed``. Other worlds: none."""
     tc = cfg["simulation"]["traffic"]
     share = tc.get("parked")
@@ -63,8 +63,9 @@ def parked_actors(definition: dict, cfg: dict) -> dict:
             raise ValueError("simulation.traffic.parked must be in [0, 1]")
         return {}
     from doraware.interfaces import ObjectClass
-    from doraware.worlds.plugins.town.parked import parked_cars
-    cars = parked_cars(definition["town"], share, int(tc.get("seed") or 0))
+    from doraware.worlds.plugins.town.parked import carport_cars, parked_cars
+    seed = int(tc.get("seed") or 0)
+    cars = parked_cars(definition["town"], share, seed) + carport_cars(definition["town"], share, seed)
     n = len(cars)
     col = lambda k: np.array([c[k] for c in cars], float)   # noqa: E731
     return dict(actor_id=np.arange(n, dtype=np.int64), actor_class=np.full(n, int(ObjectClass.CAR), dtype=np.int8),
