@@ -158,6 +158,9 @@ VEHICLE_TYPES = (       # kind, class, length, width, height, share
 TURN_WEIGHTS = {"straight": 0.6, "near": 0.2, "far": 0.2, "": 1.0}
 
 
+LANE_SPARE = 0.4         # [m] a lane at least this much wider than a vehicle it takes (else: another way)
+
+
 @dataclass
 class Ego:
     """The ego vehicle's box (centre, map frame), speed and yaw rate."""
@@ -583,12 +586,13 @@ class TrafficModel:
         return path
 
     def _fits(self, v: Vehicle, q: int) -> bool:
-        """The lane ``q`` (a connector: the lane it leads into) is as wide as the vehicle (an
-        estimated lane graph has lanes of 2.2 m on narrow streets: two buses would not pass)."""
+        """The lane ``q`` (a connector: the lane it leads into) is ``LANE_SPARE`` wider than the
+        vehicle (an estimated lane graph has lanes of 2.2 m on narrow streets: a bus or a truck
+        and the oncoming traffic would not pass, a long body swings out on the bends)."""
         ln = self.net.lanes[q]
         if ln.kind == "connector" and ln.successors:
             ln = self.net.lanes[ln.successors[0]]
-        return ln.width >= v.width
+        return ln.width >= v.width + LANE_SPARE
 
     def _pedestrian_obstacle(self, v: Vehicle, path, front: float, on_road: np.ndarray):
         """The first pedestrian on the road (not on a sidewalk) in this vehicle's swept

@@ -123,7 +123,7 @@ def test_traffic_runs_on_it_without_overlaps(graph):
 
 def test_buses_keep_off_lanes_narrower_than_they_are(graph):
     """On an estimated graph narrow streets get 2.2 m lanes; a bus (2.3 m) turns into one only
-    if it has no other way (two of them would not pass each other there)."""
+    if it has no other way (it and the oncoming traffic would not pass each other there)."""
     import copy
     js = copy.deepcopy(graph[0])
     ring = {ln["road"] for ln in js["lanes"] if ln["kind"] == "road" and any(abs(y) > 50 for _, y in ln["points"])}

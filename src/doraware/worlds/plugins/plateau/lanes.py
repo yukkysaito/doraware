@@ -22,7 +22,8 @@
    connectors joins its two junctions.
 7. **Inside**: a road lane's centre keeps ``EDGE`` from the carriageway's edge (where the road
    is wide enough to keep ``APART`` from its centre line too); a turn's points closer than
-   ``INSIDE`` to it are moved in, so that it does not cut the kerb's corner, and away from
+   ``INSIDE`` to it are moved in, so that it does not cut the kerb's corner (connectors straight
+   on too: across a sidewalk where the carriageways do not meet), and turns away from
    buildings to ``BUILDING_CLEAR`` (the turning loops at dead ends are beyond the extent; the
    autonomous routes do not use them). Buildings over the carriageway (the data's footprints
    overlap the road areas) are cut out of it first: their walls are its edge.
@@ -597,6 +598,8 @@ def lane_graph(polys: List[shapely.Polygon], height: Optional[Callable[[float, f
             ln.points = _dedupe(_inside(ln.points, u, edge, INSIDE))
             if walls is not None:                      # nor so near a building's corner that a front swings into it
                 ln.points = _dedupe(_away(ln.points, walls, BUILDING_CLEAR))
+        elif ln.kind == "connector" and lanes[ln.successors[0]].road != lanes[ln.predecessors[0]].road:
+            ln.points = _dedupe(_inside(ln.points, u, edge, INSIDE))   # straight on: not across a sidewalk either
     for ln in lanes:                                   # points every SAMPLE (as the town's): the conflicts are
         ln.points = np.asarray(shapely.segmentize(shapely.LineString(ln.points), SAMPLE).coords)   # found from them
     conflicts = _conflicts(lanes) + _diverging(lanes)
