@@ -541,20 +541,20 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   points, and a vehicle waiting on one stood in the crossing traffic's way); roads steeper than 15 % somewhere
   (the data's steps) get no lanes; heights from the roads' own. Real
   lane counts, one-way streets, signals and turn rules are not in the data. Narrow streets get
-  2.2 m lanes: a bus or a truck turns into a lane less than 0.4 m wider than itself only if it has
-  no other way (it and the oncoming traffic would not pass, a long body swings out on the bends). `kamata`: 299 roads,
+  2.2 m lanes and some roads bends of a few metres: a bus or a truck turns into a lane only if it has
+  no other way when the lane is not 0.4 m wider than itself, or as much as its body swings out on the
+  lane's tightest bend (length^2 / 8 radius; it and the oncoming traffic would not pass). `kamata`: 299 roads,
   752 lanes (43 km), 333 stop signs, 1 steep road left out (prepared in about 35 s). Turn it on with
   `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0-5) still
-  show 0, 27, 7, 4, 0 and 5 sampled frames (every 0.2 s) with two vehicles touching (43 in all;
-  a bus or a truck in each, most on the bending roads by the extent's west edge; 26 before the
-  straight connectors were kept on the carriageway), 35, 32, 37, 9, 24 and 22 with a
-  vehicle within 0.25 m of a pedestrian (159 in all; 337 before) (car bodies over the edge of a sidewalk at junctions, where
+  show 1, 3, 7, 2, 0 and 9 sampled frames (every 0.2 s) with two vehicles touching (22 in all),
+  17, 36, 43, 9, 24 and 38 with a vehicle within 0.25 m of a pedestrian (167 in all; 337 before
+  the straight connectors were kept on the carriageway) (car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
   edge in their way, but one sweeping in from the side still reaches them; turns kept off the
   buildings come nearer the sidewalks; a kerb lane is only as wide as the room to the
   carriageway's edge, so that road cyclists and taxis at its edge stay off the sidewalk), no lock
-  (the longest standstill 91 s); 258-270 km driven. No vehicle touched an ego vehicle parked at
+  (the longest standstill 93 s, one of 189 s); 254-271 km driven. No vehicle touched an ego vehicle parked at
   either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
 * **Autonomous routes in a city model (experimental)**: the town's random routes (`TR-<n>`) in a
   world with a lane graph, `configs/city_routes.yaml` (scenario source `routes`,

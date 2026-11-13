@@ -150,3 +150,19 @@ def test_buses_keep_off_lanes_narrower_than_they_are(graph):
                 checked += 1
                 assert m._fits(v, b), (v.id, a, b)
     assert checked > 0                                 # (it had the choice somewhere)
+
+
+def test_a_long_vehicle_keeps_off_a_tight_bend_its_body_would_swing_out_of(graph):
+    """A 9 m bus on a bend of radius R swings about L^2 / 8R out of its lane: a lane wide enough
+    for it straight is not one with a bend of a few metres (the town's bends: no change)."""
+    m = TrafficModel(parse_network(graph[0]), 1, 0, 1)
+    bus = m.vehicles[0]
+    bus.kind, bus.length, bus.width = "bus", 9.0, 2.3
+    straight = next(ln for ln in m.net.lanes if ln.kind == "road" and m._tightest(ln) > 100.0)   # (swing < 0.4 m)
+    assert m._fits(bus, straight.id) == (straight.width >= 2.7)
+    a = np.linspace(0.0, np.pi, 80)                     # a lane bending round 6 m, 3.4 m wide
+    straight.points = np.stack([6.0 * np.cos(a), 6.0 * np.sin(a)], axis=1)
+    m._radius.clear()
+    assert abs(m._tightest(straight) - 6.0) < 0.3
+    straight.width = 3.4
+    assert not m._fits(bus, straight.id)
