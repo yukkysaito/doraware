@@ -60,3 +60,15 @@ def test_nobody_walks_round_a_traffic_island_or_on_the_carriageway(tmp_path):
     assert len(net.walkways.edges) == 1                                   # the island: none
     pts = net.walkways.edges[0]["points"]
     assert pts[:, 1].max() <= 4 - INSET - ROAD_GAP + 0.05 and pts[:, 1].min() >= -6 + INSET - 0.05
+
+
+def test_the_loop_keeps_off_a_lane_that_crosses_the_sidewalk(tmp_path):
+    """An estimated lane graph may cut across an area the data has as sidewalk (where its
+    carriageways do not meet): with the lanes given, people keep off where the vehicles drive."""
+    from doraware.simulation.traffic.city import LANE_BODY
+    lane = np.array([[15.0, -10.0], [15.0, 20.0]])        # straight across the sidewalk
+    plain = sidewalk_network(*_world(tmp_path))
+    off = sidewalk_network(*_world(tmp_path), [lane])
+    near = lambda net: min(float(np.abs(e["points"][:, 0] - 15.0).min()) for e in net.walkways.edges)   # noqa: E731
+    assert near(plain) < LANE_BODY                          # (without the lanes the loop runs across it)
+    assert near(off) >= LANE_BODY + ROAD_GAP + INSET - 0.3

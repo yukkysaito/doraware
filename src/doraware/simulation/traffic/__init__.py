@@ -39,8 +39,9 @@ def make_traffic(scene: SimulationScene):
         net = load_network(directory / manifest.traffic)
         if not net.walkways.edges and manifest.surfaces and manifest.ground:
             from doraware.simulation.traffic.city import sidewalk_network   # a city model's lane graph: its
-            net.walkways = sidewalk_network(directory / manifest.surfaces,  # people on the sidewalks
-                                            directory / manifest.ground).walkways
+            net.walkways = sidewalk_network(directory / manifest.surfaces,  # people on the sidewalks,
+                                            directory / manifest.ground,    # off the lanes
+                                            [ln.points for ln in net.lanes]).walkways
     elif scene.traffic_pedestrians > 0 and scene.traffic_vehicles == 0 and manifest.surfaces and manifest.ground:
         from doraware.simulation.traffic.city import sidewalk_network   # a city model: people on its sidewalks
         net = sidewalk_network(directory / manifest.surfaces, directory / manifest.ground)

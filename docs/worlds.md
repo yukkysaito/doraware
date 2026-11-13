@@ -521,7 +521,9 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   sidewalk surfaces takes `simulation.traffic.pedestrians`: `simulation/traffic/city.py` walks each
   sidewalk as a loop 0.8 m inside its outline, 1.6 m off the carriageways (where the data's
   sidewalk and carriageway areas overlap, and people walk beside the line), not round traffic
-  islands (sidewalk areas with most of their edge along carriageways), at the ground's height
+  islands (sidewalk areas with most of their edge along carriageways), with NPC vehicles also off
+  the lane graph's lanes (1.2 m each side of a lane, then 1.6 m: where the data's carriageways do not
+  meet, the estimated lanes cross areas it has as sidewalk), at the ground's height
   (`ground.bin`) plus 0.15 m; no crosswalks (the data has none), so they keep to their sidewalk.
 * **NPC vehicles in a city model (experimental, off by default)**: `prepare` estimates a lane graph
   from the at-grade and bridge carriageways (`worlds/plugins/plateau/lanes.py`, `traffic.json`,
@@ -548,8 +550,8 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0-5) still
   show 1, 3, 7, 2, 0 and 9 sampled frames (every 0.2 s) with two vehicles touching (22 in all),
-  17, 36, 43, 9, 24 and 38 with a vehicle within 0.25 m of a pedestrian (167 in all; 337 before
-  the straight connectors were kept on the carriageway) (car bodies over the edge of a sidewalk at junctions, where
+  0, 4, 0, 0, 0 and 4 with a vehicle within 0.25 m of a pedestrian (8 in all; 167 before the
+  walkways kept off the lanes, 337 before the straight connectors were kept on the carriageway) (car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
   edge in their way, but one sweeping in from the side still reaches them; turns kept off the
   buildings come nearer the sidewalks; a kerb lane is only as wide as the room to the

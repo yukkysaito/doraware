@@ -18,6 +18,7 @@ INSET = 0.8              # [m] the walking line inside a sidewalk's outline
 KERB = 0.15              # [m] a sidewalk above the ground (worlds/plugins/plateau/style.py ROAD)
 MIN_LOOP = 12.0          # [m] shorter loops are left out
 ISLAND = 0.7             # a sidewalk area with more of its edge than this along carriageways: an island
+LANE_BODY = 1.2          # [m] half the corridor a lane's vehicles take (a car's half width and its swing)
 ROAD_GAP = 0.8           # [m] the walking line keeps INSET + this from a carriageway (they walk beside it)
 STEP = 1.0               # [m] the walking line's point spacing (heights per point)
 
@@ -57,9 +58,11 @@ class GroundHeight:
         return float(best)
 
 
-def sidewalk_network(surfaces: Path, ground: Path) -> TrafficNetwork:
+def sidewalk_network(surfaces: Path, ground: Path, lanes=()) -> TrafficNetwork:
     """The walkway network of a world's sidewalks (no lanes, signals or crosswalks), off its
-    carriageways."""
+    carriageways and (``lanes``: the lane graph's centre lines, arrays of points) off where its
+    vehicles drive (an estimated lane graph crosses areas the data has as sidewalks where its
+    carriageways do not meet)."""
     import shapely
     from shapely.geometry import Polygon
     allp = json.loads(Path(surfaces).read_text(encoding="utf-8"))["polygons"]
@@ -72,6 +75,8 @@ def sidewalk_network(surfaces: Path, ground: Path) -> TrafficNetwork:
             except (ValueError, shapely.errors.GEOSException):
                 continue
     tree = shapely.STRtree(drive)
+    ways = [shapely.LineString(p).buffer(LANE_BODY, cap_style="flat") for p in lanes if len(p) >= 2]
+    way_tree = shapely.STRtree(ways) if ways else None
     gh = GroundHeight(ground)
     nodes: List[List[float]] = []
     edges = []
@@ -84,6 +89,10 @@ def sidewalk_network(surfaces: Path, ground: Path) -> TrafficNetwork:
                 if g.exterior.intersection(road.buffer(0.5)).length > ISLAND * g.exterior.length:
                     continue                                 # a traffic island: nobody walks round it
                 g = g.difference(road.buffer(ROAD_GAP))      # (people keep off the kerb)
+            if way_tree is not None:
+                near = [ways[int(k)] for k in way_tree.query(g, predicate="intersects")]
+                if near:
+                    g = g.difference(shapely.unary_union(near).buffer(ROAD_GAP))
             g = g.buffer(-INSET)
         except (ValueError, shapely.errors.GEOSException):
             continue
