@@ -175,7 +175,12 @@ lamps off. The town parking scenarios place their own instead.
   the ground (`HIDDEN_Z`). People go in and out of the buildings: a pedestrian walking a sidewalk
   past a door (an urban entrance or a house's front door within 8 m of the walking line,
   `traffic.json` walkways `doors`) goes in 12 % of the time, walks over to the door, is inside for
-  20-120 s (out of the world like a passenger), then comes out and walks on. Taxis drop
+  20-120 s (out of the world like a passenger), then comes out and walks on. Some walk in pairs
+  (15 % of the people on foot walk 0.6 m beside the one before them, at the slower one's pace; the
+  leader's checks for vehicles cover both). On 8 % of the sidewalks they walk, people stop somewhere
+  for 5-30 s (a look at the phone; a pair turns to face each other and talks), and one held up behind
+  a slower one (0.3 m/s slower, e.g. a cyclist behind a walker) steps over 0.55 m beside it within
+  its half of the sidewalk, where nobody walks between, and passes. Taxis drop
   off and pick up at the kerb: on a fifth of the kerb lanes they enter that are at least 50 m long
   and have no bus stop, they stop mid-block (20 m past the lane's start to 25 m before its end) for
   8-15 s, pulled over to the kerb with their hazard lights on (the kerb-side indicator on the way

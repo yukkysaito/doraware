@@ -65,6 +65,12 @@ Pairs: ``GROUPS`` of the people on foot (not cyclists) walk beside the one spawn
 decides for both (its checks for vehicles ahead and its sidesteps on a crosswalk cover both walking
 lines), the other is where it is and does what it does (waiting, aboard, inside).
 
+Stops and passing on the sidewalks: ``PAUSE_P`` of the time a pedestrian (not a cyclist) entering a
+sidewalk stops somewhere along it for ``PAUSE`` (a look at the phone; a pair turns to face each
+other and talks, ``TURN_RATE``). Behind one slower by ``PASS_SLOWER`` on the same side, a pedestrian
+or cyclist on its own steps over ``PASS_GAP`` beside it (within ``PASS_SIDE``, its half of the
+sidewalk) where nobody walks between, and passes; else it follows it.
+
 The ego vehicle is an obstacle to both; nothing here knows about the controller.
 """
 from __future__ import annotations
@@ -113,6 +119,13 @@ CHILD_PACE = 0.85
 GROUPS = 15              # in 100 of the people on foot walk beside the one spawned before them (pairs: friends,
                          # a parent and a child; from its look, the others unchanged)
 BESIDE_GAP = 0.6         # [m] between the two of a pair, side by side (the companion on the leader's left)
+PAUSE_P = 0.08           # a pedestrian (not a cyclist) entering a sidewalk stops somewhere along it this share of the
+                         # time (a look at the phone; a pair turns to face each other and talks) ...
+PAUSE = (5.0, 30.0)      # [s] ... for this long
+TURN_RATE = math.pi / 2  # [rad/s] a pair turning to face each other and back
+PASS_SLOWER = 0.3        # [m/s] one this much slower than its pace just ahead on the sidewalk is passed ...
+PASS_GAP = 0.55          # [m] ... this far beside it, within the walking side (offsets PASS_SIDE), where it is free
+PASS_SIDE = (0.2, 1.1)   # [m] left of the walking line (the other half is the other way's)
 LEAD_OFFSET = (0.25, 0.45)   # [m] the leader of a pair keeps this close to the walking line (room beside it)
 CYCLISTS = 0.1            # share of the people on the sidewalks who ride a bicycle (as in Japan, on the sidewalk)
 CYCLE_SPEED = (3.0, 4.2)  # [m/s]
@@ -273,6 +286,11 @@ class Pedestrian:
     door_t: float = 0.0            # [s] walking to or from the door so far
     out_at: float = 0.0            # [s] when it comes out again
     lead: int = -1                 # the pedestrian it walks beside (a pair; it does all it does), -1: none
+    pause_s: float = -1.0          # where on its sidewalk it stops for a while (-1: nowhere)
+    pause_for: float = 0.0         # [s] how long
+    paused_at: Optional[float] = None   # [s] standing there since
+    face: float = 0.0              # [rad] turned to its left (a pair's leader facing the other one while they talk)
+    offset_goal: Optional[float] = None   # [m] the offset it steps over to (passing a slower one)
 
     @property
     def hidden(self) -> bool:
@@ -1180,12 +1198,28 @@ class TrafficModel:
             return 0.0
         elif any(self._car_over_edge(q) for q in pair):                    # a car's body over the sidewalk's edge (a city model's
             return 0.0                                  # corners): wait for it rather than walk into it
+        slower = None
         for q in same_edge:                                 # a slower pedestrian just ahead on the same side
             if q is p or q is f or q.at_bus_stop or q.indoor or all(abs(q.offset - r.offset) > 0.45 for r in pair):
                 continue                                    # (those waiting for a bus stand aside, ...)
             gap = q.s - p.s
             if 0.0 < gap < 1.6:
                 v = min(v, q.v if gap > 0.9 else 0.0)
+                if q.v < p.v_des - PASS_SLOWER:
+                    slower = q
+        if (slower is not None and f is None and p.lead < 0 and e["kind"] == "sidewalk"
+                and p.offset_goal is None):                 # step out beside it where that is free
+            p.offset_goal = self._passing_offset(p, slower, same_edge)
+        if p.pause_s >= 0.0 and e["kind"] == "sidewalk":   # a stop along the sidewalk (phone, a talk)
+            rem = p.pause_s - p.s
+            if rem <= 0.05:
+                if p.paused_at is None:
+                    p.paused_at = t
+                if t - p.paused_at < p.pause_for:
+                    return 0.0
+                p.pause_s, p.paused_at = -1.0, None
+            else:
+                v = min(v, max(rem * 1.5, 0.3))
         if p.bus_stop >= 0 and self._bus_stops[p.bus_stop][1] == p.edge:
             rem = self._stop_s(p) - p.s
             if rem <= 0.05:
@@ -1199,6 +1233,18 @@ class TrafficModel:
                 return 0.0
             v = min(v, max(rem * 1.5, 0.3))
         return v
+
+    def _passing_offset(self, p: Pedestrian, q: Pedestrian, same_edge: List[Pedestrian]) -> Optional[float]:
+        """The offset PASS_GAP beside a slower one ahead (either side, the nearer first) within
+        PASS_SIDE where nobody walks between here and there (1 m behind to 3 m ahead), else None."""
+        for target in sorted((q.offset + PASS_GAP, q.offset - PASS_GAP), key=lambda o: abs(o - p.offset)):
+            if not PASS_SIDE[0] <= target <= PASS_SIDE[1]:
+                continue
+            lo, hi = min(p.offset, target), max(p.offset, target)
+            if all(r is p or r is q or not -1.0 < r.s - p.s < 3.0 or r.offset < lo - 0.45 or r.offset > hi + 0.45
+                   for r in same_edge):
+                return target
+        return None
 
     def _detour(self, p: Pedestrian, e: dict, ego: Optional[Ego]) -> float:
         """The nearest sideways shift on the crosswalk (within its width) whose walking line
@@ -1300,6 +1346,17 @@ class TrafficModel:
             return
         p.v = v
         p.s += v * dt
+        if p.offset_goal is not None:                     # stepping over to pass (at a sidestep's pace)
+            step = SIDESTEP * dt
+            if abs(p.offset_goal - p.offset) <= step:
+                p.offset, p.offset_goal = p.offset_goal, None
+            else:
+                p.offset += math.copysign(step, p.offset_goal - p.offset)
+        talk = p.paused_at is not None and p.id in self._companions
+        goal = math.pi / 2 if talk else 0.0                # a pair stopped: the leader turns to the other one
+        if p.face != goal:
+            turn = TURN_RATE * dt
+            p.face = goal if abs(goal - p.face) <= turn else p.face + math.copysign(turn, goal - p.face)
         if p.detour != p.detour_goal:                     # a sidestep at walking pace
             step = SIDESTEP * dt
             p.detour = p.detour_goal if abs(p.detour_goal - p.detour) <= step else \
@@ -1333,8 +1390,15 @@ class TrafficModel:
                 ahead = [k for k in self._edge_doors[nxt] if self._door_s(p, k) > 1.0]
                 if ahead and pick.random() < ENTER_P:
                     p.door = pick.choice(ahead)
+            p.pause_s, p.paused_at = -1.0, None
+            if (not p.bike and p.bus_stop < 0 and p.door < 0 and ne["kind"] == "sidewalk" and ne["s"][-1] > 6.0
+                    and pick.random() < PAUSE_P):          # a stop somewhere along it
+                p.pause_s = pick.uniform(2.0, float(ne["s"][-1]) - 2.0)
+                p.pause_for = pick.uniform(*PAUSE)
         old_yaw = p.pose[2]
         p.pose = self._ped_pose(p)
+        if p.face:
+            p.pose = (p.pose[0], p.pose[1], p.pose[2] + p.face)
         p.z = self._ped_z(p)
         p.yaw_rate = ((p.pose[2] - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt
 
@@ -1469,13 +1533,16 @@ class TrafficModel:
         inside), BESIDE_GAP on its left (beside it along the kerb at a bus stop, facing the road)."""
         q = self.pedestrians[f.lead]
         for name in ("edge", "forward", "s", "waiting", "detour", "detour_goal", "blocked_since", "bus_stop",
-                     "at_bus_stop", "stop_wait", "aboard", "from_stop", "door", "indoor", "door_t", "out_at", "v"):
+                     "at_bus_stop", "stop_wait", "aboard", "from_stop", "door", "indoor", "door_t", "out_at", "v",
+                     "pause_s", "pause_for", "paused_at"):
             setattr(f, name, getattr(q, name))
         old_yaw = f.pose[2]
         x, y, yaw = q.pose
-        f.pose = (x - math.sin(yaw) * BESIDE_GAP, y + math.cos(yaw) * BESIDE_GAP, yaw)
+        yaw -= q.face                                   # (the leader turned to face it: it faces the leader)
+        f.pose = (x - math.sin(yaw) * BESIDE_GAP, y + math.cos(yaw) * BESIDE_GAP, yaw - q.face)
+        f.offset = q.offset + BESIDE_GAP
         f.z = q.z
-        f.yaw_rate = ((yaw - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt if dt > 0.0 else 0.0
+        f.yaw_rate = ((f.pose[2] - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt if dt > 0.0 else 0.0
 
     def _ped_z(self, p: Pedestrian) -> float:
         e = self.net.walkways.edges[p.edge]

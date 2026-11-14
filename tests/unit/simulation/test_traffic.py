@@ -739,9 +739,60 @@ def test_some_people_walk_in_pairs_side_by_side_and_do_all_things_together(net):
             continue
         for q, f in pairs:
             x, y, yaw = q.pose
-            assert f.pose[2] == yaw and f.hidden == q.hidden and f.edge == q.edge and f.v == q.v
+            yaw -= q.face                                             # (turned to the other one, talking)
+            assert abs(f.pose[2] - (yaw - q.face)) < 1e-9
+            assert f.hidden == q.hidden and f.edge == q.edge and f.v == q.v
             assert math.hypot(f.pose[0] - x + math.sin(yaw) * BESIDE_GAP,
                               f.pose[1] - y - math.cos(yaw) * BESIDE_GAP) < 1e-9
             if net.walkways.edges[q.edge]["kind"] == "crosswalk" and not q.waiting:
                 crossed.add(q.id)
     assert crossed                                                    # crossing the street together
+
+
+def _long_sidewalk(n):
+    return max((i for i, e in enumerate(n.walkways.edges) if e["kind"] == "sidewalk"),
+               key=lambda i: n.walkways.edges[i]["s"][-1])
+
+
+def test_a_faster_pedestrian_steps_out_and_passes_a_slower_one_on_the_sidewalk(net):
+    """Behind a slower one on the same side, a pedestrian (or a cyclist) steps over beside it
+    (PASS_GAP, within PASS_SIDE, at a sidestep's pace) and passes, never walking into it."""
+    from doraware.simulation.traffic.model import PASS_SIDE
+    m = TrafficModel(net, 0, 2, 0)
+    m._companions.clear()
+    k = _long_sidewalk(net)
+    slow, fast = m.pedestrians
+    for q, s, v in ((slow, 6.0, 0.6), (fast, 3.0, 1.4)):
+        q.edge, q.forward, q.s, q.v_des, q.offset, q.lead, q.bike = k, True, s, v, 0.5, -1, False
+        q.waiting, q.pause_s, q.door, q.bus_stop = False, -1.0, -1, -1
+    for _ in range(int(12 / DT)):
+        m.step(DT)
+        if slow.edge == fast.edge and slow.forward == fast.forward and abs(slow.s - fast.s) < 0.6:
+            assert abs(slow.offset - fast.offset) > 0.45 - 1e-6
+        assert PASS_SIDE[0] - 1e-9 <= fast.offset <= PASS_SIDE[1] + 1e-9
+    assert fast.edge != k or fast.s > slow.s + 1.0                 # passed it
+
+
+def test_people_stop_on_the_sidewalk_for_a_while_and_a_pair_turns_to_talk(net):
+    """A pedestrian with a stop planned on its sidewalk stands there for its time, then walks on;
+    a pair stopped faces each other (the leader turned left by TURN_RATE, the other one facing it)."""
+    m = TrafficModel(net, 0, 2, 0)
+    k = _long_sidewalk(net)
+    q, f = m.pedestrians
+    q.bike = f.bike = False
+    q.edge, q.forward, q.s, q.v_des, q.offset, q.waiting = k, True, 2.0, 1.2, 0.3, False
+    q.door, q.bus_stop, q.pause_s, q.pause_for = -1, -1, 6.0, 8.0
+    f.lead, f.offset = q.id, q.offset + 0.6
+    m._companions = {q.id: f}
+    stood = 0.0
+    for _ in range(int(16 / DT)):
+        m.step(DT)
+        if q.paused_at is not None:
+            stood += DT
+            assert q.v == 0.0 and f.v == 0.0 and abs(q.s - 6.0) < 0.1
+            if m.t - q.paused_at > 1.1:
+                assert abs(math.remainder(f.pose[2] - q.pose[2], 2 * math.pi)) > math.pi - 1e-6   # face to face
+                d = np.array(f.pose[:2]) - np.array(q.pose[:2])
+                assert abs(np.hypot(*d) - 0.6) < 1e-6 and np.dot(d, [math.cos(q.pose[2]), math.sin(q.pose[2])]) > 0.59
+    assert 8.0 - 2 * DT <= stood <= 8.0 + 2 * DT
+    assert q.pause_s == -1.0 and q.s > 7.0 and q.face == 0.0
