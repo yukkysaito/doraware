@@ -796,3 +796,56 @@ def test_people_stop_on_the_sidewalk_for_a_while_and_a_pair_turns_to_talk(net):
                 assert abs(np.hypot(*d) - 0.6) < 1e-6 and np.dot(d, [math.cos(q.pose[2]), math.sin(q.pose[2])]) > 0.59
     assert 8.0 - 2 * DT <= stood <= 8.0 + 2 * DT
     assert q.pause_s == -1.0 and q.s > 7.0 and q.face == 0.0
+
+
+def test_drivers_differ_and_a_queue_at_a_light_moves_off_one_after_another(net):
+    """Each driver has its own acceleration, headway and reaction time (buses and trucks
+    accelerate less); a queue standing at a red light moves off on green one after another,
+    each at least its reaction time after the one ahead of it."""
+    import random as _random
+    from doraware.simulation.traffic.model import (ACCEL, DRIVER_ACCEL, DRIVER_HEADWAY, HEAVY_ACCEL, MIN_GAP,
+                                                   REACTION, Vehicle)
+    m = TrafficModel(net, 40, 0, 3)
+    for v in m.vehicles:
+        heavy = HEAVY_ACCEL if v.cls in (int(ObjectClass.BUS), int(ObjectClass.TRUCK)) else 1.0
+        assert ACCEL * DRIVER_ACCEL[0] * heavy - 1e-9 <= v.accel <= ACCEL * DRIVER_ACCEL[1] * heavy + 1e-9
+        assert DRIVER_HEADWAY[0] <= v.headway <= DRIVER_HEADWAY[1] and REACTION[0] <= v.reaction <= REACTION[1]
+    assert len({round(v.reaction, 6) for v in m.vehicles}) == len(m.vehicles)
+    ln = max((q for q in net.road_lanes if q.group and not q.adjacent), key=lambda q: q.length)
+    plan = net.signals.groups[ln.group]
+    m.t = plan.yellow[1] - plan.offset + plan.cycle * 2 + 1.0         # red for this group
+    assert net.signals.vehicle(ln.group, m.t) == RED
+    queue = []
+    for i in range(3):                                   # nose to tail at the stop line
+        s = ln.length - 2.25 - 0.5 - i * (4.5 + MIN_GAP)
+        v = Vehicle(i, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, ln.id, s, 0.0, 1.0, _random.Random(i),
+                    accel=ACCEL, reaction=0.5 + 0.3 * i)
+        v.pose = m._vehicle_pose(v)
+        queue.append(v)
+    m.vehicles, m.pedestrians, m._companions = queue, [], {}
+    off, green = {}, None
+    for _ in range(int(plan.cycle / DT)):
+        m.step(DT)
+        if green is None and net.signals.vehicle(ln.group, m.t) == GREEN:
+            green = m.t
+        for v in queue:
+            if v.v > 0.3 and v.id not in off:          # (not creeping up to the stop line)
+                off[v.id] = m.t
+    assert green is not None and len(off) == 3 and off[0] - green >= 0.5 - 2 * DT
+    assert off[1] - off[0] >= 0.8 - 2 * DT and off[2] - off[1] >= 1.1 - 2 * DT
+
+
+def test_oncoming_far_turns_side_by_side_conflict_only_for_long_vehicles():
+    """Two oncoming far turns of a junction pass side by side (no conflict in the network); their
+    centre lines closer than LONG_DIST make them conflict when a truck or bus takes one."""
+    from doraware.simulation.traffic.model import LONG_DIST
+    net = _net(arterial_y=[1])                                        # two arterials crossing at the centre
+    m = TrafficModel(net, 0, 0, 0)
+    pairs = [(a, c[0]) for a, cs in m._long_conflicts.items() for c in cs]
+    assert pairs
+    for a, b in pairs:
+        la, lb = net.lanes[a], net.lanes[b]
+        assert la.turn == lb.turn == "far" and la.junction == lb.junction and la.predecessors != lb.predecessors
+        assert b not in {c[0] for c in la.conflicts}
+        d = np.linalg.norm(la.points[:, None, :] - lb.points[None, :, :], axis=2)
+        assert d.min() < LONG_DIST

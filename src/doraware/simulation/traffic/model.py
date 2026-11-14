@@ -13,12 +13,18 @@ snapshot, then all moves (so the vehicles' order does not matter).
   junction), the ego vehicle in its corridor or about to cross its path through a
   junction or still clearing it when their green begins (waited for at the stop line, not inside
   the junction), and the curve speed ahead;
+* drivers: each its own acceleration (``DRIVER_ACCEL``; buses and trucks ``HEAVY_ACCEL`` of it),
+  headway (``DRIVER_HEADWAY``) and reaction time (``REACTION``): standing in a queue at a light, free to
+  move off, it waits that long first, so the queue moves off on green one after another (their own
+  random stream: no draws from the others);
 * junctions: priority by movement (straight > near turn > far turn), at an unsignalised
   junction the priority road's traffic before all (``Lane.priority``); among equals
   the one that reaches the conflict first (then the lower id). A road lane with a stop sign
   (一時停止, ``Lane.stop_sign``) is left only after standing at its end for ``STOP_HOLD``. A vehicle yields if a
   vehicle is inside the conflict zone, or a priority vehicle will reach it within
   ``T_GAP``; it waits before the zone (far turns wait inside the junction);
+  two oncoming far turns pass side by side (no conflict), unless a truck or bus takes one where their
+  centre lines come closer than ``LONG_DIST`` (it sweeps wide): then they conflict;
 * routes: at each junction a random movement allowed from its lane (seeded per vehicle);
 * lane changes (roads with lanes side by side, away from the junctions): to pass a
   stopped ego vehicle or a slow vehicle, where the lane beside has room and there is
@@ -93,6 +99,11 @@ DECEL = 2.0               # [m/s^2] comfortable
 MAX_DECEL = 7.0           # [m/s^2]
 HEADWAY = 1.3             # [s]
 MIN_GAP = 2.0             # [m] at standstill behind a vehicle
+DRIVER_ACCEL = (0.8, 1.25)   # each driver's own: ACCEL times this (buses and trucks HEAVY_ACCEL of it) ...
+DRIVER_HEADWAY = (1.0, 1.7)  # [s] ... its headway (HEADWAY on average) ...
+REACTION = (0.4, 1.2)        # [s] ... and how long it takes to move off once it may (a queue at a green
+                             # light moves off one after another)
+HEAVY_ACCEL = 0.7
 STOP_GAP = 0.5            # [m] at a stop line or a waiting point
 STOP_HOLD = 1.0           # [s] standing at a stop sign before going on
 YELLOW_DECEL = 3.5        # [m/s^2] a vehicle that would need more goes on yellow
@@ -185,6 +196,9 @@ VEHICLE_TYPES = (       # kind, class, length, width, height, share
 TURN_WEIGHTS = {"straight": 0.6, "near": 0.2, "far": 0.2, "": 1.0}
 
 
+LONG_TURN = 6.0          # [m] vehicles at least this long (trucks, buses) sweep wide in a turn: ...
+LONG_DIST = 4.5          # [m] ... two oncoming far turns of a junction (side by side: no conflict for cars) whose
+                         # centre lines come this close conflict when one of the two vehicles is that long
 LANE_SPARE = 0.4         # [m] a lane at least this much wider than a vehicle it takes (else: another way)
 
 
@@ -254,6 +268,10 @@ class Vehicle:
     over_goal: float = 0.0
     stuck: float = 0.0             # [s] standing behind a standing taxi or bus
     stop_since: Optional[float] = None   # standing at a stop sign since
+    accel: float = ACCEL           # [m/s^2] its driver's (DRIVER_ACCEL)
+    headway: float = HEADWAY       # [s] its driver's (DRIVER_HEADWAY)
+    reaction: float = 0.0          # [s] its driver's (REACTION)
+    free_since: Optional[float] = None   # [s] standing, free to move off since
 
 
 @dataclass
@@ -324,6 +342,7 @@ class TrafficModel:
         self._junction_pts = {j: np.vstack(p) for j, p in jpts.items()}
         self._junction_disc = {j: (p.mean(axis=0), float(np.max(np.hypot(*(p - p.mean(axis=0)).T))))
                                for j, p in self._junction_pts.items()}
+        self._long_conflicts = self._close_connectors(net)   # lane -> [(other, s0, s1, o0, o1, merge)]
         self._ego_entered: Dict[int, float] = {}     # junction -> when the ego box entered it (while in it)
         side = 1.0 if net.drive_side == "left" else -1.0     # + left: the kerb side
         self._kerb_side = side
@@ -352,6 +371,11 @@ class TrafficModel:
         bikes = round(vehicles * ROAD_CYCLISTS) if self._kerb else 0   # among the vehicles
         self._spawn_road_cyclists(bikes, ego, random.Random(seed * 1_000_003 + 29))   # first: the kerb lanes only
         self._spawn_vehicles(vehicles - bikes, ego)
+        for v in self.vehicles:                          # the drivers (their own stream: no draws from the others)
+            d = random.Random((seed * 1_000_003 + v.id) * 7919 + 31)
+            v.accel = ACCEL * d.uniform(*DRIVER_ACCEL) * (HEAVY_ACCEL if v.cls in (int(ObjectClass.BUS), int(ObjectClass.TRUCK)) else 1.0)
+            v.headway = d.uniform(*DRIVER_HEADWAY)
+            v.reaction = d.uniform(*REACTION)
         self._spawn_pedestrians(pedestrians, ego)
         for v in self.vehicles:
             v.pose = self._vehicle_pose(v)
@@ -762,7 +786,9 @@ class TrafficModel:
             if ob is not None and ob[0] > -1.0:
                 obstacles.append(ob)
                 conflict_wait = True
-            for (other, s0, s1, o0, o1, merge) in ln.conflicts:
+            long_v = v.length >= LONG_TURN
+            for (other, s0, s1, o0, o1, merge, close) in ([c + (False,) for c in ln.conflicts] +
+                                                          [c + (True,) for c in self._long_conflicts.get(lid, ())]):
                 my_front = front - off                          # s of my front on this connector
                 my_rear = -v.length / 2 - off
                 if my_rear > s1:
@@ -779,6 +805,8 @@ class TrafficModel:
                     continue
                 t_v = (s0 - my_front) / max(v.v, 0.5)
                 for w, w_front in self._approaching(other, occ, t):
+                    if close and not long_v and w.length < LONG_TURN:
+                        continue                                # close side by side: two cars pass
                     w_rear = w_front - w.length
                     if w_rear > o1:
                         continue
@@ -798,7 +826,7 @@ class TrafficModel:
                                 (lanes[other].rank == ln.rank and (t_w, w.id) < (t_v, v.id)))
                         must = prio and t_w < (T_GAP_MERGE if merge else T_GAP)
                     if must:                                    # wait before the zone (corners included),
-                        first = self._first_zone(ln, other)     # of the whole carriageway it comes on
+                        first = s0 if close else self._first_zone(ln, other)   # of the whole carriageway it comes on
                         at = first if first > my_front else s0
                         obstacles.append((off + at - front - (2.0 if ln.turn == "far" else 1.0), 0.0, STOP_GAP))
                         conflict_wait = True
@@ -847,14 +875,24 @@ class TrafficModel:
         if ob is not None:
             obstacles.append(ob)
         v0 = self._desired_speed(v, path, front)
-        a = ACCEL * (1.0 - (v.v / max(v0, 0.1)) ** 4) if v.v < v0 * 1.5 else -DECEL
+        acc = v.accel
+        a = acc * (1.0 - (v.v / max(v0, 0.1)) ** 4) if v.v < v0 * 1.5 else -DECEL
         for gap, vo, s0g in obstacles:
             if gap <= 0.05:
                 a = min(a, -MAX_DECEL)
                 continue
-            s_star = s0g + v.v * HEADWAY + v.v * (v.v - vo) / (2 * math.sqrt(ACCEL * DECEL))
-            a = min(a, ACCEL * (1.0 - (v.v / max(v0, 0.1)) ** 4 - (max(s_star, s0g) / gap) ** 2))
+            s_star = s0g + v.v * v.headway + v.v * (v.v - vo) / (2 * math.sqrt(acc * DECEL))
+            a = min(a, acc * (1.0 - (v.v / max(v0, 0.1)) ** 4 - (max(s_star, s0g) / gap) ** 2))
         v.conflict_wait = conflict_wait
+        queue = lanes[v.lane].kind == "road" and lanes[v.lane].group and not conflict_wait
+        if v.v < 0.05 and a > 0.0 and queue:           # standing at a light (in its queue), free to go: after
+                                                       # its reaction time (not where it gives way: a yield
+                                                       # decided again each step would never start it)
+            v.free_since = t if v.free_since is None else v.free_since
+            if t - v.free_since < v.reaction:
+                a = 0.0
+        elif v.v < 0.05 or not queue:
+            v.free_since = None
         return max(a, -MAX_DECEL)
 
     def _decide_yellow(self, v: Vehicle, t: float) -> None:
@@ -931,6 +969,33 @@ class TrafficModel:
                     continue
                 return (off - front - 0.5, 0.0, STOP_GAP)
         return None
+
+    @staticmethod
+    def _close_connectors(net) -> Dict[int, List[Tuple[int, float, float, float, float, bool]]]:
+        """Pairs of oncoming far turns of a junction (not conflicting already) whose centre lines come
+        closer than LONG_DIST, with their zones: conflicts for long vehicles."""
+        out: Dict[int, List[Tuple[int, float, float, float, float, bool]]] = {}
+        by_junction: Dict[int, list] = {}
+        for ln in net.lanes:
+            if ln.kind == "connector" and ln.junction >= 0:
+                by_junction.setdefault(ln.junction, []).append(ln)
+        for group in by_junction.values():
+            for x, a in enumerate(group):
+                known = {c[0] for c in a.conflicts}
+                for b in group[x + 1:]:
+                    if b.id in known or a.turn != "far" or b.turn != "far" or a.predecessors == b.predecessors:
+                        continue
+                    d = np.linalg.norm(a.points[:, None, :] - b.points[None, :, :], axis=2)
+                    close = d < LONG_DIST
+                    if not close.any():
+                        continue
+                    ia, ib = np.nonzero(close)
+                    za = (float(a.s[ia.min()]), float(a.s[ia.max()]))
+                    zb = (float(b.s[ib.min()]), float(b.s[ib.max()]))
+                    merge = a.successors == b.successors
+                    out.setdefault(a.id, []).append((b.id, *za, *zb, merge))
+                    out.setdefault(b.id, []).append((a.id, *zb, *za, merge))
+        return out
 
     def _first_zone(self, ln, other: int) -> float:
         """Where on connector ``ln`` its first conflict zone with traffic from the same road
