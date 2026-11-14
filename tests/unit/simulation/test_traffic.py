@@ -849,3 +849,38 @@ def test_oncoming_far_turns_side_by_side_conflict_only_for_long_vehicles():
         assert b not in {c[0] for c in la.conflicts}
         d = np.linalg.norm(la.points[:, None, :] - lb.points[None, :, :], axis=2)
         assert d.min() < LONG_DIST
+
+
+def test_a_pedestrian_crosses_a_quiet_street_mid_block_and_waits_while_a_car_comes(net):
+    """Mid-block crossings run straight across a two-lane street, away from its junctions. A
+    pedestrian walks to one, waits at the kerb while a vehicle could reach it before it is across,
+    then hurries across on the road (z 0: the vehicles see it) and walks on along the other side;
+    no vehicle comes near it."""
+    import random as _random
+    from doraware.simulation.traffic.model import JAYWALK_FROM, Vehicle
+    m = TrafficModel(net, 0, 1, 0)
+    assert m._jay
+    k, crossings = next(iter(sorted(m._jay.items())))
+    s0, k2, _ = crossings[0]
+    p = m.pedestrians[0]
+    p.edge, p.forward, p.s, p.bike, p.waiting, p.v_des = k, True, s0 - 3.0, False, False, 1.2
+    p.door, p.bus_stop, p.pause_s, p.jay, p.jay_state = -1, -1, -1.0, 0, 1
+    x, y, _ = m._ped_pose(p)
+    lane = min(net.road_lanes, key=lambda ln: float(np.min(np.hypot(*(ln.points - [x, y]).T))))
+    i = int(np.argmin(np.hypot(*(lane.points - [x, y]).T)))
+    assert JAYWALK_FROM - 1.0 <= lane.s[i] <= lane.length - JAYWALK_FROM + 1.0
+    car = Vehicle(0, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, lane.id, max(lane.s[i] - 45.0, 3.0), 8.0,
+                  1.0, _random.Random(0))
+    car.pose = m._vehicle_pose(car)
+    m.vehicles = [car]
+    states, on_road = [], False
+    for _ in range(int(40 / DT)):
+        m.step(DT)
+        if not states or states[-1] != p.jay_state:
+            states.append(p.jay_state)
+        if p.jay_state == 3:
+            assert car.s - car.length / 2 > lane.s[i] + 1.0 or car.lane != lane.id     # the car is past
+            on_road = on_road or p.z == 0.0
+        assert _box(car).distance(np.array([p.pose[:2]]))[0] > 0.25
+    assert states[:4] == [1, 2, 3, 0], states
+    assert on_road and p.edge == k2

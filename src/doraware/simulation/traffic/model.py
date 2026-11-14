@@ -77,6 +77,13 @@ other and talks, ``TURN_RATE``). Behind one slower by ``PASS_SLOWER`` on the sam
 or cyclist on its own steps over ``PASS_GAP`` beside it (within ``PASS_SIDE``, its half of the
 sidewalk) where nobody walks between, and passes; else it follows it.
 
+Mid-block crossings (乱横断): ``JAYWALK_P`` of the time a pedestrian (not a cyclist) entering a sidewalk
+along a two-lane street walks to a point where it can cross straight to the other side, away from the
+junctions (``JAYWALK_FROM``), waits at the kerb until no vehicle (nor the ego) could reach the crossing
+before it is across (``JAYWALK_CLEAR``; for ``JAYWALK_PATIENCE`` at most, then it walks on), hurries
+across on the road (where the vehicles stop for it as for anyone on the road) and walks on along the
+other side.
+
 The ego vehicle is an obstacle to both; nothing here knows about the controller.
 """
 from __future__ import annotations
@@ -137,6 +144,14 @@ TURN_RATE = math.pi / 2  # [rad/s] a pair turning to face each other and back
 PASS_SLOWER = 0.3        # [m/s] one this much slower than its pace just ahead on the sidewalk is passed ...
 PASS_GAP = 0.55          # [m] ... this far beside it, within the walking side (offsets PASS_SIDE), where it is free
 PASS_SIDE = (0.2, 1.1)   # [m] left of the walking line (the other half is the other way's)
+JAYWALK_P = 0.04         # a pedestrian (not a cyclist) entering a sidewalk along a two-lane street crosses it
+                         # mid-block (no crosswalk) this share of the time ...
+JAYWALK_FROM = 15.0      # [m] ... where the street is this far from its junctions at least ...
+JAYWALK_CLEAR = 9.0      # [m/s] ... when no vehicle (nor the ego) could reach the crossing before it is across at
+                         # this speed (standing ones count from JAYWALK_STANDING) ...
+JAYWALK_STANDING = 25.0  # [m]
+JAYWALK_PATIENCE = 30.0  # [s] ... waiting at the kerb for that at most (then it walks on)
+JAYWALK_PACE = 1.15      # hurrying across
 LEAD_OFFSET = (0.25, 0.45)   # [m] the leader of a pair keeps this close to the walking line (room beside it)
 CYCLISTS = 0.1            # share of the people on the sidewalks who ride a bicycle (as in Japan, on the sidewalk)
 CYCLE_SPEED = (3.0, 4.2)  # [m/s]
@@ -309,6 +324,11 @@ class Pedestrian:
     paused_at: Optional[float] = None   # [s] standing there since
     face: float = 0.0              # [rad] turned to its left (a pair's leader facing the other one while they talk)
     offset_goal: Optional[float] = None   # [m] the offset it steps over to (passing a slower one)
+    jay: int = -1                  # the mid-block crossing (index on its edge) it takes, -1: none
+    jay_state: int = 0             # 1 walking to it, 2 waiting at the kerb, 3 crossing
+    jay_t: float = 0.0             # [s] waiting there so far / [m] across so far
+    jay_path: Optional[Tuple[float, float, float, float]] = None   # crossing: from (x, y) to (x, y)
+    jay_fwd: bool = True           # the way it walks on along the other side
 
     @property
     def hidden(self) -> bool:
@@ -364,6 +384,7 @@ class TrafficModel:
                 if float(np.dot(a.points[-1] - a.points[0], b.points[-1] - b.points[0])) < 0.0:
                     self._opposite[a.id], self._opposite[b.id] = b.id, a.id
         self._doors = self._door_points()            # [sidewalk edge, its s, the door's front (x, y)]
+        self._jay = self._jaywalk_points()           # sidewalk edge -> [(its s, the other side's edge, its s)]
         self._edge_doors: Dict[int, List[int]] = {}
         for k, d in enumerate(self._doors):
             self._edge_doors.setdefault(d[0], []).append(k)
@@ -1236,6 +1257,14 @@ class TrafficModel:
         e = w.edges[p.edge]
         if p.at_bus_stop or p.indoor:
             return 0.0
+        if p.jay_state == 3:                                # crossing the street: on across it
+            return p.v_des * JAYWALK_PACE
+        if p.jay_state == 2:                                # at the kerb: across when it is clear
+            if self._jay_clear(p, ego):
+                p.jay_state, p.jay_t, p.jay_path = 3, 0.0, self._jay_path(p, t)
+            elif p.jay_t > JAYWALK_PATIENCE:
+                p.jay, p.jay_state, p.jay_t = -1, 0, 0.0
+            return 0.0
         if p.waiting:
             if self._can_cross(e, p, ego, t):
                 p.waiting = False
@@ -1265,7 +1294,8 @@ class TrafficModel:
             return 0.0                                  # corners): wait for it rather than walk into it
         slower = None
         for q in same_edge:                                 # a slower pedestrian just ahead on the same side
-            if q is p or q is f or q.at_bus_stop or q.indoor or all(abs(q.offset - r.offset) > 0.45 for r in pair):
+            if (q is p or q is f or q.at_bus_stop or q.indoor or q.jay_state == 3
+                    or all(abs(q.offset - r.offset) > 0.45 for r in pair)):
                 continue                                    # (those waiting for a bus stand aside, ...)
             gap = q.s - p.s
             if 0.0 < gap < 1.6:
@@ -1275,6 +1305,12 @@ class TrafficModel:
         if (slower is not None and f is None and p.lead < 0 and e["kind"] == "sidewalk"
                 and p.offset_goal is None):                 # step out beside it where that is free
             p.offset_goal = self._passing_offset(p, slower, same_edge)
+        if p.jay_state == 1:                                # walking to where it crosses
+            rem = self._jay_s(p) - p.s
+            if rem <= 0.05:
+                p.jay_state, p.jay_t = 2, 0.0
+                return 0.0
+            v = min(v, max(rem * 1.5, 0.3))
         if p.pause_s >= 0.0 and e["kind"] == "sidewalk":   # a stop along the sidewalk (phone, a talk)
             rem = p.pause_s - p.s
             if rem <= 0.05:
@@ -1409,6 +1445,11 @@ class TrafficModel:
                 p.at_bus_stop, p.bus_stop = False, -1
                 p.pose = self._ped_pose(p)
             return
+        if p.jay_state == 2:
+            p.jay_t += dt
+        if p.jay_state == 3:                              # across the street, straight
+            self._jay_walk(p, v, dt)
+            return
         p.v = v
         p.s += v * dt
         if p.offset_goal is not None:                     # stepping over to pass (at a sidestep's pace)
@@ -1456,7 +1497,12 @@ class TrafficModel:
                 if ahead and pick.random() < ENTER_P:
                     p.door = pick.choice(ahead)
             p.pause_s, p.paused_at = -1.0, None
-            if (not p.bike and p.bus_stop < 0 and p.door < 0 and ne["kind"] == "sidewalk" and ne["s"][-1] > 6.0
+            p.jay, p.jay_state = -1, 0
+            if not p.bike and p.door < 0 and p.bus_stop < 0 and nxt in self._jay and pick.random() < JAYWALK_P:
+                ahead = [k for k in range(len(self._jay[nxt])) if self._jay_s(p, k) > 2.0]
+                if ahead:                                  # across the street mid-block
+                    p.jay, p.jay_state = pick.choice(ahead), 1
+            if (p.jay < 0 and not p.bike and p.bus_stop < 0 and p.door < 0 and ne["kind"] == "sidewalk" and ne["s"][-1] > 6.0
                     and pick.random() < PAUSE_P):          # a stop somewhere along it
                 p.pause_s = pick.uniform(2.0, float(ne["s"][-1]) - 2.0)
                 p.pause_for = pick.uniform(*PAUSE)
@@ -1496,6 +1542,120 @@ class TrafficModel:
                 spot = best[3] + to_road / max(float(np.hypot(*to_road)), 1e-9) * 1.0
                 out.append(((ln.id, st), best[1], best[2], (float(spot[0]), float(spot[1]), face)))
         return out
+
+    def _jaywalk_points(self) -> Dict[int, List[Tuple[float, int, float]]]:
+        """Where people may cross a two-lane street mid-block: every 6 m along a sidewalk (of a generated
+        town: no heights of its own), straight across to the sidewalk on the other side when the line
+        crosses just the street's two lanes, JAYWALK_FROM from their ends at least."""
+        import shapely
+        w = self.net.walkways
+        lanes = [ln for ln in self.net.lanes if ln.kind in ("road", "connector")]
+        tree = shapely.STRtree([shapely.LineString(ln.points) for ln in lanes])
+        side = [k for k, e in enumerate(w.edges) if e["kind"] == "sidewalk" and e.get("zs") is None]
+        if not side or not lanes:
+            return {}
+        seg_k = np.concatenate([np.full(len(w.edges[k]["points"]) - 1, k) for k in side])
+        seg_a = np.vstack([w.edges[k]["points"][:-1] for k in side])
+        seg_d = np.vstack([np.diff(w.edges[k]["points"], axis=0) for k in side])
+        seg_s = np.concatenate([w.edges[k]["s"][:-1] for k in side])
+        out: Dict[int, List[Tuple[float, int, float]]] = {}
+        for k in side:
+            e = w.edges[k]
+            for s in np.arange(12.0, float(e["s"][-1]) - 12.0, 6.0):
+                x, y = float(np.interp(s, e["s"], e["points"][:, 0])), float(np.interp(s, e["s"], e["points"][:, 1]))
+                i = min(int(np.searchsorted(e["s"], s)), len(e["s"]) - 1)
+                tx, ty = e["points"][i] - e["points"][max(i - 1, 0)]
+                n = math.hypot(tx, ty)
+                if n < 1e-9:
+                    continue
+                for nx, ny in ((-ty / n, tx / n), (ty / n, -tx / n)):
+                    den = nx * seg_d[:, 1] - ny * seg_d[:, 0]
+                    ok = (np.abs(den) > 1e-9) & (seg_k != k)
+                    den = np.where(ok, den, 1.0)
+                    rx, ry = seg_a[:, 0] - x, seg_a[:, 1] - y
+                    u = (rx * seg_d[:, 1] - ry * seg_d[:, 0]) / den      # along the normal
+                    g = (rx * ny - ry * nx) / den                        # along the segment
+                    ok &= (u >= 4.0) & (u <= 14.0) & (g >= 0.0) & (g <= 1.0)
+                    if not ok.any():
+                        continue
+                    j = int(np.argmin(np.where(ok, u, np.inf)))
+                    best = (float(u[j]), int(seg_k[j]), float(seg_s[j] + g[j] * np.hypot(*seg_d[j])))
+                    line = shapely.LineString([(x, y), (x + nx * best[0], y + ny * best[0])])
+                    hit = [lanes[j] for j in tree.query(line, predicate="intersects")]
+                    if (len(hit) != 2 or any(ln.kind != "road" for ln in hit)
+                            or self._opposite.get(hit[0].id) != hit[1].id):
+                        continue
+                    if all(JAYWALK_FROM <= shapely.LineString(ln.points).project(line.intersection(
+                            shapely.LineString(ln.points)).centroid) <= ln.length - JAYWALK_FROM for ln in hit):
+                        out.setdefault(k, []).append((float(s), best[1], float(best[2])))
+        return out
+
+    def _jay_s(self, p: Pedestrian, k: int = -1) -> float:
+        """The arc length (in its walking direction) on its edge where crossing ``k`` (default: its own) starts."""
+        s = self._jay[p.edge][p.jay if k < 0 else k][0]
+        return s if p.forward else self.net.walkways.edges[p.edge]["s"][-1] - s
+
+    def _jay_path(self, p: Pedestrian, t: float) -> Tuple[float, float, float, float]:
+        """Starting across: from where it stands to its walking line on the other side (choosing
+        which way it walks on there)."""
+        _, k2, s2 = self._jay[p.edge][p.jay]
+        x, y, _ = p.pose
+        fwd = random.Random(p.id * 7919 + int(t * 20) + 1).random() < 0.5
+        tx, ty, _ = self._edge_pose(k2, fwd, s2 if fwd else self.net.walkways.edges[k2]["s"][-1] - s2, p.offset)
+        p.jay_fwd = fwd
+        return (x, y, tx, ty)
+
+    def _edge_pose(self, k: int, forward: bool, s: float, offset: float) -> Tuple[float, float, float]:
+        q = Pedestrian(-1, 0.0, 0, k, forward, s, 0.0, offset, self.rng)
+        return self._ped_pose(q)
+
+    def _jay_walk(self, p: Pedestrian, v: float, dt: float) -> None:
+        """Across the street on its straight path; on the other side, on along that sidewalk."""
+        x0, y0, x1, y1 = p.jay_path
+        length = max(math.hypot(x1 - x0, y1 - y0), 1e-6)
+        p.v = v
+        p.jay_t = min(p.jay_t + v * dt, length)
+        f = p.jay_t / length
+        old_yaw = p.pose[2]
+        yaw = math.atan2(y1 - y0, x1 - x0)
+        p.pose = (x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, yaw)
+        on_kerb = p.jay_t < 0.4 or length - p.jay_t < 0.4
+        p.z = self.net.walkways.kerb if on_kerb else 0.0
+        if f >= 1.0:                                       # over: on along the sidewalk there
+            _, k2, s2 = self._jay[p.edge][p.jay]
+            fwd = p.jay_fwd
+            p.edge, p.forward = k2, fwd
+            p.s = s2 if fwd else self.net.walkways.edges[k2]["s"][-1] - s2
+            p.jay, p.jay_state, p.jay_t, p.jay_path = -1, 0, 0.0, None
+            p.pose = self._ped_pose(p)
+            p.z = self._ped_z(p)
+        p.yaw_rate = ((p.pose[2] - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt
+
+    def _jay_clear(self, p: Pedestrian, ego: Optional[Ego]) -> bool:
+        """No vehicle (nor the ego) could reach the crossing before the pedestrian (and the one beside
+        it) is across, at JAYWALK_CLEAR (moving away from it: unless close; standing: from JAYWALK_STANDING)."""
+        _, k2, s2 = self._jay[p.edge][p.jay]
+        x, y, _ = p.pose
+        e2 = self.net.walkways.edges[k2]
+        tx, ty = float(np.interp(s2, e2["s"], e2["points"][:, 0])), float(np.interp(s2, e2["s"], e2["points"][:, 1]))
+        mx, my = (x + tx) / 2, (y + ty) / 2
+        across = math.hypot(tx - x, ty - y) + 1.5
+        reach = JAYWALK_CLEAR * (across / (p.v_des * JAYWALK_PACE) + 2.0) + across / 2 + 6.0
+        movers = [(v.pose[0], v.pose[1], v.pose[2], v.v) for v in self.vehicles]
+        if ego is not None:
+            movers.append((ego.x, ego.y, ego.yaw, ego.speed))
+        for vx, vy, vyaw, sp in movers:
+            d = math.hypot(vx - mx, vy - my)
+            if d > reach:
+                continue
+            if sp < 0.3:
+                if d < JAYWALK_STANDING:
+                    return False
+                continue
+            if (mx - vx) * math.cos(vyaw) + (my - vy) * math.sin(vyaw) < 0.0 and d > 10.0:
+                continue                                    # moving away from it
+            return False
+        return True
 
     def _door_points(self):
         """Each door near a sidewalk: the sidewalk edge whose walking line passes it (within
@@ -1599,7 +1759,7 @@ class TrafficModel:
         q = self.pedestrians[f.lead]
         for name in ("edge", "forward", "s", "waiting", "detour", "detour_goal", "blocked_since", "bus_stop",
                      "at_bus_stop", "stop_wait", "aboard", "from_stop", "door", "indoor", "door_t", "out_at", "v",
-                     "pause_s", "pause_for", "paused_at"):
+                     "pause_s", "pause_for", "paused_at", "jay", "jay_state", "jay_t", "jay_path", "jay_fwd"):
             setattr(f, name, getattr(q, name))
         old_yaw = f.pose[2]
         x, y, yaw = q.pose

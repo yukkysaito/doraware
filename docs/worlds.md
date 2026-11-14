@@ -180,7 +180,7 @@ lamps off. The town parking scenarios place their own instead.
   leader's checks for vehicles cover both). On 8 % of the sidewalks they walk, people stop somewhere
   for 5-30 s (a look at the phone; a pair turns to face each other and talks), and one held up behind
   a slower one (0.3 m/s slower, e.g. a cyclist behind a walker) steps over 0.55 m beside it within
-  its half of the sidewalk, where nobody walks between, and passes. Taxis drop
+  its half of the sidewalk, where nobody walks between, and passes. Now and then (4 % of the sidewalks along a two-lane street they walk) someone crosses the street mid-block, away from the junctions (乱横断): waiting at the kerb until no vehicle, nor the ego, could reach the crossing before they are across (giving up after 30 s), then hurrying straight across on the road, where the vehicles stop for them as for anyone on the road. Taxis drop
   off and pick up at the kerb: on a fifth of the kerb lanes they enter that are at least 50 m long
   and have no bus stop, they stop mid-block (20 m past the lane's start to 25 m before its end) for
   8-15 s, pulled over to the kerb with their hazard lights on (the kerb-side indicator on the way
