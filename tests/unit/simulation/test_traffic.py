@@ -469,6 +469,9 @@ def test_pedestrians_wait_at_bus_stops_board_the_bus_and_get_off_at_another_stop
     net = parse_network(to_json(n, build_layout(n).walkways_json(), bus_stop_lanes(n, _bus_stops(n))))
     m = TrafficModel(net, 0, 40, 0)
     assert len(m._bus_stops) >= 2
+    m._companions.clear()                             # each on their own here (pairs: their own test)
+    for q in m.pedestrians:
+        q.lead = -1
     (lid, st), edge, _, (wx, wy, face) = m._bus_stops[0]
     a = m._stop_index[(lid, st)]
     waiting = m.pedestrians[:3]
@@ -716,3 +719,29 @@ def test_a_pedestrian_waits_for_a_car_body_over_the_sidewalk_edge_but_not_for_a_
     bx, by, _ = bike.pose
     by_bike = SimpleNamespace(pose=(bx - 1.5, by + 0.5, 0.0))
     assert m._car_over_edge(near) and not m._car_over_edge(away) and not m._car_over_edge(by_bike)
+
+
+def test_some_people_walk_in_pairs_side_by_side_and_do_all_things_together(net):
+    """GROUPS of the people on foot walk beside the one spawned before them (friends, a parent
+    and a child): BESIDE_GAP on its left, at the slower one's pace, over the same crosswalks,
+    and out of the world together (aboard, inside). The leaders keep room beside them."""
+    from doraware.simulation.traffic.model import BESIDE_GAP, LEAD_OFFSET
+    m = TrafficModel(net, 10, 120, 2)
+    pairs = [(m.pedestrians[f.lead], f) for f in m.pedestrians if f.lead >= 0]
+    assert 0.05 * 120 < len(pairs) < 0.3 * 120
+    assert all(not q.bike and not f.bike and q.lead < 0 for q, f in pairs)
+    assert len({q.id for q, _ in pairs}) == len(pairs)               # pairs, not groups of three
+    assert all(LEAD_OFFSET[0] - 1e-9 <= q.offset <= LEAD_OFFSET[1] + 1e-9 for q, _ in pairs)
+    crossed = set()
+    for k in range(int(90 / DT)):
+        m.step(DT)
+        if k % 10:
+            continue
+        for q, f in pairs:
+            x, y, yaw = q.pose
+            assert f.pose[2] == yaw and f.hidden == q.hidden and f.edge == q.edge and f.v == q.v
+            assert math.hypot(f.pose[0] - x + math.sin(yaw) * BESIDE_GAP,
+                              f.pose[1] - y - math.cos(yaw) * BESIDE_GAP) < 1e-9
+            if net.walkways.edges[q.edge]["kind"] == "crosswalk" and not q.waiting:
+                crossed.add(q.id)
+    assert crossed                                                    # crossing the street together

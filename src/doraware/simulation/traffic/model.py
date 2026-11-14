@@ -60,6 +60,11 @@ crosswalk any vehicle, on a sidewalk, e.g. across a driveway, the ego vehicle or
 over its edge, as at a city model's corners; not a road cyclist riding by); held up
 on a crosswalk by a vehicle standing on it, they step round it within the crosswalk.
 
+Pairs: ``GROUPS`` of the people on foot (not cyclists) walk beside the one spawned before them
+(friends, a parent and a child), ``BESIDE_GAP`` on its left at the slower one's pace: the leader
+decides for both (its checks for vehicles ahead and its sidesteps on a crosswalk cover both walking
+lines), the other is where it is and does what it does (waiting, aboard, inside).
+
 The ego vehicle is an obstacle to both; nothing here knows about the controller.
 """
 from __future__ import annotations
@@ -105,6 +110,10 @@ SIDESTEP = 0.8            # [m/s] sideways pace of a detour (and back to the wal
 CHILDREN = 8             # in 100 of the people on foot are children (1.1-1.4 m, a little slower)
 CHILD_HEIGHT = (1.1, 1.4)  # [m]
 CHILD_PACE = 0.85
+GROUPS = 15              # in 100 of the people on foot walk beside the one spawned before them (pairs: friends,
+                         # a parent and a child; from its look, the others unchanged)
+BESIDE_GAP = 0.6         # [m] between the two of a pair, side by side (the companion on the leader's left)
+LEAD_OFFSET = (0.25, 0.45)   # [m] the leader of a pair keeps this close to the walking line (room beside it)
 CYCLISTS = 0.1            # share of the people on the sidewalks who ride a bicycle (as in Japan, on the sidewalk)
 CYCLE_SPEED = (3.0, 4.2)  # [m/s]
 BIKE_SIZE = (1.8, 0.6)    # [m] length, width of a cyclist's box
@@ -263,6 +272,7 @@ class Pedestrian:
     indoor: int = 0                # 0 out, 1 walking to the door, 2 inside, 3 walking out
     door_t: float = 0.0            # [s] walking to or from the door so far
     out_at: float = 0.0            # [s] when it comes out again
+    lead: int = -1                 # the pedestrian it walks beside (a pair; it does all it does), -1: none
 
     @property
     def hidden(self) -> bool:
@@ -320,6 +330,7 @@ class TrafficModel:
         self._edge_doors: Dict[int, List[int]] = {}
         for k, d in enumerate(self._doors):
             self._edge_doors.setdefault(d[0], []).append(k)
+        self._companions: Dict[int, Pedestrian] = {}      # a pair's leader (id) -> the one beside it
         bikes = round(vehicles * ROAD_CYCLISTS) if self._kerb else 0   # among the vehicles
         self._spawn_road_cyclists(bikes, ego, random.Random(seed * 1_000_003 + 29))   # first: the kerb lanes only
         self._spawn_vehicles(vehicles - bikes, ego)
@@ -329,6 +340,8 @@ class TrafficModel:
         for p in self.pedestrians:
             p.pose = self._ped_pose(p)
             p.z = self._ped_z(p)
+        for f in self._companions.values():
+            self._follow(f)
 
     # ------------------------------------------------------------------ spawning
     def _spawn_vehicles(self, n: int, ego: Optional[Ego]) -> None:
@@ -436,6 +449,16 @@ class TrafficModel:
                 continue
             p.v = p.v_des
             self.pedestrians.append(p)
+        for p in self.pedestrians[1:]:                   # pairs (from the looks: no draws)
+            q = self.pedestrians[p.id - 1]
+            if ((p.look >> 4) % 100 >= GROUPS or p.bike or q.bike or q.lead >= 0 or q.id in self._companions):
+                continue
+            p.lead = q.id
+            self._companions[q.id] = p
+            q.offset = LEAD_OFFSET[0] + (LEAD_OFFSET[1] - LEAD_OFFSET[0]) * ((q.look >> 4) % 16) / 15.0
+            p.offset = q.offset + BESIDE_GAP
+            q.v_des = min(q.v_des, p.v_des)              # at the slower one's pace
+            q.v = p.v = q.v_des
 
     # ------------------------------------------------------------------ stepping
     def step(self, dt: float, ego: Optional[Ego] = None) -> None:
@@ -481,7 +504,8 @@ class TrafficModel:
         cars = [v for v in self.vehicles if v.kind != "bicycle"]      # (for people on the sidewalks: one over its edge)
         self._car_xy = np.array([v.pose[:2] for v in cars]).reshape(-1, 2)
         self._cars = cars
-        ped_v = [self._ped_speed(p, by_edge[(p.edge, p.forward)], ego, t) for p in walking]
+        movers = [p for p in walking if p.lead < 0]                  # (the one beside a leader does as it does)
+        ped_v = [self._ped_speed(p, by_edge[(p.edge, p.forward)], ego, t) for p in movers]
         for v, a in zip(self.vehicles, accs):
             self._advance(v, a, dt)
             if v.at_stop is not None:                # a bus at its stop: passengers on and off
@@ -495,7 +519,7 @@ class TrafficModel:
                 v.kerb_wait += dt                    # at the kerb: passengers on or off, unloading
                 if v.kerb_wait >= v.kerb_dwell:
                     v.kerb_stop, v.kerb_wait = None, 0.0
-        for p, sp in zip(walking, ped_v):
+        for p, sp in zip(movers, ped_v):
             self._walk(p, sp, dt, t + dt)
         self._passengers(t + dt)
         for p in self.pedestrians:                   # inside long enough: out of the door again
@@ -505,6 +529,8 @@ class TrafficModel:
                 p.forward = random.Random(p.id * 7919 + int((t + dt) * 20)).random() < 0.5
                 p.s = d[1] if p.forward else self.net.walkways.edges[d[0]]["s"][-1] - d[1]
                 p.waiting, p.detour, p.detour_goal, p.blocked_since = False, 0.0, 0.0, None
+        for f in self._companions.values():
+            self._follow(f, dt)
         self.t = t + dt
 
     # ------------------------------------------------------------------ vehicles
@@ -1133,10 +1159,14 @@ class TrafficModel:
             else:
                 return 0.0
         v = p.v_des
+        f = self._companions.get(p.id)                      # the one beside it (a pair: both must get by)
+        pair = (p,) if f is None else (p, f)
         if e["kind"] == "crosswalk":
             if self.net.signals.pedestrian(self.net.crosswalks[e["crosswalk"]]["group"], t) != WALK:
                 v *= 1.35                                   # hurry across
             box = self._vehicle_ahead(p, 1.6, ego)
+            if box is None and f is not None:
+                box = self._vehicle_ahead(f, 1.6, ego)
             if box is not None:
                 if p.blocked_since is None:
                     p.blocked_since = t
@@ -1146,12 +1176,12 @@ class TrafficModel:
             p.blocked_since = None
             if p.detour_goal != 0.0 and p.detour != p.detour_goal:
                 return 0.0                                     # sidestepping round it first
-        elif ego is not None and self._ego_ahead(p, 1.6, ego):   # e.g. a car in a driveway
+        elif ego is not None and any(self._ego_ahead(q, 1.6, ego) for q in pair):   # e.g. a car in a driveway
             return 0.0
-        elif self._car_over_edge(p):                    # a car's body over the sidewalk's edge (a city model's
+        elif any(self._car_over_edge(q) for q in pair):                    # a car's body over the sidewalk's edge (a city model's
             return 0.0                                  # corners): wait for it rather than walk into it
         for q in same_edge:                                 # a slower pedestrian just ahead on the same side
-            if q is p or q.at_bus_stop or q.indoor or abs(q.offset - p.offset) > 0.45:
+            if q is p or q is f or q.at_bus_stop or q.indoor or all(abs(q.offset - r.offset) > 0.45 for r in pair):
                 continue                                    # (those waiting for a bus stand aside, ...)
             gap = q.s - p.s
             if 0.0 < gap < 1.6:
@@ -1180,14 +1210,15 @@ class TrafficModel:
         boxes += [Ego(*v.pose, v.length, v.width, v.v) for v in self.vehicles
                   if abs(v.pose[0] - x) < 10.0 and abs(v.pose[1] - y) < 10.0]
         base = p.offset * 0.5
+        lines = (0.0,) if p.id not in self._companions else (0.0, BESIDE_GAP)   # a pair: both walking lines
         for k in range(1, 8):
             for sgn in (1.0, -1.0):
                 d = p.detour + sgn * 0.3 * k
-                if abs(base + d) > half:
+                if any(abs(base + d + g) > half for g in lines):
                     continue
-                sx, sy = x + nx * (d - p.detour), y + ny * (d - p.detour)
-                probe = np.array([[sx + math.cos(yaw) * DETOUR_LOOK * f, sy + math.sin(yaw) * DETOUR_LOOK * f]
-                                  for f in np.linspace(0.0, 1.0, 9)])
+                probe = np.array([[x + nx * (d - p.detour + g) + math.cos(yaw) * DETOUR_LOOK * f,
+                                   y + ny * (d - p.detour + g) + math.sin(yaw) * DETOUR_LOOK * f]
+                                  for g in lines for f in np.linspace(0.0, 1.0, 9)])
                 if all(float(b.distance(probe).min()) > 0.6 for b in boxes):
                     return d
         return p.detour
@@ -1414,7 +1445,7 @@ class TrafficModel:
             k = self._stop_index.get(bus.at_stop)
             if k is None or t - self._last_board.get(bus.id, -1e9) < BOARD_STEP:
                 continue
-            off = [p for p in self.pedestrians if p.aboard == bus.id and p.from_stop != k]
+            off = [p for p in self.pedestrians if p.aboard == bus.id and p.from_stop != k and p.lead < 0]
             if off:
                 p = min(off, key=lambda q: q.id)
                 st = self._bus_stops[k]
@@ -1426,12 +1457,25 @@ class TrafficModel:
                 p.pose, p.z = self._ped_pose(p), self._ped_z(p)
                 self._last_board[bus.id] = t
                 continue
-            on = [p for p in self.pedestrians if p.at_bus_stop and p.bus_stop == k]
+            on = [p for p in self.pedestrians if p.at_bus_stop and p.bus_stop == k and p.lead < 0]
             if on and bus.dwell < BUS_DWELL - 1.0:
                 p = max(on, key=lambda q: (q.stop_wait, -q.id))
                 p.aboard, p.from_stop = bus.id, k
                 p.bus_stop, p.at_bus_stop, p.stop_wait, p.v = -1, False, 0.0, 0.0
                 self._last_board[bus.id] = t
+
+    def _follow(self, f: Pedestrian, dt: float = 0.0) -> None:
+        """The one beside a pair's leader: where the leader is and what it does (waiting, on a bus,
+        inside), BESIDE_GAP on its left (beside it along the kerb at a bus stop, facing the road)."""
+        q = self.pedestrians[f.lead]
+        for name in ("edge", "forward", "s", "waiting", "detour", "detour_goal", "blocked_since", "bus_stop",
+                     "at_bus_stop", "stop_wait", "aboard", "from_stop", "door", "indoor", "door_t", "out_at", "v"):
+            setattr(f, name, getattr(q, name))
+        old_yaw = f.pose[2]
+        x, y, yaw = q.pose
+        f.pose = (x - math.sin(yaw) * BESIDE_GAP, y + math.cos(yaw) * BESIDE_GAP, yaw)
+        f.z = q.z
+        f.yaw_rate = ((yaw - old_yaw + math.pi) % (2 * math.pi) - math.pi) / dt if dt > 0.0 else 0.0
 
     def _ped_z(self, p: Pedestrian) -> float:
         e = self.net.walkways.edges[p.edge]
