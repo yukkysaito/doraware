@@ -33,10 +33,11 @@ snapshot, then all moves (so the vehicles' order does not matter).
   ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``;
 * overtaking on a two-lane road: behind a vehicle standing at the kerb or a bus at its stop for
   ``OVERTAKE_WAIT``, a vehicle passes it in the oncoming lane when that lane (and the ego) is clear
-  for the whole manoeuvre at the oncoming traffic's speed, the lane runs straight ahead over it and
-  the one passed will stand for all of it (its dwell left), then returns (also when the one passed
-  drives off before it got level); while it is out there the oncoming traffic treats it as an
-  obstacle (as the ego);
+  for the whole manoeuvre at the oncoming traffic's speed (vehicles stop well back behind one at the
+  kerb, ``LC_ROOM`` + 1.5 m, so they can pull out), the lane runs straight ahead over it and
+  the one passed will stand for all of it (its dwell left; one at the kerb does not pull out while it
+  is passed, e.g. when its passenger got in early), then returns (also when the one passed drives off
+  before it got level); while it is out there the oncoming traffic treats it as an obstacle (as the ego);
 * taxis drop off and pick up at the kerb: on entering a kerb lane long enough (no bus stops),
   ``TAXI_STOP_P`` of the time a taxi stops mid-block for ``TAXI_DWELL``, pulled over to the kerb
   with its hazard lights on (its kerb-side indicator on the way in); the traffic behind waits or
@@ -616,7 +617,8 @@ class TrafficModel:
                     self._courier(v, t + dt)
                 late = v.hailer >= 0 and v.kerb_wait < v.kerb_dwell + (
                     HAIL_LATE if v.kind == "taxi" else COURIER_LATE)    # waiting for its passenger or courier
-                if v.kerb_wait >= v.kerb_dwell and not late:
+                passed = any(w.passing == v.id for w in self.vehicles)   # one passing it: stand till it is by
+                if v.kerb_wait >= v.kerb_dwell and not late and not passed:
                     if v.hailer >= 0:                # did not come: on without it
                         q = self.pedestrians[v.hailer]
                         q.hail, q.hail_state, q.courier, v.hailer = -1, 0, -1, -1
@@ -813,7 +815,7 @@ class TrafficModel:
                 w = ahead[0]
                 at_kerb = w.kerb_wait > 0.0 or w.pull > 0.0 or (w.kind == "bus" and w.at_stop is not None)
                 # behind one standing at the kerb (or a bus at its stop): room to pull out round it
-                obstacles.append((off + w.s - w.length / 2 - front, w.v, LC_ROOM + 0.5 if at_kerb else MIN_GAP))
+                obstacles.append((off + w.s - w.length / 2 - front, w.v, LC_ROOM + 1.5 if at_kerb else MIN_GAP))
                 break
         if v.kerb_stop is not None:                   # a taxi or delivery: its stop at the kerb (its middle there)
             obstacles.append((v.kerb_stop - v.s, 0.0, BUS_STOP_GAP))
@@ -1260,8 +1262,9 @@ class TrafficModel:
         for bx, by in boxes:
             along = (bx - x) * c + (by - y) * s_
             side = -(bx - x) * s_ + (by - y) * c
-            if -10.0 < along < reach and abs(side - out) < ln.width:
+            if -10.0 < along < reach and abs(side - out) < ln.width * 0.75:
                 return                                              # oncoming traffic (or the ego) in the way
+                                                                    # (not the own lane's: those behind it)
             if lead.s - v.s < along < span + 8.0 and abs(side) < ln.width * 0.6:
                 return                                              # no room to come back in after it
         v.passing, v.over_goal, v.stuck = lead.id, ln.width, 0.0

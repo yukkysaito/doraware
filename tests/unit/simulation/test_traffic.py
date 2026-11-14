@@ -957,3 +957,29 @@ def test_a_courier_takes_a_parcel_to_a_door_and_comes_back_to_the_standing_vehic
     cycles = [s for s in seen.values() if "inside" in s and s.index("to door") < s.index("inside")
               and "aboard" in s[s.index("inside"):]]
     assert cycles, seen
+
+
+def test_a_vehicle_at_the_kerb_does_not_pull_out_while_one_passes_it(net):
+    """A taxi whose dwell ends (e.g. its passenger got in early) while a car is out passing it
+    stands until the car is back in its lane ahead of it; nothing overlaps."""
+    import random as _random
+    from doraware.simulation.traffic.model import TAXI_PULL, Vehicle
+    m = TrafficModel(net, 0, 0, 0)
+    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 50.0)
+    ln = net.lanes[lid]
+    taxi = Vehicle(1, "taxi", int(ObjectClass.CAR), 4.4, 1.70, 1.55, 0, lid, 26.0, 0.0, 1.0, _random.Random(1))
+    taxi.kerb_stop, taxi.kerb_dwell, taxi.kerb_wait = 26.0, 120.0, 0.01
+    taxi.pull = max(ln.width / 2 - TAXI_PULL - taxi.width / 2, 0.0)
+    car = Vehicle(2, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, lid, 3.0, 5.0, 1.0, _random.Random(2))
+    for v in (taxi, car):
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = [taxi, car]
+    cut = False
+    for _ in range(int(60 / DT)):
+        m.step(DT)
+        if car.passing == taxi.id and not cut:
+            taxi.kerb_dwell, cut = taxi.kerb_wait, True              # its dwell is up now
+        if car.passing == taxi.id:
+            assert taxi.v < 0.05 and taxi.kerb_stop is not None
+        assert not _box_hits_quad(_box(car), _box(taxi).corners(), -0.05)
+    assert cut and car.passing < 0 and car.s > taxi.s or car.lane != lid

@@ -196,11 +196,12 @@ lamps off. The town parking scenarios place their own instead.
   it (4 minutes longer than its dwell at most) (on a short block the queue behind one can reach back into the junction
   before; the traffic there keeps the junction clear and waits). On a
   two-lane road, a vehicle (not a bus or cyclist) held up behind one at the kerb or a bus at its
-  stop (it stops 4.5 m behind such a vehicle, not 2 m as in a queue, so that it can pull out; no
+  stop (it stops 5.5 m behind such a vehicle, not 2 m as in a queue, so that it can pull out; no
   lane change or overtake starts with less than 4 m to a standing lead) for 4 s overtakes it in the
   oncoming lane: only with 15 m of the lane left after it, room to
   come back in after it, and the oncoming lane (and the ego vehicle) clear for the whole manoeuvre
-  at 10 m/s of oncoming traffic; it moves out and back at 1.2 m/s with its indicators, and while it
+  at 10 m/s of oncoming traffic (the one at the kerb does not pull out while it is passed); it moves
+  out and back at 1.2 m/s with its indicators, and while it
   is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle.
 * **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
   BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
