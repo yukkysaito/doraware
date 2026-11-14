@@ -46,7 +46,10 @@ snapshot, then all moves (so the vehicles' order does not matter).
   bus passenger) and gets out at the taxi's next kerb stop onto the sidewalk beside it; the taxi
   waits ``HAIL_LATE`` longer at most for its passenger;
 * deliveries: trucks, kei trucks and one-box vans stop at the kerb the same way
-  (``DELIVERY_STOP_P`` of the kerb lanes they can) for ``DELIVERY_DWELL`` (unloading);
+  (``DELIVERY_STOP_P`` of the kerb lanes they can) for ``DELIVERY_DWELL`` (unloading); each has a
+  courier aboard (one of the people): where a door is within ``COURIER_REACH`` along the sidewalk
+  beside the stop, it gets out, carries the parcel to the door, is inside for ``COURIER_INSIDE``,
+  comes back to the kerb and gets in, the vehicle waiting for it (``COURIER_LATE`` longer at most);
 * road cyclists (``ROAD_CYCLISTS`` of the vehicles, their own random stream): on the kerb
   lanes of the roads with lanes side by side, at the kerb edge of the lane, at a cycling
   speed; they never change lanes and turn where they stay on kerb lanes if they can
@@ -199,6 +202,10 @@ HAIL_REACH = (3.0, 40.0)  # [m] an empty taxi's kerb stop: someone walking the s
 HAIL_SIDEWALK = 6.0       # [m] the sidewalk's walking line this close to the stop's kerb
 HAIL_LATE = 20.0          # [s] the taxi waits this much longer for its passenger (then drives on)
 HAIL_BOARD = 1.5          # [s] getting in or out
+COURIER_REACH = 25.0      # [m] at a delivery stop the courier (one of the people, aboard its vehicle) gets out and
+                          # takes a parcel to a door this close along the sidewalk beside it ...
+COURIER_INSIDE = (10.0, 40.0)   # [s] ... is inside this long, comes back and gets in ...
+COURIER_LATE = 240.0      # [s] ... the vehicle waiting this much longer than its dwell at most
 DELIVERY_KINDS = ("truck", "kei_truck", "van")
 DELIVERY_STOP_P = 0.12    # a delivery vehicle stops at the kerb on this share of the kerb lanes it can
 AMBULANCE_FROM = 50      # with this many vehicles or more, one van is an ambulance (救急車: the GUI's beacons;
@@ -291,7 +298,8 @@ class Vehicle:
     passing: int = -1              # the vehicle (id) it overtakes in the oncoming lane, -1: none
     passenger: int = -1            # taxi: the pedestrian (id) aboard, -1: none
     hailer: int = -1               # taxi: the pedestrian (id) it stops for, -1: none
-    kerb_side: Optional[Tuple[int, float]] = None   # taxi: the sidewalk edge and its s beside its stop
+    kerb_side: Optional[Tuple[int, float]] = None   # taxi, delivery: the sidewalk edge and its s beside its stop
+    delivered: bool = False        # delivery: its courier went out at this stop
     over: float = 0.0              # [m] out towards the oncoming lane (>= 0)
     over_goal: float = 0.0
     stuck: float = 0.0             # [s] standing behind a standing taxi or bus
@@ -345,6 +353,7 @@ class Pedestrian:
     hail: int = -1                 # the taxi (id) it hailed, -1: none
     hail_state: int = 0            # 1 walking up to the kerb beside its stop, 2 waiting there
     hail_t: float = 0.0            # [s] waiting there so far
+    courier: int = -1              # the delivery vehicle (id) whose courier it is, -1: none
 
     @property
     def hidden(self) -> bool:
@@ -414,6 +423,11 @@ class TrafficModel:
             v.headway = d.uniform(*DRIVER_HEADWAY)
             v.reaction = d.uniform(*REACTION)
         self._spawn_pedestrians(pedestrians, ego)
+        free = [p for p in reversed(self.pedestrians) if not p.bike and p.lead < 0 and p.id not in self._companions]
+        for v in self.vehicles:                          # a courier aboard each delivery vehicle (of the people)
+            if v.kind in DELIVERY_KINDS and free:
+                p = free.pop(0)
+                p.aboard, p.courier, v.passenger = v.id, v.id, p.id
         for v in self.vehicles:
             v.pose = self._vehicle_pose(v)
         for p in self.pedestrians:
@@ -598,11 +612,14 @@ class TrafficModel:
                 v.kerb_wait += dt                    # at the kerb: passengers on or off, unloading
                 if v.kind == "taxi":
                     self._taxi_passengers(v, t + dt)
-                late = v.hailer >= 0 and v.kerb_wait < v.kerb_dwell + HAIL_LATE    # waiting for its passenger
+                elif v.kind in DELIVERY_KINDS:
+                    self._courier(v, t + dt)
+                late = v.hailer >= 0 and v.kerb_wait < v.kerb_dwell + (
+                    HAIL_LATE if v.kind == "taxi" else COURIER_LATE)    # waiting for its passenger or courier
                 if v.kerb_wait >= v.kerb_dwell and not late:
                     if v.hailer >= 0:                # did not come: on without it
                         q = self.pedestrians[v.hailer]
-                        q.hail, q.hail_state, v.hailer = -1, 0, -1
+                        q.hail, q.hail_state, q.courier, v.hailer = -1, 0, -1, -1
                     v.kerb_stop, v.kerb_wait = None, 0.0
         for p, sp in zip(movers, ped_v):
             self._walk(p, sp, dt, t + dt)
@@ -612,6 +629,9 @@ class TrafficModel:
                 d = self._doors[p.door]
                 p.indoor, p.door_t = 3, 0.0
                 p.forward = random.Random(p.id * 7919 + int((t + dt) * 20)).random() < 0.5
+                w = self.vehicles[p.courier] if 0 <= p.courier < len(self.vehicles) else None
+                if w is not None and w.hailer == p.id and w.kerb_side is not None:
+                    p.forward = w.kerb_side[1] >= d[1]          # a courier: back towards its vehicle
                 p.s = d[1] if p.forward else self.net.walkways.edges[d[0]]["s"][-1] - d[1]
                 p.waiting, p.detour, p.detour_goal, p.blocked_since = False, 0.0, 0.0, None
         for f in self._companions.values():
@@ -1246,6 +1266,32 @@ class TrafficModel:
                 return                                              # no room to come back in after it
         v.passing, v.over_goal, v.stuck = lead.id, ln.width, 0.0
 
+    def _courier(self, v: Vehicle, t: float) -> None:
+        """A delivery vehicle standing at the kerb: its courier gets out onto the sidewalk beside it
+        (after HAIL_BOARD) when a door is within COURIER_REACH along it and takes the parcel there;
+        back at the kerb, it gets in (then the vehicle drives on)."""
+        if v.passenger >= 0 and not v.delivered and v.kerb_wait >= HAIL_BOARD and v.kerb_side is not None:
+            k, s0 = v.kerb_side
+            v.delivered = True
+            doors = [d for d in self._edge_doors.get(k, []) if abs(self._doors[d][1] - s0) <= COURIER_REACH]
+            if not doors:
+                return                                      # nowhere to take it: unloading only
+            d = min(doors, key=lambda q: abs(self._doors[q][1] - s0))
+            p = self.pedestrians[v.passenger]
+            p.aboard, p.edge, p.forward = -1, k, self._doors[d][1] >= s0
+            p.s = s0 if p.forward else self.net.walkways.edges[k]["s"][-1] - s0
+            p.waiting, p.detour, p.detour_goal, p.blocked_since = False, 0.0, 0.0, None
+            p.door, p.bus_stop, p.pause_s, p.jay, p.jay_state = d, -1, -1.0, -1, 0
+            p.v, p.yaw_rate = 0.0, 0.0
+            p.pose, p.z = self._ped_pose(p), self._ped_z(p)
+            v.passenger, v.hailer = -1, p.id                # (it waits for it to come back)
+        elif v.hailer >= 0:
+            p = self.pedestrians[v.hailer]
+            if p.hail_state == 2 and p.hail_t >= HAIL_BOARD:
+                p.aboard, p.hail, p.hail_state, p.v = v.id, -1, 0, 0.0
+                v.passenger, v.hailer = p.id, -1
+                v.kerb_dwell = v.kerb_wait + HAIL_BOARD
+
     def _taxi_passengers(self, v: Vehicle, t: float) -> None:
         """A taxi standing at the kerb: its passenger gets out (after HAIL_BOARD) onto the sidewalk
         beside it; the one who hailed it, waiting at the kerb, gets in."""
@@ -1285,6 +1331,9 @@ class TrafficModel:
             v.kerb_dwell = v.rng.uniform(*(TAXI_DWELL if taxi else DELIVERY_DWELL))
             if taxi:
                 self._taxi_stop(v)
+            elif v.passenger >= 0:                          # its courier gets out there
+                x, y, yaw = ln.pose(v.kerb_stop)
+                v.kerb_side, v.delivered = self._sidewalk_near(x, y, yaw), False
 
     def _taxi_stop(self, v: Vehicle) -> None:
         """A taxi's kerb stop: with a passenger, where it gets out; empty, for someone walking the
@@ -1840,9 +1889,13 @@ class TrafficModel:
         if f >= 1.0:
             if p.indoor == 1:                                 # in
                 p.indoor, p.v, p.yaw_rate = 2, 0.0, 0.0
-                p.out_at = t + random.Random(p.id * 104729 + int(t * 20)).uniform(*INSIDE)
+                p.out_at = t + random.Random(p.id * 104729 + int(t * 20)).uniform(
+                    *(COURIER_INSIDE if p.courier >= 0 else INSIDE))
             else:                                             # back on the walking line
                 p.indoor, p.door, p.v = 0, -1, p.v_des
+                w = self.vehicles[p.courier] if 0 <= p.courier < len(self.vehicles) else None
+                if w is not None and w.hailer == p.id:        # a courier: back to the kerb beside its vehicle
+                    p.hail, p.hail_state, p.hail_t = w.id, 1, 0.0
 
     def _stop_s(self, p: Pedestrian, k: int = -1) -> float:
         """The arc length (in its walking direction) of bus stop ``k`` (default: its own) on its edge."""
@@ -1924,6 +1977,8 @@ class TrafficModel:
     def _activity(self, p: Pedestrian) -> int:
         """What a pedestrian does (for the GUI): 1 stopped alone on the sidewalk (a look at the phone),
         2 stopped with the one beside it (talking), 0 else."""
+        if p.courier >= 0 and p.door >= 0 and p.indoor in (0, 1):
+            return 3                                        # a courier with a parcel on the way to the door
         if p.paused_at is None:
             return 0
         return 2 if p.lead >= 0 or p.id in self._companions else 1

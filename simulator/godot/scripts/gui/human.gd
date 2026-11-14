@@ -205,6 +205,14 @@ static func phone(sk: Skeleton3D) -> void:
 	sk.set_bone_pose_rotation(4, Quaternion(Vector3.BACK, -0.4))            # head
 
 
+## Carrying a box in both arms: the upper arms forward, the forearms level under it (after `pose`).
+static func carry(sk: Skeleton3D) -> void:
+	sk.set_bone_pose_rotation(9, Quaternion(Vector3.BACK, 0.45))            # upper_arm_l
+	sk.set_bone_pose_rotation(11, Quaternion(Vector3.BACK, 0.45))           # upper_arm_r
+	sk.set_bone_pose_rotation(10, Quaternion(Vector3.BACK, 1.1))            # forearm_l
+	sk.set_bone_pose_rotation(12, Quaternion(Vector3.BACK, 1.1))            # forearm_r
+
+
 ## The walk: `swing` [rad] of the hips (left forward when positive), the knees' bend of the
 ## swinging leg, the arms opposite, the elbows a little bent.
 static func pose(sk: Skeleton3D, swing: float, knee_l: float, knee_r: float, elbow_l: float, elbow_r: float) -> void:

@@ -234,12 +234,13 @@ def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     a = m.agents()
     assert [v["id"] for v in a.vehicles] == list(range(20)) and len(a.pedestrians) == 30
     o = m.objects()
-    assert o["classification"][20:].tolist() == [int(ObjectClass.BICYCLE if p.bike else ObjectClass.PEDESTRIAN)
-                                                 for p in m.pedestrians]
-    assert np.allclose(o["z"][20:], f.pedestrians[:, 4] + o["height"][20:] / 2)
+    out = [p for p in m.pedestrians if not p.hidden]          # (couriers aboard their vehicles are not)
+    assert len(out) < 30 and o["classification"][20:].tolist() == [
+        int(ObjectClass.BICYCLE if p.bike else ObjectClass.PEDESTRIAN) for p in out]
+    assert np.allclose(o["z"][20:], f.pedestrians[[p.id for p in out], 4] + o["height"][20:] / 2)
     scene = SimulationScene(initial_pose=Pose2D(), goal_pose=Pose2D())
     gt = scene_objects(scene, Header(stamp=5), m)
-    assert list(gt.object_id) == [TRAFFIC_ID_OFFSET + k for k in range(50)]
+    assert list(gt.object_id) == [TRAFFIC_ID_OFFSET + k for k in list(range(20)) + [20 + p.id for p in out]]
     g = gf.traffic_poses(f)
     assert g["v"][0][0] == f.vehicles[0, 0] and g["v"][0][1] == -f.vehicles[0, 1]
     assert len(g["p"][0]) == 6 and set(g["signals"]) == set(f.signals)
@@ -916,3 +917,43 @@ def test_a_pedestrian_crosses_a_quiet_street_mid_block_and_waits_while_a_car_com
         assert _box(car).distance(np.array([p.pose[:2]]))[0] > 0.25
     assert states[:4] == [1, 2, 3, 0], states
     assert on_road and p.edge == k2
+
+
+def test_a_courier_takes_a_parcel_to_a_door_and_comes_back_to_the_standing_vehicle(monkeypatch):
+    """Each delivery vehicle has a courier aboard (one of the people). At a kerb stop with a door
+    within COURIER_REACH along the sidewalk beside it, the courier gets out, carries the parcel to
+    the door (activity 3), is inside for a while, comes back to the kerb and gets in; the vehicle
+    stands at the kerb all that time, then drives on."""
+    import doraware.simulation.traffic.model as tm
+    monkeypatch.setattr(tm, "DELIVERY_STOP_P", 1.0)
+    n = _net()
+    doors = []
+    for e in n.walkways.edges:                                    # a door beside the middle of each sidewalk
+        if e["kind"] != "sidewalk" or e["s"][-1] < 20.0:
+            continue
+        mid = e["points"][len(e["points"]) // 2]
+        d = e["points"][-1] - e["points"][0]
+        out = np.array([d[1], -d[0]]) / np.hypot(*d)
+        door = mid + out * 3.0
+        doors.append((float(door[0]), float(door[1]), float(-out[0]), float(-out[1])))
+    n.walkways.doors = doors
+    m = TrafficModel(n, 40, 60, 2)
+    trucks = {v.id: v for v in m.vehicles if v.kind in tm.DELIVERY_KINDS}
+    couriers = {p.courier: p for p in m.pedestrians if p.courier >= 0}
+    assert trucks and set(couriers) == set(trucks)
+    assert all(p.hidden and trucks[c].passenger == p.id for c, p in couriers.items())
+    seen: dict = {c: [] for c in couriers}
+    for _ in range(int(240 / DT)):
+        m.step(DT)
+        acts = m.frame(False).pedestrians[:, 5]
+        for c, p in couriers.items():
+            v = trucks[c]
+            phase = ("aboard" if p.aboard == c else "inside" if p.indoor == 2 else
+                     "to door" if acts[p.id] == 3 else "back" if p.hail == c else "out")
+            if not seen[c] or seen[c][-1] != phase:
+                seen[c].append(phase)
+            if phase != "aboard" and p.courier == c:
+                assert v.v < 0.05 and v.kerb_wait > 0.0               # its vehicle waits at the kerb
+    cycles = [s for s in seen.values() if "inside" in s and s.index("to door") < s.index("inside")
+              and "aboard" in s[s.index("inside"):]]
+    assert cycles, seen

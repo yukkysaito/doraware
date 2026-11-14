@@ -127,8 +127,11 @@ func _process(delta: float) -> void:
 			0.15 + 0.35 * maxf(-sw, 0.0), 0.15 + 0.35 * maxf(sw, 0.0))                  # elbows bent more forward
 		var activity := int(prow[j][5]) if prow[j].size() > 5 else 0
 		p.phone.visible = activity == 1
+		p.parcel.visible = activity == 3
 		if activity == 1:                                  # stopped, a look at the phone: held up, head bent
 			Human.phone(p.skeleton)
+		elif activity == 3:                                # a courier carrying a parcel in both arms
+			Human.carry(p.skeleton)
 		# the stance leg is straight at the swing angle: the hips drop by its length x (1 - cos), so
 		# that foot stays on the ground
 		p.body.position.y = -0.9 * float(p.get("scale", 1.0)) * (1.0 - cos(sw))
@@ -681,7 +684,14 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 	var phone := _mi(at.call("forearm_r"), _meshes["phone"], _mat("phone", Color(0.04, 0.04, 0.05), 0.2, 0.3),
 		Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0.03, -0.3, 0.0)))
 	phone.visible = false
-	return {"skeleton": sk, "body": root, "phone": phone, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
+	if not _meshes.has("parcel"):                       # a cardboard box (a courier's parcel)
+		var bx := BoxMesh.new()
+		bx.size = Vector3(0.32, 0.24, 0.36)
+		_meshes["parcel"] = bx
+	var parcel := _mi(at.call("chest"), _meshes["parcel"], _mat("parcel", Color(0.62, 0.45, 0.27), 0.9),
+		Transform3D(Basis(), Vector3(0.3, -0.12, 0.0)))
+	parcel.visible = false
+	return {"skeleton": sk, "body": root, "phone": phone, "parcel": parcel, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
 		"lift": 0.0, "scale": s}
 
 
