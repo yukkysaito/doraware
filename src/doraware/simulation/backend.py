@@ -59,7 +59,8 @@ class TrafficFrame:
     centres on the ground: ``vehicles`` rows (x, y, yaw, speed, lights: bit 0 brake,
     bits 1-2 turn indicator 1 left / 2 right, z: the height of the road under it, 0 but on a
     city model's lane graph), ``pedestrians`` rows (x, y, yaw, speed,
-    z: the height of the ground under it, e.g. a raised sidewalk),
+    z: the height of the ground under it, e.g. a raised sidewalk, activity for the GUI: 0 walking or
+    waiting, 1 stopped alone looking at the phone, 2 stopped talking; optional, 0 if left out),
     ``signals`` group -> (vehicle state, pedestrian state) (traffic/network.py codes)."""
     vehicles: np.ndarray
     pedestrians: np.ndarray

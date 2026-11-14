@@ -267,13 +267,17 @@ def reset_request(scene: SimulationScene, actuator: Dict, physics_hz: float, see
 # ------------------------------------------------------------------ traffic
 def traffic_poses(frame, signals: bool = True) -> Dict:
     """A ``TrafficFrame`` (map) -> Godot ``{"v": [[X, Z, rot_y, speed, lights, Y], ...],
-    "p": [[X, Z, rot_y, speed, Y], ...], "signals": {group: [vehicle, pedestrian]}}``
-    (``signals`` only if asked for)."""
+    "p": [[X, Z, rot_y, speed, Y, activity], ...], "signals": {group: [vehicle, pedestrian]}}``
+    (``signals`` only if asked for; a pedestrian row without its activity gets 0)."""
     def rows(a, extra):
         a = np.asarray(a, float).reshape(-1, 3 + extra)
         out = np.column_stack([a[:, 0], -a[:, 1], [_wrap(y) for y in a[:, 2]], a[:, 3:]])
         return [[float(v) for v in r] for r in out]
-    msg = {"v": rows(frame.vehicles, 3), "p": rows(frame.pedestrians, 2)}
+    peds = np.asarray(frame.pedestrians, float)
+    peds = peds.reshape(-1, peds.shape[-1] if peds.size else 6)
+    if peds.shape[1] == 5:
+        peds = np.column_stack([peds, np.zeros(len(peds))])
+    msg = {"v": rows(frame.vehicles, 3), "p": rows(peds, 3)}
     if signals:
         msg["signals"] = {g: [int(a), int(b)] for g, (a, b) in frame.signals.items()}
     return msg

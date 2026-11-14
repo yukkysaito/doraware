@@ -3,10 +3,10 @@
 ## the end of its physics steps; every step moves them linearly towards those poses
 ## (like the actors, before Jolt integrates the step), so a state at time T shows the
 ## traffic at T. Contacts with the ego vehicle count as collisions (group "actor").
-## Rows (Godot frame): vehicles [X, Z, rot_y, speed, lights, Y], pedestrians [X, Z, rot_y, speed, Y]
+## Rows (Godot frame): vehicles [X, Z, rot_y, speed, lights, Y], pedestrians [X, Z, rot_y, speed, Y, activity]
 ## (Y: the road under a vehicle (a city model's lane graph), the ground under a pedestrian, e.g. a
 ## raised sidewalk; below HIDDEN_BELOW: aboard a bus,
-## the body out of the way under the ground).
+## the body out of the way under the ground; activity: for the GUI, 1 a look at the phone, 2 talking).
 extends Node3D
 
 var vehicles: Array[AnimatableBody3D] = []

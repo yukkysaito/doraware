@@ -197,6 +197,14 @@ static func skeleton(parent: Node3D) -> Skeleton3D:
 	return sk
 
 
+## Standing with a phone: the right arm held forward and the forearm up in front of the chest,
+## the head bent to it (after `pose`).
+static func phone(sk: Skeleton3D) -> void:
+	sk.set_bone_pose_rotation(11, Quaternion(Vector3.BACK, 0.3) * Quaternion(Vector3.RIGHT, 0.45))    # upper_arm_r
+	sk.set_bone_pose_rotation(12, Quaternion(Vector3.BACK, 1.3))            # forearm_r
+	sk.set_bone_pose_rotation(4, Quaternion(Vector3.BACK, -0.4))            # head
+
+
 ## The walk: `swing` [rad] of the hips (left forward when positive), the knees' bend of the
 ## swinging leg, the arms opposite, the elbows a little bent.
 static func pose(sk: Skeleton3D, swing: float, knee_l: float, knee_r: float, elbow_l: float, elbow_r: float) -> void:

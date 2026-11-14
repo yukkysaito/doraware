@@ -1782,9 +1782,16 @@ class TrafficModel:
         lanes = self.net.lanes
         veh = np.array([[*v.pose, v.v, (1 if v.a < -0.6 or v.v < 0.05 else 0) | (v.indicator << 1), lanes[v.lane].z_at(v.s)]
                         for v in self.vehicles], dtype=float).reshape(-1, 6)
-        ped = np.array([[*p.pose, p.v, HIDDEN_Z if p.hidden else p.z] for p in self.pedestrians],
-                       dtype=float).reshape(-1, 5)
+        ped = np.array([[*p.pose, p.v, HIDDEN_Z if p.hidden else p.z, self._activity(p)] for p in self.pedestrians],
+                       dtype=float).reshape(-1, 6)
         return TrafficFrame(veh, ped, self.signal_states() if signals else {})
+
+    def _activity(self, p: Pedestrian) -> int:
+        """What a pedestrian does (for the GUI): 1 stopped alone on the sidewalk (a look at the phone),
+        2 stopped with the one beside it (talking), 0 else."""
+        if p.paused_at is None:
+            return 0
+        return 2 if p.lead >= 0 or p.id in self._companions else 1
 
     def agents(self) -> TrafficAgents:
         return TrafficAgents(

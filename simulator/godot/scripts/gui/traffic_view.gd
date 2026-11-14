@@ -125,6 +125,10 @@ func _process(delta: float) -> void:
 			continue                                        # far away: walks on, not re-posed
 		Human.pose(p.skeleton, sw, 0.9 * maxf(c, 0.0) * p.amp, 0.9 * maxf(-c, 0.0) * p.amp,  # the swinging knee bends
 			0.15 + 0.35 * maxf(-sw, 0.0), 0.15 + 0.35 * maxf(sw, 0.0))                  # elbows bent more forward
+		var activity := int(prow[j][5]) if prow[j].size() > 5 else 0
+		p.phone.visible = activity == 1
+		if activity == 1:                                  # stopped, a look at the phone: held up, head bent
+			Human.phone(p.skeleton)
 		# the stance leg is straight at the swing angle: the hips drop by its length x (1 - cos), so
 		# that foot stays on the ground
 		p.body.position.y = -0.9 * float(p.get("scale", 1.0)) * (1.0 - cos(sw))
@@ -670,7 +674,14 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		_mi(chest, _capsule(0.1, 0.2), pm, Transform3D(Basis().scaled(Vector3(0.35, 1.0, 0.95)), Vector3(-0.235, -0.06, 0)))
 	if rain and look % 10 < UMBRELLA_SHARE:
 		_umbrella(at.call("chest"), look)
-	return {"skeleton": sk, "body": root, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
+	if not _meshes.has("phone"):                        # a smartphone in the right hand (shown when stopped)
+		var ph := BoxMesh.new()
+		ph.size = Vector3(0.075, 0.15, 0.012)
+		_meshes["phone"] = ph
+	var phone := _mi(at.call("forearm_r"), _meshes["phone"], _mat("phone", Color(0.04, 0.04, 0.05), 0.2, 0.3),
+		Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3(0.03, -0.3, 0.0)))
+	phone.visible = false
+	return {"skeleton": sk, "body": root, "phone": phone, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
 		"lift": 0.0, "scale": s}
 
 

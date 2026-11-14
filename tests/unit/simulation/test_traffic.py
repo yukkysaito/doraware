@@ -230,7 +230,7 @@ def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     for v in m.vehicles:
         assert ego.distance(np.array([v.pose[:2]]))[0] > 15.0
     f = m.frame()
-    assert f.vehicles.shape == (20, 6) and np.all(f.vehicles[:, 5] == 0.0) and f.pedestrians.shape == (30, 5) and f.signals
+    assert f.vehicles.shape == (20, 6) and np.all(f.vehicles[:, 5] == 0.0) and f.pedestrians.shape == (30, 6) and f.signals
     a = m.agents()
     assert [v["id"] for v in a.vehicles] == list(range(20)) and len(a.pedestrians) == 30
     o = m.objects()
@@ -242,7 +242,9 @@ def test_spawning_keeps_clear_of_the_ego_and_outputs_match(net):
     assert list(gt.object_id) == [TRAFFIC_ID_OFFSET + k for k in range(50)]
     g = gf.traffic_poses(f)
     assert g["v"][0][0] == f.vehicles[0, 0] and g["v"][0][1] == -f.vehicles[0, 1]
-    assert len(g["p"][0]) == 5 and set(g["signals"]) == set(f.signals)
+    assert len(g["p"][0]) == 6 and set(g["signals"]) == set(f.signals)
+    old = gf.traffic_poses(type(f)(f.vehicles, f.pedestrians[:, :5], {}))      # rows without the activity: 0
+    assert all(len(r) == 6 and r[5] == 0.0 for r in old["p"])
     assert "signals" not in gf.traffic_poses(f, signals=False)
     ids, states = m.lights()                                  # every stop line's light (TrafficLightState)
     assert len(ids) == sum(1 for ln in net.lanes if ln.kind == "road" and ln.group)
@@ -796,6 +798,15 @@ def test_people_stop_on_the_sidewalk_for_a_while_and_a_pair_turns_to_talk(net):
                 assert abs(np.hypot(*d) - 0.6) < 1e-6 and np.dot(d, [math.cos(q.pose[2]), math.sin(q.pose[2])]) > 0.59
     assert 8.0 - 2 * DT <= stood <= 8.0 + 2 * DT
     assert q.pause_s == -1.0 and q.s > 7.0 and q.face == 0.0
+    m._companions = {}                                           # alone: a look at the phone (activity 1)
+    f.lead, q.pause_s, q.pause_for, q.paused_at = -1, q.s + 1.0, 5.0, None
+    acts = set()
+    for _ in range(int(4 / DT)):
+        m.step(DT)
+        acts.add(int(m.frame(False).pedestrians[q.id][5]))
+    assert acts == {0, 1}
+    rows = gf.traffic_poses(m.frame(False))["p"]
+    assert all(len(r) == 6 for r in rows)
 
 
 def test_drivers_differ_and_a_queue_at_a_light_moves_off_one_after_another(net):
