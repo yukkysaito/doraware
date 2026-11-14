@@ -205,6 +205,16 @@ static func phone(sk: Skeleton3D) -> void:
 	sk.set_bone_pose_rotation(4, Quaternion(Vector3.BACK, -0.4))            # head
 
 
+## Standing: the head turns slowly to look about now and then, the weight shifts from one leg to
+## the other (after `pose`; `t` [s] its own clock).
+static func idle(sk: Skeleton3D, t: float) -> void:
+	var look := sin(t * 0.37) * 0.6 * clampf(sin(t * 0.11) * 2.0, 0.0, 1.0)   # [rad] looks about at times
+	sk.set_bone_pose_rotation(4, Quaternion(Vector3.UP, look))               # head
+	var sway := sin(t * 0.23) * 0.04
+	sk.set_bone_pose_rotation(0, Quaternion(Vector3.RIGHT, sway))            # hips
+	sk.set_bone_pose_rotation(2, Quaternion(Vector3.RIGHT, -sway * 0.7))     # chest (upright)
+
+
 ## Holding the hand of the one beside it (a child and a grown-up): that arm out sideways to it,
 ## a child's raised more (to the grown-up's hand), the elbow a little bent (after `pose`).
 static func hold(sk: Skeleton3D, left: bool, child: bool) -> void:
@@ -227,6 +237,8 @@ static func carry(sk: Skeleton3D) -> void:
 ## swinging leg, the arms opposite, the elbows a little bent.
 static func pose(sk: Skeleton3D, swing: float, knee_l: float, knee_r: float, elbow_l: float, elbow_r: float) -> void:
 	# bone indices: their order in BONES (skeleton() adds them so)
+	for b in [0, 2, 4]:                                                     # hips, chest, head upright
+		sk.set_bone_pose_rotation(b, Quaternion.IDENTITY)                   # (the idle / phone poses turn them)
 	sk.set_bone_pose_rotation(5, Quaternion(Vector3.BACK, swing))           # thigh_l
 	sk.set_bone_pose_rotation(7, Quaternion(Vector3.BACK, -swing))          # thigh_r
 	sk.set_bone_pose_rotation(6, Quaternion(Vector3.BACK, -knee_l))         # shin_l

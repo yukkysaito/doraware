@@ -140,6 +140,8 @@ func _process(delta: float) -> void:
 			Human.hold(p.skeleton, p.hold == "l", bool(p.child))
 		p.phone.visible = activity == 1
 		p.parcel.visible = activity == 3
+		if activity == 0 and speed < 0.05:                 # standing (a light, a bus): looks about, shifts its weight
+			Human.idle(p.skeleton, _blink + float(p.phase))
 		if activity == 1:                                  # stopped, a look at the phone: held up, head bent
 			Human.phone(p.skeleton)
 		elif activity == 3:                                # a courier carrying a parcel in both arms
