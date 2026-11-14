@@ -771,6 +771,11 @@ def test_some_people_walk_in_pairs_side_by_side_and_do_all_things_together(net):
             if net.walkways.edges[q.edge]["kind"] == "crosswalk" and not q.waiting:
                 crossed.add(q.id)
     assert crossed                                                    # crossing the street together
+    spec = {d["id"]: d for d in m.agents().pedestrians}               # for the GUI (hand in hand)
+    for q, f in pairs:
+        assert spec[q.id]["beside"] == f.id and spec[q.id]["beside_left"]
+        assert spec[f.id]["beside"] == q.id and not spec[f.id]["beside_left"]
+    assert all("beside" not in d for d in spec.values() if d["id"] not in {x.id for pr in pairs for x in pr})
 
 
 def _long_sidewalk(n):

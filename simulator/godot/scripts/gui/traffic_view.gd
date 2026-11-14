@@ -61,6 +61,16 @@ func build(t: Node, at_night := false, models: Dictionary = {}, raining := false
 			headlight(t.vehicles[i], Vector3(float(spec.length) / 2.0 + 0.1, 0.7, 0.0), 40.0, 14.0, false)
 	for j in t.pedestrians.size():
 		_peds.append(_person(t.pedestrians[j], t.pedestrian_specs[j]))
+	for j in _peds.size():                               # a child and a grown-up side by side: hand in hand
+		var sp: Dictionary = t.pedestrian_specs[j]
+		var k := int(sp.get("beside", -1))
+		if k < 0 or k >= _peds.size() or bool(sp.get("bike", false)):
+			continue
+		var h := float(sp.get("height", 1.7))
+		var hk := float(t.pedestrian_specs[k].get("height", 1.7))
+		if (h < CHILD_HEIGHT) != (hk < CHILD_HEIGHT):
+			_peds[j]["hold"] = "l" if bool(sp.get("beside_left", false)) else "r"
+			_peds[j]["child"] = h < CHILD_HEIGHT
 
 
 func _process(delta: float) -> void:
@@ -126,6 +136,8 @@ func _process(delta: float) -> void:
 		Human.pose(p.skeleton, sw, 0.9 * maxf(c, 0.0) * p.amp, 0.9 * maxf(-c, 0.0) * p.amp,  # the swinging knee bends
 			0.15 + 0.35 * maxf(-sw, 0.0), 0.15 + 0.35 * maxf(sw, 0.0))                  # elbows bent more forward
 		var activity := int(prow[j][5]) if prow[j].size() > 5 else 0
+		if p.has("hold") and activity != 3:                # holding the other one's hand
+			Human.hold(p.skeleton, p.hold == "l", bool(p.child))
 		p.phone.visible = activity == 1
 		p.parcel.visible = activity == 3
 		if activity == 1:                                  # stopped, a look at the phone: held up, head bent

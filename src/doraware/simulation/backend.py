@@ -72,7 +72,8 @@ class TrafficFrame:
 class TrafficAgents:
     """The traffic of a reset: one dict per vehicle (``id``, ``kind``, ``cls``,
     ``length``, ``width``, ``height``, ``color``) and pedestrian (``id``, ``height``,
-    ``look``), and their first poses. The backend simulates them as kinematic bodies
+    ``look``, ``bike``; for one of a pair ``beside``: the other's id, ``beside_left``: it walks
+    on its left), and their first poses. The backend simulates them as kinematic bodies
     moved to each step's poses; contacts with them count as collisions."""
     vehicles: List[Dict]
     pedestrians: List[Dict]

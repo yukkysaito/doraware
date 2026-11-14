@@ -205,6 +205,16 @@ static func phone(sk: Skeleton3D) -> void:
 	sk.set_bone_pose_rotation(4, Quaternion(Vector3.BACK, -0.4))            # head
 
 
+## Holding the hand of the one beside it (a child and a grown-up): that arm out sideways to it,
+## a child's raised more (to the grown-up's hand), the elbow a little bent (after `pose`).
+static func hold(sk: Skeleton3D, left: bool, child: bool) -> void:
+	var out := 0.75 if child else 0.22                                     # [rad] sideways
+	var bone := 9 if left else 11                                          # upper_arm_l / _r
+	sk.set_bone_pose_rotation(bone, Quaternion(Vector3.RIGHT, out if left else -out)
+		* Quaternion(Vector3.BACK, 0.15))
+	sk.set_bone_pose_rotation(bone + 1, Quaternion(Vector3.BACK, 0.25))     # forearm
+
+
 ## Carrying a box in both arms: the upper arms forward, the forearms level under it (after `pose`).
 static func carry(sk: Skeleton3D) -> void:
 	sk.set_bone_pose_rotation(9, Quaternion(Vector3.BACK, 0.45))            # upper_arm_l

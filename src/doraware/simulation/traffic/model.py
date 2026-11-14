@@ -1986,11 +1986,20 @@ class TrafficModel:
             return 0
         return 2 if p.lead >= 0 or p.id in self._companions else 1
 
+    def _pair_spec(self, p: Pedestrian) -> dict:
+        """For the GUI: the one it walks beside (``beside``, its id) and whether that one is on its
+        left (``beside_left``: the leader's companion walks on its left); nothing if alone."""
+        if p.lead >= 0:
+            return {"beside": p.lead, "beside_left": False}
+        f = self._companions.get(p.id)
+        return {} if f is None else {"beside": f.id, "beside_left": True}
+
     def agents(self) -> TrafficAgents:
         return TrafficAgents(
             [{"id": v.id, "kind": v.kind, "cls": v.cls, "length": v.length, "width": v.width, "height": v.height,
               "color": v.color} for v in self.vehicles],
-            [{"id": p.id, "height": round(p.height, 3), "look": p.look, "bike": p.bike} for p in self.pedestrians],
+            [{"id": p.id, "height": round(p.height, 3), "look": p.look, "bike": p.bike, **self._pair_spec(p)}
+             for p in self.pedestrians],
             self.frame())
 
     def lights(self) -> Tuple[np.ndarray, np.ndarray]:
