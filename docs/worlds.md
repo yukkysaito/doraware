@@ -184,7 +184,11 @@ lamps off. The town parking scenarios place their own instead.
   off and pick up at the kerb: on a fifth of the kerb lanes they enter that are at least 50 m long
   and have no bus stop, they stop mid-block (20 m past the lane's start to 25 m before its end) for
   8-15 s, pulled over to the kerb with their hazard lights on (the kerb-side indicator on the way
-  in, the other on the way out); the traffic behind waits or passes them in a lane beside.
+  in, the other on the way out); the traffic behind waits or passes them in a lane beside. An empty
+  taxi stops only for someone walking the sidewalk there towards the stop (3-40 m before it, on
+  their own), who hails it: walks up to the kerb beside it, waits turned to the road, gets in (out
+  of the world while aboard, like a bus passenger) and gets out at the taxi's next stop onto the
+  sidewalk beside it; the taxi waits 20 s longer at most for someone not there yet.
   Deliveries stop the same way: trucks, kei trucks and one-box vans on 12 % of those kerb lanes, for
   30-90 s of unloading (on a short block the queue behind one can reach back into the junction
   before; the traffic there keeps the junction clear and waits). On a

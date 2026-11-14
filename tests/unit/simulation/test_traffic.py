@@ -400,17 +400,21 @@ def test_road_cyclists_ride_at_the_kerb_at_a_cycling_speed_and_cars_pass_them(ne
     assert passed > 0, "no car passed a road cyclist"
 
 
-def test_taxis_stop_at_the_kerb_mid_block_with_their_hazards_on_and_move_on(net, monkeypatch):
-    """A taxi stops on some of the kerb lanes it enters: mid-block, pulled over to the kerb
-    with its hazard lights on, for TAXI_DWELL; then it pulls out again and drives on."""
-    from doraware.simulation.traffic.model import TAXI_BEFORE, TAXI_DWELL, TAXI_FROM, TAXI_PULL
+def test_taxis_pick_people_up_at_the_kerb_and_set_them_down_at_another_stop(net, monkeypatch):
+    """An empty taxi stops on a kerb lane only for someone walking the sidewalk there towards the
+    stop, who hails it: walks up to the kerb beside it and waits there, turned to the road; at the
+    taxi standing at the kerb (pulled over, its hazards on) gets in after HAIL_BOARD and is out of
+    the world while aboard; it gets out at the taxi's next stop, onto the sidewalk beside it. The
+    taxi waits HAIL_LATE at most for someone not there yet."""
+    from doraware.simulation.traffic.model import HAIL_BOARD, HAIL_LATE, TAXI_BEFORE, TAXI_DWELL, TAXI_FROM, TAXI_PULL
     import doraware.simulation.traffic.model as tm
     monkeypatch.setattr(tm, "TAXI_STOP_P", 1.0)       # every lane they can: the stops themselves are checked
-    m = TrafficModel(net, 60, 0, 2)
+    m = TrafficModel(net, 50, 120, 2)
     taxis = [v for v in m.vehicles if v.kind == "taxi"]
     assert taxis
     standing: dict = {}
-    stops = []
+    stops, events = [], []
+    aboard = {v.id: -1 for v in taxis}
     for _ in range(int(240 / DT)):
         m.step(DT)
         for v in taxis:
@@ -425,8 +429,25 @@ def test_taxis_stop_at_the_kerb_mid_block_with_their_hazards_on_and_move_on(net,
                 standing[v.id] = standing.get(v.id, 0.0) + DT
             elif v.id in standing:
                 stops.append(standing.pop(v.id))
-    assert len(stops) >= 2, stops
-    assert all(TAXI_DWELL[0] - 2 * DT <= d <= TAXI_DWELL[1] + 2 * DT for d in stops), stops
+            if v.passenger != aboard[v.id]:                             # someone in or out: at the kerb
+                assert v.kerb_wait >= HAIL_BOARD - 1e-9 and v.v < 0.05
+                if v.passenger >= 0:
+                    events.append("in")
+                else:
+                    q = m.pedestrians[aboard[v.id]]
+                    assert not q.hidden and q.edge == v.kerb_side[0]
+                    assert math.hypot(q.pose[0] - v.pose[0], q.pose[1] - v.pose[1]) < 8.0
+                    events.append("out")
+                aboard[v.id] = v.passenger
+            if v.passenger >= 0:
+                assert m.pedestrians[v.passenger].hidden
+            if v.hailer >= 0:
+                q = m.pedestrians[v.hailer]
+                assert q.hail == v.id and not q.bike and q.lead < 0
+                if q.hail_state == 2:
+                    assert q.v == 0.0
+    assert "in" in events and "out" in events and stops, (events, stops)
+    assert all(HAIL_BOARD - 2 * DT <= d <= TAXI_DWELL[1] + HAIL_LATE + 2 * DT for d in stops), stops
     assert all(v.pull == 0.0 or v.kerb_stop is not None or v.v > 0.0 for v in taxis)
 
 

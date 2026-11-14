@@ -40,7 +40,11 @@ snapshot, then all moves (so the vehicles' order does not matter).
 * taxis drop off and pick up at the kerb: on entering a kerb lane long enough (no bus stops),
   ``TAXI_STOP_P`` of the time a taxi stops mid-block for ``TAXI_DWELL``, pulled over to the kerb
   with its hazard lights on (its kerb-side indicator on the way in); the traffic behind waits or
-  passes it like any stopped vehicle;
+  passes it like any stopped vehicle. An empty taxi stops only for someone walking the sidewalk
+  beside the stop towards it (``HAIL_REACH`` before it; alone, not busy), who hails it: walks up to
+  the kerb there, waits turned to the road, gets in (``HAIL_BOARD``; aboard, out of the world like a
+  bus passenger) and gets out at the taxi's next kerb stop onto the sidewalk beside it; the taxi
+  waits ``HAIL_LATE`` longer at most for its passenger;
 * deliveries: trucks, kei trucks and one-box vans stop at the kerb the same way
   (``DELIVERY_STOP_P`` of the kerb lanes they can) for ``DELIVERY_DWELL`` (unloading);
 * road cyclists (``ROAD_CYCLISTS`` of the vehicles, their own random stream): on the kerb
@@ -189,6 +193,12 @@ TAXI_FROM = 20.0          # [m] its middle stands this far past the lane's start
 TAXI_BEFORE = 25.0        # [m] ... and this far before its end (clear of the junctions' crosswalks)
 TAXI_PULL = 0.3           # [m] between its box and the lane's kerb edge when pulled over
 TAXI_PULL_RATE = 0.4      # [m/s] lateral speed pulling over and back
+HAIL_REACH = (3.0, 40.0)  # [m] an empty taxi's kerb stop: someone walking the sidewalk there this far before it
+                          # (alone, not busy) hails it: walks up to the kerb beside the stop, gets in, and gets out
+                          # at the taxi's next kerb stop; an empty taxi stops only for someone (no one: drives on)
+HAIL_SIDEWALK = 6.0       # [m] the sidewalk's walking line this close to the stop's kerb
+HAIL_LATE = 20.0          # [s] the taxi waits this much longer for its passenger (then drives on)
+HAIL_BOARD = 1.5          # [s] getting in or out
 DELIVERY_KINDS = ("truck", "kei_truck", "van")
 DELIVERY_STOP_P = 0.12    # a delivery vehicle stops at the kerb on this share of the kerb lanes it can
 AMBULANCE_FROM = 50      # with this many vehicles or more, one van is an ambulance (救急車: the GUI's beacons;
@@ -279,6 +289,9 @@ class Vehicle:
     kerb_wait: float = 0.0         # [s] taxi, delivery: standing there so far
     pull: float = 0.0              # [m] taxi, delivery: pulled over towards the kerb (>= 0)
     passing: int = -1              # the vehicle (id) it overtakes in the oncoming lane, -1: none
+    passenger: int = -1            # taxi: the pedestrian (id) aboard, -1: none
+    hailer: int = -1               # taxi: the pedestrian (id) it stops for, -1: none
+    kerb_side: Optional[Tuple[int, float]] = None   # taxi: the sidewalk edge and its s beside its stop
     over: float = 0.0              # [m] out towards the oncoming lane (>= 0)
     over_goal: float = 0.0
     stuck: float = 0.0             # [s] standing behind a standing taxi or bus
@@ -329,6 +342,9 @@ class Pedestrian:
     jay_t: float = 0.0             # [s] waiting there so far / [m] across so far
     jay_path: Optional[Tuple[float, float, float, float]] = None   # crossing: from (x, y) to (x, y)
     jay_fwd: bool = True           # the way it walks on along the other side
+    hail: int = -1                 # the taxi (id) it hailed, -1: none
+    hail_state: int = 0            # 1 walking up to the kerb beside its stop, 2 waiting there
+    hail_t: float = 0.0            # [s] waiting there so far
 
     @property
     def hidden(self) -> bool:
@@ -580,7 +596,13 @@ class TrafficModel:
                 v.dwell = 0.0
             if v.kerb_stop is not None and abs(v.kerb_stop - v.s) < BUS_STOP_GAP + 0.5 and v.v < 0.05:
                 v.kerb_wait += dt                    # at the kerb: passengers on or off, unloading
-                if v.kerb_wait >= v.kerb_dwell:
+                if v.kind == "taxi":
+                    self._taxi_passengers(v, t + dt)
+                late = v.hailer >= 0 and v.kerb_wait < v.kerb_dwell + HAIL_LATE    # waiting for its passenger
+                if v.kerb_wait >= v.kerb_dwell and not late:
+                    if v.hailer >= 0:                # did not come: on without it
+                        q = self.pedestrians[v.hailer]
+                        q.hail, q.hail_state, v.hailer = -1, 0, -1
                     v.kerb_stop, v.kerb_wait = None, 0.0
         for p, sp in zip(movers, ped_v):
             self._walk(p, sp, dt, t + dt)
@@ -594,6 +616,11 @@ class TrafficModel:
                 p.waiting, p.detour, p.detour_goal, p.blocked_since = False, 0.0, 0.0, None
         for f in self._companions.values():
             self._follow(f, dt)
+        for p in self.pedestrians:                   # a taxi no longer stopping for them: on
+            if p.hail >= 0:
+                w = self.vehicles[p.hail] if p.hail < len(self.vehicles) else None
+                if w is None or w.id != p.hail or w.hailer != p.id:
+                    p.hail, p.hail_state = -1, 0
         self.t = t + dt
 
     # ------------------------------------------------------------------ vehicles
@@ -1219,6 +1246,27 @@ class TrafficModel:
                 return                                              # no room to come back in after it
         v.passing, v.over_goal, v.stuck = lead.id, ln.width, 0.0
 
+    def _taxi_passengers(self, v: Vehicle, t: float) -> None:
+        """A taxi standing at the kerb: its passenger gets out (after HAIL_BOARD) onto the sidewalk
+        beside it; the one who hailed it, waiting at the kerb, gets in."""
+        if v.passenger >= 0 and v.kerb_wait >= HAIL_BOARD and v.kerb_side is not None:
+            p = self.pedestrians[v.passenger]
+            k, s0 = v.kerb_side
+            p.aboard, p.edge = -1, k
+            p.forward = random.Random(p.id * 7919 + int(t * 20)).random() < 0.5
+            p.s = s0 if p.forward else self.net.walkways.edges[k]["s"][-1] - s0
+            p.waiting, p.detour, p.detour_goal, p.blocked_since = False, 0.0, 0.0, None
+            p.v, p.yaw_rate = 0.0, 0.0
+            p.pose, p.z = self._ped_pose(p), self._ped_z(p)
+            v.passenger = -1
+            v.kerb_dwell = v.kerb_wait + HAIL_BOARD          # (the door shut, it drives on)
+        if v.hailer >= 0:
+            p = self.pedestrians[v.hailer]
+            if p.hail_state == 2 and p.hail_t >= HAIL_BOARD and v.kerb_wait >= HAIL_BOARD:
+                p.aboard, p.hail, p.hail_state, p.v = v.id, -1, 0, 0.0
+                v.passenger, v.hailer = p.id, -1
+                v.kerb_dwell = v.kerb_wait + HAIL_BOARD
+
     def _plan_kerb_stop(self, v: Vehicle) -> None:
         """A taxi or delivery vehicle entering a lane: on a kerb lane long enough without bus stops,
         stop mid-block (``TAXI_STOP_P`` / ``DELIVERY_STOP_P`` of the time) where it can brake
@@ -1235,6 +1283,62 @@ class TrafficModel:
         if lo < hi:
             v.kerb_stop = v.rng.uniform(lo, hi)
             v.kerb_dwell = v.rng.uniform(*(TAXI_DWELL if taxi else DELIVERY_DWELL))
+            if taxi:
+                self._taxi_stop(v)
+
+    def _taxi_stop(self, v: Vehicle) -> None:
+        """A taxi's kerb stop: with a passenger, where it gets out; empty, for someone walking the
+        sidewalk beside it towards the stop (HAIL_REACH before it) who hails it; else no stop."""
+        x, y, yaw = self.net.lanes[v.lane].pose(v.kerb_stop)
+        side = self._sidewalk_near(x, y, yaw)
+        v.kerb_side, v.hailer = side, -1                    # (one who hailed it before: see _release_hailers)
+        if side is None:
+            v.kerb_stop = None if v.passenger < 0 else v.kerb_stop
+            return
+        if v.passenger >= 0:
+            return
+        k, s0 = side
+        length = float(self.net.walkways.edges[k]["s"][-1])
+        best = None
+        for p in self.pedestrians:
+            if (p.edge != k or p.hidden or p.bike or p.lead >= 0 or p.id in self._companions or p.hail >= 0
+                    or p.bus_stop >= 0 or p.door >= 0 or p.at_bus_stop or p.jay_state or p.paused_at is not None
+                    or p.pause_s >= 0.0 or p.indoor):
+                continue
+            ahead = (s0 if p.forward else length - s0) - p.s
+            if HAIL_REACH[0] <= ahead <= HAIL_REACH[1] and (best is None or ahead < best[0]):
+                best = (ahead, p)
+        if best is None:
+            v.kerb_stop = None                              # nobody to pick up: on
+            return
+        p = best[1]
+        v.hailer, p.hail, p.hail_state, p.hail_t = p.id, v.id, 1, 0.0
+
+    def _sidewalk_near(self, x: float, y: float, yaw: float) -> Optional[Tuple[int, float]]:
+        """The sidewalk edge (of a generated town) whose walking line passes nearest the kerb beside a
+        point of a kerb lane (within HAIL_SIDEWALK of the lane's centre, on the kerb side), and its s."""
+        if not hasattr(self, "_seg"):
+            w = self.net.walkways
+            side = [k for k, e in enumerate(w.edges) if e["kind"] == "sidewalk" and e.get("zs") is None]
+            self._seg = None if not side else (
+                np.concatenate([np.full(len(w.edges[k]["points"]) - 1, k) for k in side]),
+                np.vstack([w.edges[k]["points"][:-1] for k in side]),
+                np.vstack([np.diff(w.edges[k]["points"], axis=0) for k in side]),
+                np.concatenate([w.edges[k]["s"][:-1] for k in side]))
+        if self._seg is None:
+            return None
+        ks, a, d, s0 = self._seg
+        q = np.array([x, y])
+        ll = np.maximum(np.einsum("ij,ij->i", d, d), 1e-12)
+        f = np.clip(np.einsum("ij,ij->i", q - a, d) / ll, 0.0, 1.0)
+        foot = a + d * f[:, None]
+        dist = np.hypot(*(foot - q).T)
+        kerb = ((foot[:, 0] - x) * -math.sin(yaw) + (foot[:, 1] - y) * math.cos(yaw)) * self._kerb_side > 0.0
+        dist = np.where(kerb, dist, np.inf)
+        i = int(np.argmin(dist))
+        if not dist[i] <= HAIL_SIDEWALK:
+            return None
+        return int(ks[i]), float(s0[i] + f[i] * math.sqrt(ll[i]))
 
     # ------------------------------------------------------------------ pedestrians
     def _ped_pose(self, p: Pedestrian) -> Tuple[float, float, float]:
@@ -1256,6 +1360,8 @@ class TrafficModel:
         w = self.net.walkways
         e = w.edges[p.edge]
         if p.at_bus_stop or p.indoor:
+            return 0.0
+        if p.hail_state == 2:                               # at the kerb, the taxi coming
             return 0.0
         if p.jay_state == 3:                                # crossing the street: on across it
             return p.v_des * JAYWALK_PACE
@@ -1305,6 +1411,12 @@ class TrafficModel:
         if (slower is not None and f is None and p.lead < 0 and e["kind"] == "sidewalk"
                 and p.offset_goal is None):                 # step out beside it where that is free
             p.offset_goal = self._passing_offset(p, slower, same_edge)
+        if p.hail_state == 1:                               # walking up to where its taxi stops
+            rem = self._hail_s(p) - p.s
+            if rem <= 0.05:
+                p.hail_state, p.hail_t = 2, 0.0
+                return 0.0
+            v = min(v, max(rem * 1.5, 0.3))
         if p.jay_state == 1:                                # walking to where it crosses
             rem = self._jay_s(p) - p.s
             if rem <= 0.05:
@@ -1444,6 +1556,11 @@ class TrafficModel:
             if p.stop_wait > BUS_PATIENCE:                # gives up and walks on
                 p.at_bus_stop, p.bus_stop = False, -1
                 p.pose = self._ped_pose(p)
+            return
+        if p.hail_state == 2:                             # at the kerb, turned to the road for its taxi
+            p.hail_t += dt
+            p.v, p.yaw_rate = 0.0, 0.0
+            p.pose = self._hail_pose(p)
             return
         if p.jay_state == 2:
             p.jay_t += dt
@@ -1589,6 +1706,24 @@ class TrafficModel:
                             shapely.LineString(ln.points)).centroid) <= ln.length - JAYWALK_FROM for ln in hit):
                         out.setdefault(k, []).append((float(s), best[1], float(best[2])))
         return out
+
+    def _hail_s(self, p: Pedestrian) -> float:
+        """The arc length (in its walking direction) beside its taxi's stop."""
+        k, s0 = self.vehicles[p.hail].kerb_side
+        return s0 if p.forward else self.net.walkways.edges[k]["s"][-1] - s0
+
+    def _hail_pose(self, p: Pedestrian) -> Tuple[float, float, float]:
+        """Waiting for its taxi: a step from the walking line towards the road, facing the taxi's stop
+        (turned to it within a second)."""
+        wx, wy, wyaw = self._ped_pose(p)
+        v = self.vehicles[p.hail]
+        if v.kerb_stop is None:
+            return wx, wy, wyaw
+        x, y, _ = self.net.lanes[v.lane].pose(v.kerb_stop)
+        face = math.atan2(y - wy, x - wx)
+        f = min(p.hail_t / 1.0, 1.0)
+        return (wx + math.cos(face) * 0.6 * f, wy + math.sin(face) * 0.6 * f,
+                wyaw + ((face - wyaw + math.pi) % (2 * math.pi) - math.pi) * f)
 
     def _jay_s(self, p: Pedestrian, k: int = -1) -> float:
         """The arc length (in its walking direction) on its edge where crossing ``k`` (default: its own) starts."""
