@@ -596,9 +596,13 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0-5) still
   show 2, 0, 0, 0, 0 and 0 sampled frames (every 0.2 s) with two vehicles touching (one event: two
   vehicles on one turning loop, whose end comes back beside its start; 1-11 `deadlock_breaks` per
-  run, 28 in all, standstills of at most 116 s). Tried for the loop: a loop taken one at a time with
+  run, 28 in all, standstills of at most 116 s). Seeds 6-11 show more: 1, 0, 0, 3, 0 and 0 frames
+  (a bus and a minivan on two turns of one junction, and a truck on another turning loop), a truck
+  swinging over a sidewalk's edge on a turn by a pedestrian (2 frames, seed 8), and gridlocks at
+  junctions of 474 s and 447 s (seeds 7, 10; 1-21 `deadlock_breaks`). Tried for the loop: a loop taken one at a time with
   its queue held off its exit, and the loop's end as a pinch with its own start; both locked traffic
-  (standstills of up to 543 s). Before the mouths: 10 frames in 3 events (the mouths' first version,
+  (standstills of up to 543 s); trucks and buses kept off dead ends whose loop is tighter than their
+  width (no overlaps on seeds 0-8 and 10-11, but other spawns: standstills of 338-474 s on four seeds). Before the mouths: 10 frames in 3 events (the mouths' first version,
   which let a vehicle enter the junction and stop in it for one standing in its way, locked traffic
   for 538 s; a stop line set back before such turns left 9 frames); 26 in 11 events
   before the pinches, 8 of them on narrow streets), none with a vehicle within 0.25 m of a pedestrian (2 before
