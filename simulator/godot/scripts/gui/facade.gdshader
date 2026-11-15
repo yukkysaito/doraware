@@ -104,9 +104,11 @@ void fragment() {
 	float bars = open * max(mullion, transom) * inner;
 	float glass_mask = inner * (1.0 - max(mullion, transom));
 
-	// glass: sky-ish reflection darker at the top of the recess, blinds behind some windows
-	float r = hash(cell + floor(t.xz * 7.0) + plane * 13.0);
-	vec3 glass = mix(vec3(0.04, 0.055, 0.075), vec3(0.20, 0.25, 0.30), r * r);
+	// glass: one tone per pane (panes are not all set alike), a smooth reflection of the sky
+	// brighter towards the bottom of the pane (darker under the lintel), blinds behind some windows
+	float r = hash(cell + plane * 13.0);
+	float fy = clamp((f.y - bottom) / max(top - bottom, 0.01), 0.0, 1.0);
+	vec3 glass = mix(vec3(0.05, 0.065, 0.085), vec3(0.17, 0.21, 0.26), 0.25 + 0.5 * r) * (1.15 - 0.35 * fy);
 	float blinds = step(0.62, hash(cell * 2.3 + plane)) * (1.0 - step(0.5, glazing));
 	float drop = mix(0.35, 0.9, hash(cell * 5.7 + 1.0));
 	float cover = blinds * step(1.0 - drop, (f.y - bottom) / max(top - bottom, 0.01));
