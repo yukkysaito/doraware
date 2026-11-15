@@ -20,11 +20,12 @@ def ego_box(state: VehicleState, vp: VehicleParameters):
                math.tan(state.steering_angle) / vp.wheel_base)
 
 
-def make_traffic(scene: SimulationScene):
+def make_traffic(scene: SimulationScene, weather: str = "clear"):
     """The traffic of a scene: its world's lane graph with the scene's counts (also none:
     the signals still run), placed clear of the ego vehicle's start; a city model's lane graph
     (worlds/plugins/plateau/lanes.py) with the walkways of its sidewalks. None without a world
-    with a lane graph; asking for traffic in one without is an error."""
+    with a lane graph; asking for traffic in one without is an error. ``weather``
+    (``simulation.environment.weather``): in rain and fog the drivers take more care."""
     from doraware.interfaces import Pose
     from doraware.simulation.traffic.model import TrafficModel
     from doraware.simulation.traffic.network import load_network
@@ -52,4 +53,4 @@ def make_traffic(scene: SimulationScene):
         return None
     start = VehicleState(pose=Pose.from_xyyaw(scene.initial_pose.x, scene.initial_pose.y, scene.initial_pose.yaw))
     return TrafficModel(net, scene.traffic_vehicles, scene.traffic_pedestrians, scene.traffic_seed,
-                        ego_box(start, scene.vehicle))
+                        ego_box(start, scene.vehicle), weather=weather)

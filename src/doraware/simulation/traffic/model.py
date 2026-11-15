@@ -23,8 +23,11 @@ snapshot, then all moves (so the vehicles' order does not matter).
   (一時停止, ``Lane.stop_sign``) is left only after standing at its end for ``STOP_HOLD``. A vehicle yields if a
   vehicle is inside the conflict zone, or a priority vehicle will reach it within
   ``T_GAP``; it waits before the zone (far turns wait inside the junction);
-  two oncoming far turns pass side by side (no conflict), unless a truck or bus takes one where their
-  centre lines come closer than ``LONG_DIST`` (it sweeps wide): then they conflict;
+  two oncoming far turns, or two movements from lanes side by side, pass side by side (no conflict),
+  unless a truck or bus takes one where their centre lines come closer than ``LONG_DIST`` (it sweeps
+  wide): then they conflict;
+* weather (``simulation.environment.weather``): in rain and fog the drivers drive slower and keep
+  longer headways, and in the rain people hurry (``WEATHER_CARE``);
 * routes: at each junction a random movement allowed from its lane (seeded per vehicle);
 * lane changes (roads with lanes side by side, away from the junctions): to pass a
   stopped ego vehicle or a slow vehicle, where the lane beside has room and there is
@@ -37,7 +40,9 @@ snapshot, then all moves (so the vehicles' order does not matter).
   kerb, ``LC_ROOM`` + 1.5 m, so they can pull out), the lane runs straight ahead over it and
   the one passed will stand for all of it (its dwell left; one at the kerb does not pull out while it
   is passed, e.g. when its passenger got in early), then returns (also when the one passed drives off
-  before it got level); while it is out there the oncoming traffic treats it as an obstacle (as the ego);
+  before it got level); while it is out there the oncoming traffic treats it as an obstacle (as the ego)
+  and it the oncoming traffic, and oncoming traffic turning up within ``OVERTAKE_ABORT`` before it is
+  level with the one passed sends it back in behind it;
 * taxis drop off and pick up at the kerb: on entering a kerb lane long enough (no bus stops),
   ``TAXI_STOP_P`` of the time a taxi stops mid-block for ``TAXI_DWELL``, pulled over to the kerb
   with its hazard lights on (its kerb-side indicator on the way in); the traffic behind waits or
@@ -119,6 +124,9 @@ DRIVER_HEADWAY = (1.0, 1.7)  # [s] ... its headway (HEADWAY on average) ...
 REACTION = (0.4, 1.2)        # [s] ... and how long it takes to move off once it may (a queue at a green
                              # light moves off one after another)
 HEAVY_ACCEL = 0.7
+WEATHER_CARE = {"rain": (0.88, 0.4, 1.1), "fog": (0.85, 0.5, 1.0)}   # weather -> the drivers' speeds times this,
+                         # their headways [s] plus this (wet roads, poor sight), the pedestrians' pace times this
+                         # (hurrying in the rain); clear and cloudy: as they are
 STOP_GAP = 0.5            # [m] at a stop line or a waiting point
 STOP_HOLD = 1.0           # [s] standing at a stop sign before going on
 YELLOW_DECEL = 3.5        # [m/s^2] a vehicle that would need more goes on yellow
@@ -188,6 +196,8 @@ ENTER_P = 0.12            # a pedestrian walking a sidewalk with a door ahead go
 INSIDE = (20.0, 120.0)    # [s] inside a building
 DOOR_REACH = 8.0          # [m] doors farther from a sidewalk's walking line are not used
 OVERTAKE_WAIT = 4.0       # [s] standing behind a standing taxi or bus this long before passing it
+OVERTAKE_ABORT = 30.0     # [m] oncoming traffic this close ahead after all while not yet level with the one passed:
+                          # back in behind it
 OVERTAKE_RATE = 1.2       # [m/s] lateral speed out into the oncoming lane and back
 OVERTAKE_ONCOMING = 10.0  # [m/s] the oncoming traffic's speed the clear stretch allows for
 TAXI_STOP_P = 0.2         # a taxi stops at the kerb on this share of the kerb lanes it can
@@ -230,8 +240,9 @@ TURN_WEIGHTS = {"straight": 0.6, "near": 0.2, "far": 0.2, "": 1.0}
 
 
 LONG_TURN = 6.0          # [m] vehicles at least this long (trucks, buses) sweep wide in a turn: ...
-LONG_DIST = 4.5          # [m] ... two oncoming far turns of a junction (side by side: no conflict for cars) whose
-                         # centre lines come this close conflict when one of the two vehicles is that long
+LONG_DIST = 4.5          # [m] ... two oncoming far turns of a junction or two movements from lanes side by side (no
+                         # conflict for cars) whose centre lines come this close conflict when one of the two
+                         # vehicles is that long
 LANE_SPARE = 0.4         # [m] a lane at least this much wider than a vehicle it takes (else: another way)
 
 
@@ -370,7 +381,7 @@ def _same_way(a, b) -> bool:
 
 class TrafficModel:
     def __init__(self, net: TrafficNetwork, vehicles: int, pedestrians: int, seed: int,
-                 ego: Optional[Ego] = None):
+                 ego: Optional[Ego] = None, weather: str = "clear"):
         self.net = net
         self.t = 0.0
         self.rng = random.Random(seed * 1_000_003 + 17)
@@ -423,7 +434,14 @@ class TrafficModel:
             v.accel = ACCEL * d.uniform(*DRIVER_ACCEL) * (HEAVY_ACCEL if v.cls in (int(ObjectClass.BUS), int(ObjectClass.TRUCK)) else 1.0)
             v.headway = d.uniform(*DRIVER_HEADWAY)
             v.reaction = d.uniform(*REACTION)
+        speed, headway, pace = WEATHER_CARE.get(weather, (1.0, 0.0, 1.0))
+        for v in self.vehicles:
+            v.v_factor *= speed
+            v.headway += headway
         self._spawn_pedestrians(pedestrians, ego)
+        for p in self.pedestrians:                       # (hurrying in the rain)
+            if not p.bike:
+                p.v_des *= pace
         free = [p for p in reversed(self.pedestrians) if not p.bike and p.lead < 0 and p.id not in self._companions]
         for v in self.vehicles:                          # a courier aboard each delivery vehicle (of the people)
             if v.kind in DELIVERY_KINDS and free:
@@ -941,6 +959,11 @@ class TrafficModel:
                 ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, 0.0))
                 if ob is not None:
                     obstacles.append(ob)
+        if v.over > 0.3:                               # out in the oncoming lane itself: its traffic (and the ego)
+            for box in self._oncoming(v, ego):         # there in its way, as seen from its own lane's centre line
+                ob = self._box_obstacle(v, path, front, box)
+                if ob is not None:
+                    obstacles.append(ob)
         ob = self._pedestrian_obstacle(v, path, front, on_road)
         if ob is not None:
             obstacles.append(ob)
@@ -1042,8 +1065,9 @@ class TrafficModel:
 
     @staticmethod
     def _close_connectors(net) -> Dict[int, List[Tuple[int, float, float, float, float, bool]]]:
-        """Pairs of oncoming far turns of a junction (not conflicting already) whose centre lines come
-        closer than LONG_DIST, with their zones: conflicts for long vehicles."""
+        """Pairs of connectors of a junction (not conflicting already) whose centre lines come closer
+        than LONG_DIST: oncoming far turns, and movements from lanes side by side (e.g. one straight on,
+        one turning beside it); with their zones: conflicts for long vehicles."""
         out: Dict[int, List[Tuple[int, float, float, float, float, bool]]] = {}
         by_junction: Dict[int, list] = {}
         for ln in net.lanes:
@@ -1053,7 +1077,11 @@ class TrafficModel:
             for x, a in enumerate(group):
                 known = {c[0] for c in a.conflicts}
                 for b in group[x + 1:]:
-                    if b.id in known or a.turn != "far" or b.turn != "far" or a.predecessors == b.predecessors:
+                    if b.id in known or a.predecessors == b.predecessors or not a.predecessors or not b.predecessors:
+                        continue
+                    pa, pb = net.lanes[a.predecessors[0]], net.lanes[b.predecessors[0]]
+                    beside = pb.id in pa.adjacent                                   # from lanes side by side
+                    if not (a.turn == b.turn == "far" or beside):
                         continue
                     d = np.linalg.norm(a.points[:, None, :] - b.points[None, :, :], axis=2)
                     close = d < LONG_DIST
@@ -1217,11 +1245,18 @@ class TrafficModel:
         if v.passing >= 0:
             lead = next((w for w in self.vehicles if w.id == v.passing), None)
             behind = lead is not None and v.s + v.length / 2 < lead.s - lead.length / 2 - 1.0
+            coming = behind and any(                        # oncoming traffic close ahead after all: back in behind it
+                0.0 < (b.x - v.pose[0]) * math.cos(v.pose[2]) + (b.y - v.pose[1]) * math.sin(v.pose[2]) < OVERTAKE_ABORT
+                for b in self._oncoming(v, ego))
             if (lead is None or lead.lane != v.lane or v.s > lead.s + lead.length / 2 + v.length / 2 + 3.0
-                    or (behind and lead.v > 0.5)):          # past it, or it drove off before: back in
+                    or (behind and lead.v > 0.5) or coming):   # past it, or it drove off before: back in
                 v.over_goal = 0.0
+            if coming:
+                v.passing = -1                              # (it is in the way again: stop behind it)
             if v.over_goal == 0.0 and v.over < 0.02:
                 v.passing, v.over = -1, 0.0
+            return
+        if v.over > 0.0:                                    # still on its way back in
             return
         ln = lanes[v.lane]
         if (v.kind in ("bus", "bicycle") or v.lane not in self._opposite or v.lat != 0.0 or v.from_lane >= 0
@@ -1315,6 +1350,19 @@ class TrafficModel:
                 p.aboard, p.hail, p.hail_state, p.v = v.id, -1, 0, 0.0
                 v.passenger, v.hailer = p.id, -1
                 v.kerb_dwell = v.kerb_wait + HAIL_BOARD
+
+    def _oncoming(self, v: Vehicle, ego: Optional[Ego]) -> List[Ego]:
+        """For one out in the oncoming lane: the vehicles in that lane (and the ego) as boxes moved
+        across by its offset from its own lane's centre line (so its own lane's corridor finds them)."""
+        opp = self._opposite.get(v.lane)
+        off = self._edge(v)
+        _, _, yaw = self.net.lanes[v.lane].pose(min(max(v.s, 0.0), self.net.lanes[v.lane].length))
+        dx, dy = math.sin(yaw) * off, -math.cos(yaw) * off      # (left by `off` is back to the centre line)
+        boxes = [Ego(w.pose[0] + dx, w.pose[1] + dy, w.pose[2], w.length, w.width, w.v)
+                 for w in self.vehicles if w is not v and opp is not None and w.lane == opp]
+        if ego is not None:
+            boxes.append(Ego(ego.x + dx, ego.y + dy, ego.yaw, ego.length, ego.width, ego.speed))
+        return boxes
 
     def _plan_kerb_stop(self, v: Vehicle) -> None:
         """A taxi or delivery vehicle entering a lane: on a kerb lane long enough without bus stops,

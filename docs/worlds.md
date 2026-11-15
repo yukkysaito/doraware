@@ -162,7 +162,7 @@ lamps off. The town parking scenarios place their own instead.
   cross their path through a junction (its motion extrapolated 4.5 s at its speed and yaw rate, so a car
   finishing a turn through the junction is seen sweeping round; a stopped ego still in the junction from
   before their green, i.e. clearing it, is assumed to move off at 2 m/s on the turn of its steering: a vehicle
-  that has not entered the junction waits at its stop line; one already in it does not stop in the ego's way). Each driver has its own acceleration (0.8-1.25 of 1.4 m/s², buses and trucks 0.7 of that), headway (1.0-1.7 s) and reaction time (0.4-1.2 s): standing in a queue at a light and free to move off, it waits that long first, so the queue moves off on green one after another. Two oncoming far turns pass side by side, unless a truck or bus takes one where their centre lines come closer than 4.5 m (it sweeps wide): then they give way as in a conflict. They choose a movement at every
+  that has not entered the junction waits at its stop line; one already in it does not stop in the ego's way). Each driver has its own acceleration (0.8-1.25 of 1.4 m/s², buses and trucks 0.7 of that), headway (1.0-1.7 s) and reaction time (0.4-1.2 s): standing in a queue at a light and free to move off, it waits that long first, so the queue moves off on green one after another. Two oncoming far turns, or two movements from lanes side by side, pass side by side, unless a truck or bus takes one where their centre lines come closer than 4.5 m (it sweeps wide): then they give way as in a conflict. In rain and fog (`simulation.environment.weather`) the drivers drive slower (0.88 and 0.85 of their speeds) with longer headways (+0.4 and +0.5 s), and in the rain people on foot hurry (1.1 of their pace). They choose a movement at every
   junction, indicate their turns, show brake lights, and change lanes on four-lane roads to pass a
   stopped ego vehicle or a slow vehicle. City buses keep to the kerb lane (they change lanes only
   into a lane with bus stops) and stand 15 s at each stop on it (`traffic.json`: a road lane's
@@ -202,7 +202,9 @@ lamps off. The town parking scenarios place their own instead.
   come back in after it, and the oncoming lane (and the ego vehicle) clear for the whole manoeuvre
   at 10 m/s of oncoming traffic (the one at the kerb does not pull out while it is passed); it moves
   out and back at 1.2 m/s with its indicators, and while it
-  is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle.
+  is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle, and it the
+  oncoming traffic; oncoming traffic turning up within 30 m before it is level with the one passed sends
+  it back in behind it.
 * **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
   BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
   ride at 4 to 5.5 m/s on the kerb lanes of the four-lane roads, 0.5 m from the lane's kerb edge

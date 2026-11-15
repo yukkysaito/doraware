@@ -874,8 +874,9 @@ def test_drivers_differ_and_a_queue_at_a_light_moves_off_one_after_another(net):
 
 
 def test_oncoming_far_turns_side_by_side_conflict_only_for_long_vehicles():
-    """Two oncoming far turns of a junction pass side by side (no conflict in the network); their
-    centre lines closer than LONG_DIST make them conflict when a truck or bus takes one."""
+    """Two oncoming far turns of a junction, or two movements from lanes side by side, pass side by
+    side (no conflict in the network); their centre lines closer than LONG_DIST make them conflict
+    when a truck or bus takes one."""
     from doraware.simulation.traffic.model import LONG_DIST
     net = _net(arterial_y=[1])                                        # two arterials crossing at the centre
     m = TrafficModel(net, 0, 0, 0)
@@ -883,7 +884,9 @@ def test_oncoming_far_turns_side_by_side_conflict_only_for_long_vehicles():
     assert pairs
     for a, b in pairs:
         la, lb = net.lanes[a], net.lanes[b]
-        assert la.turn == lb.turn == "far" and la.junction == lb.junction and la.predecessors != lb.predecessors
+        beside = lb.predecessors[0] in net.lanes[la.predecessors[0]].adjacent
+        assert (la.turn == lb.turn == "far" or beside) and la.junction == lb.junction
+        assert la.predecessors != lb.predecessors
         assert b not in {c[0] for c in la.conflicts}
         d = np.linalg.norm(la.points[:, None, :] - lb.points[None, :, :], axis=2)
         assert d.min() < LONG_DIST
@@ -988,3 +991,52 @@ def test_a_vehicle_at_the_kerb_does_not_pull_out_while_one_passes_it(net):
             assert taxi.v < 0.05 and taxi.kerb_stop is not None
         assert not _box_hits_quad(_box(car), _box(taxi).corners(), -0.05)
     assert cut and car.passing < 0 and car.s > taxi.s or car.lane != lid
+
+
+def test_in_rain_and_fog_the_drivers_take_more_care_and_people_hurry_in_the_rain(net):
+    """The same traffic in rain: every driver's speeds and headway per WEATHER_CARE (wet roads),
+    the people on foot (not the cyclists) a little faster; clear and cloudy: unchanged."""
+    from doraware.simulation.traffic.model import WEATHER_CARE
+    clear, rain, cloudy = (TrafficModel(net, 20, 30, 4, weather=w) for w in ("clear", "rain", "cloudy"))
+    speed, headway, pace = WEATHER_CARE["rain"]
+    for a, b, c in zip(clear.vehicles, rain.vehicles, cloudy.vehicles):
+        assert b.v_factor == pytest.approx(a.v_factor * speed) and b.headway == pytest.approx(a.headway + headway)
+        assert (c.v_factor, c.headway) == (a.v_factor, a.headway)
+    for a, b in zip(clear.pedestrians, rain.pedestrians):
+        assert b.v_des == pytest.approx(a.v_des * (1.0 if a.bike else pace))
+    assert speed < 1.0 and headway > 0.0 and WEATHER_CARE["fog"][0] < 1.0
+
+
+def test_one_passing_goes_back_in_behind_when_oncoming_traffic_comes_after_all(net):
+    """Out in the oncoming lane but not yet level with the taxi it passes, a car whose oncoming
+    traffic turns up close ahead (OVERTAKE_ABORT) goes back in behind the taxi and stops there; the
+    oncoming car and it never overlap."""
+    import random as _random
+    from doraware.simulation.traffic.model import TAXI_PULL, Vehicle
+    m = TrafficModel(net, 0, 0, 0)
+    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 50.0)
+    ln, opp = net.lanes[lid], net.lanes[m._opposite[lid]]
+    taxi = Vehicle(1, "taxi", int(ObjectClass.CAR), 4.4, 1.70, 1.55, 0, lid, 26.0, 0.0, 1.0, _random.Random(1))
+    taxi.kerb_stop, taxi.kerb_dwell, taxi.kerb_wait = 26.0, 120.0, 0.01
+    taxi.pull = max(ln.width / 2 - TAXI_PULL - taxi.width / 2, 0.0)
+    car = Vehicle(2, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, lid, 3.0, 5.0, 1.0, _random.Random(2))
+    for v in (taxi, car):
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = [taxi, car]
+    other = None
+    aborted = False
+    for _ in range(int(40 / DT)):
+        m.step(DT)
+        if car.passing == taxi.id and other is None and car.over > 0.5:   # out: an oncoming car turns up
+            x, y, _ = car.pose
+            s_opp = float(opp.s[int(np.argmin(np.hypot(*(opp.points - [x, y]).T)))])
+            other = Vehicle(3, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, opp.id, max(s_opp - 25.0, 2.0),
+                            4.0, 1.0, _random.Random(3))
+            other.pose = m._vehicle_pose(other)
+            m.vehicles.append(other)
+        if other is not None and car.passing < 0 and car.over_goal == 0.0 and car.s < taxi.s:
+            aborted = True
+        for a, b in ((car, taxi), (car, other)):
+            if b is not None:
+                assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05), f"{a.id} and {b.id} overlap"
+    assert other is not None and aborted

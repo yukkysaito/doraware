@@ -377,7 +377,8 @@ class Bridge:
             unknown = [c for c in self.shot_cameras if c not in self.sim.cameras]
             if self.shots and unknown:
                 raise ValueError(f"simulation.screenshot_cameras: unknown {unknown}; available {list(self.sim.cameras)}")
-            self.traffic = make_traffic(self.scene)
+            env = self.rt.cfg["simulation"].get("environment") or {}
+            self.traffic = make_traffic(self.scene, weather=str(env.get("weather", "clear")))
             self._inertial_sensors()
             self.frame = self.sim.reset(self.scene, self.seed, self.traffic.agents() if self.traffic else None)
             if self.sensing:      # the sensors' first measurements (t = 0): consumers wait for every tick's

@@ -173,9 +173,10 @@ simulation:
   screenshot_hud: true           # with the HUD and the overlays (false: the scene alone, e.g. to compare looks)
   screenshot_pose: null          # [x, y, z, yaw_deg, pitch_deg] (map frame): the free camera's for screenshots
   keyboard_operator: false       # GUI only: report the keyboard's driving controls (OperatorInput; configs/drive.yaml)
-  environment:                   # how a city world looks (GUI and camera only; physics unchanged)
+  environment:                   # how a city world looks (GUI and camera; physics unchanged; the weather also the traffic's driving)
     time_of_day: day             # day | evening | night (street lights and windows lit)
-    weather: clear               # clear | cloudy | rain (overcast, wet roads, rain streaks) | fog (about 100 m)
+    weather: clear               # clear | cloudy | rain (overcast, wet roads, rain streaks) | fog (about 100 m);
+                                 # in rain and fog the traffic's drivers also take more care (simulation/traffic)
   sensors:
     lidar:                       # a rotating LiDAR by ray casts (sim/lidar.gd), published at timing.planner_hz
       enabled: false             # sim_bridge/lidar_points (PointCloud); large recordings: enable when needed
