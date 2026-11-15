@@ -267,7 +267,7 @@ func _city_look() -> void:
 	e.adjustment_contrast = 1.1
 	e.adjustment_saturation = 1.0
 	e.ambient_light_color = Color(0.66, 0.67, 0.70)
-	e.ambient_light_sky_contribution = 0.35    # shade between buildings: grey, not sky blue
+	e.ambient_light_sky_contribution = 0.5     # shade between buildings: lit by the sky, greyish blue
 	e.ssao_radius = 2.5
 	e.ssao_intensity = 2.2
 	e.ssao_detail = 0.6
@@ -276,10 +276,10 @@ func _city_look() -> void:
 	e.sdfgi_use_occlusion = true
 	e.sdfgi_cascades = 4
 	e.sdfgi_min_cell_size = 0.4
-	e.sdfgi_energy = 0.9
+	e.sdfgi_energy = 1.7               # (with SDFGI the sky light in the shade comes through it)
 	e.ssil_radius = 6.0
 	e.ssil_intensity = 0.6
-	e.ambient_light_energy = 0.6
+	e.ambient_light_energy = 0.95       # (daylight shade is about a third of the sunlit, not black)
 	e.fog_density = 0.0004
 	e.fog_light_color = Color(0.70, 0.76, 0.84)
 	e.fog_aerial_perspective = 0.7

@@ -300,7 +300,8 @@ lamps off. The town parking scenarios place their own instead.
   clump a lumpy dense darker core well inside leaf cards spread through it (some standing out: a broken
   outline; the inner ones darker, in the crown's shade), the leaves (about 8 cm, pointed, each tilted
   its own way, with some sheen) cut out by a shader (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
-  bounced off streets and walls) to SSAO, SSIL and SSR.
+  bounced off streets and walls, and the sky's light in the shade: shaded asphalt about 1.75 times as
+  bright as before, readable rather than black) to SSAO, SSIL and SSR.
 * **Display** (GUI only): the ego vehicle is dark grey metallic in a city (the camera sees its bonnet;
   blue on a parking lot, as before); without the car models, passenger cars (the ego and the traffic's sedans,
   kei cars, minivans and taxis; SUVs and vans drawn as minivans, kei trucks as box trucks) are lofted bodies (`gui/car_body.gd`: rounded sections along the side silhouette, a cabin
