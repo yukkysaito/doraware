@@ -114,8 +114,18 @@ void fragment() {
 	float cover = blinds * step(1.0 - drop, (f.y - bottom) / max(top - bottom, 0.01));
 	vec3 blind_col = mix(vec3(0.75, 0.72, 0.64), vec3(0.55, 0.60, 0.62), hash(cell * 3.1));
 	glass = mix(glass, blind_col * (0.8 + 0.2 * sin(f.y * 160.0)), cover * 0.85);
-	if (shop) {
-		glass = mix(vec3(0.10, 0.11, 0.12), vec3(0.35, 0.33, 0.28), hash(cell * 1.9 + plane));   // the shop inside
+	if (shop) {                             // the shop inside: its back wall 3 m behind the glass (parallax),
+		vec2 iq = vec2(ub, h) - vec2(dot(V, t), V.y) / vn * (depth + 3.0);   // shelves of goods, a lit ceiling
+		vec3 room = mix(vec3(0.10, 0.11, 0.12), vec3(0.35, 0.33, 0.28), hash(cell * 1.9 + plane));
+		float row = fract(iq.y / 0.42);
+		vec2 item = floor(vec2(iq.x / 0.22, iq.y / 0.42));
+		vec3 goods = vec3(hash(item + 1.3), hash(item + 7.1), hash(item + 3.7));
+		goods = mix(vec3(0.55), goods, 0.6) * step(0.15, row) * step(0.3, hash(item + 0.7));
+		float shelves = step(0.3, iq.y) * step(iq.y, 2.2);
+		room = mix(room, goods, shelves * 0.85);
+		room = mix(room, vec3(0.2), shelves * (1.0 - step(0.08, row)));          // the shelf boards
+		room += vec3(0.9, 0.88, 0.8) * band(iq.y, 2.75, 2.9, 0.02);           // a light strip under the ceiling
+		glass = mix(room, glass, 0.25);                                       // (some reflection on it)
 	}
 	float recess = 1.0 - 0.45 * band(f.y, top - 0.06, top, 0.01);       // the lintel's shadow on the glass
 
