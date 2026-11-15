@@ -1135,3 +1135,46 @@ def test_two_buses_do_not_meet_on_a_narrow_street_one_waits_cars_pass(kind, dims
     else:
         assert slowest[1] < 2.0 and slowest[2] > 5.0, slowest      # the later one (a: farther from it) held back
         assert a.s > 60.0 and b.s > 60.0                            # and both got through
+
+
+def _mouth_junction():
+    """Road 0 (from the west, a red light at its end x = -1.5) and a junction movement 2 (south to
+    north) passing just beyond that stop line at x = -1.8: a car standing at the red light pokes into
+    it."""
+    def lane(i, ends, kind="road", succ=(), pred=(), group="", junction=-1):
+        pts = np.linspace(ends[0], ends[1], 40).tolist()           # (points every metre or so)
+        return {"id": i, "points": pts, "width": 3.0, "speed_limit": 8.0, "kind": kind, "group": group,
+                "turn": "straight" if kind == "connector" else "", "successors": list(succ),
+                "predecessors": list(pred), "road": i, "junction": junction}
+    lanes = [lane(0, [[-60.0, 0.0], [-1.5, 0.0]], succ=[3], group="a"),
+             lane(1, [[-1.8, -60.0], [-1.8, -8.0]], succ=[2]),
+             lane(2, [[-1.8, -8.0], [-1.8, 8.0]], "connector", succ=[5], pred=[1], junction=0),
+             lane(3, [[-1.5, 0.0], [20.0, 0.0]], "connector", succ=[4], pred=[0], junction=0),
+             lane(4, [[20.0, 0.0], [60.0, 0.0]], pred=[3]),
+             lane(5, [[-1.8, 8.0], [-1.8, 60.0]], pred=[2])]
+    return parse_network({"drive_side": "left", "lanes": lanes,
+                          "conflicts": [{"a": 2, "b": 3, "a_s": [5.0, 11.0], "b_s": [0.0, 3.0], "merge": False}],
+                          "signals": [{"group": "a", "cycle": 200.0, "offset": 0.0, "green": [190.0, 200.0],
+                                       "yellow": [200.0, 200.0], "walk": [0.0, 0.0], "flash": [0.0, 0.0]}]})
+
+
+def test_a_movement_past_a_stop_line_waits_for_a_car_standing_at_it():
+    """A junction's movement sweeping over the end of a road it does not come from is a pinch with
+    that road (a mouth): a car coming to it while one stands at that red light waits at its own stop
+    line (not in the junction), the two never touching."""
+    import random as _random
+    from doraware.simulation.traffic.model import Vehicle
+    net = _mouth_junction()
+    m = TrafficModel(net, 0, 0, 0)
+    assert (0, 2) in m._mouths and (2, 0) in m._mouths
+    dims = (4.5, 1.76, 1.45)
+    a = Vehicle(1, "sedan", int(ObjectClass.CAR), *dims, 0, 0, 55.7, 0.0, 1.0, _random.Random(1))   # at its stop line
+    b = Vehicle(2, "sedan", int(ObjectClass.CAR), *dims, 0, 1, 5.0, 7.0, 1.0, _random.Random(2))
+    for v in (a, b):
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = [a, b]
+    for _ in range(int(40 / DT)):
+        m.step(DT)
+        assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05)
+    assert a.lane == 0 and a.v < 0.1                     # at its red light
+    assert b.lane == 1 and b.v < 0.1 and b.s > 40.0      # held at its own stop line

@@ -587,15 +587,20 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   already in a junction first, then one that cannot stop before it, then the sooner one), before a
   pinch at a road's start at the stop line of the junction before (and is then not counted as coming
   for that junction's conflicts); one standing in it is waited for only if its body is in the way.
-  A dead end's turning loop and the lanes it leaves and joins are pinches too. `kamata`: 168 pairs
-  of road lanes and 28 loops (the town: none). **Not up to the town's
+  A dead end's turning loop and the lanes it leaves and joins are pinches too, and so is a junction's
+  movement passing the end of a road it does not come from or lead to (a mouth: a turn sweeping over
+  that road's stop line): one coming along that road waits before it for one coming on the movement
+  (not for one held at its own red light), and one before the junction waits at its own stop line,
+  not in the junction, for one standing at that road's end in its way. `kamata`: 168 pairs of road
+  lanes, 2388 mouths and 28 loops (the town: 56 mouths). **Not up to the town's
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0-5) still
-  show 2, 7, 0, 0, 1 and 0 sampled frames (every 0.2 s) with two vehicles touching (10 in all, 3
-  events: two vehicles beside a junction's mouth, where a turn and a road the junction model does not
-  relate come close, and two on one turning loop; tried: such turns and the lanes coming to the
-  same junction as pinches (removed those two events) and a loop taken one at a time with its queue
-  held off its exit; both locked traffic elsewhere, standstills of up to 538 s; also a stop line set
-  back before such turns (9 frames) and, with it, a wait for one standing on such a turn (a lock elsewhere, 484 s); 26 in 11 events
+  show 2, 0, 0, 0, 0 and 0 sampled frames (every 0.2 s) with two vehicles touching (one event: two
+  vehicles on one turning loop, whose end comes back beside its start; 1-11 `deadlock_breaks` per
+  run, 28 in all, standstills of at most 116 s). Tried for the loop: a loop taken one at a time with
+  its queue held off its exit, and the loop's end as a pinch with its own start; both locked traffic
+  (standstills of up to 543 s). Before the mouths: 10 frames in 3 events (the mouths' first version,
+  which let a vehicle enter the junction and stop in it for one standing in its way, locked traffic
+  for 538 s; a stop line set back before such turns left 9 frames); 26 in 11 events
   before the pinches, 8 of them on narrow streets), none with a vehicle within 0.25 m of a pedestrian (2 before
   the walkways kept the kerb gap from lanes running just beside a sidewalk, not only from lanes over it; 167 before the
   walkways kept off the lanes, 337 before the straight connectors were kept on the carriageway: car bodies over the edge of a sidewalk at junctions, where

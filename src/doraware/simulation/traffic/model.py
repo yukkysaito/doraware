@@ -1032,7 +1032,7 @@ class TrafficModel:
         for idx, (lid, off) in enumerate(path):                 # pinches with other lanes (narrow streets)
             if off > APPROACH:
                 break
-            gap = self._pinch_wait(v, path, front, occ, idx, lid, off)
+            gap = self._pinch_wait(v, path, front, occ, idx, lid, off, t)
             if gap is not None:
                 obstacles.append((gap, 0.0, 0.5))
                 conflict_wait = True
@@ -1187,7 +1187,9 @@ class TrafficModel:
         """Pinches: pairs of road lanes (not side by side, not two exits or two approaches of one junction)
         where two vehicles' bodies on them would touch: the oncoming lanes of a narrow street (on its bends
         a long body's corners swing over); and a dead end's turning loop with the lanes it leaves and
-        joins (its two ends lie beside them). Per lane: [(other lane, {(its size class, the other's):
+        joins (its two ends lie beside them); and a junction's movement passing the end of a road it does
+        not leave from or lead to (a stop line it sweeps over: ``_mouths``; one coming along the road
+        yields to it, one before its junction waits at its stop line for one standing in the way). Per lane: [(other lane, {(its size class, the other's):
         (centre s from, to on it, on the other)})], from the bodies (PINCH_CLASSES' largest kind each)
         along both lanes' centre lines every PINCH_STEP, within PINCH_MARGIN (heights within 2.5 m: not
         a bridge over the other)."""
@@ -1213,6 +1215,8 @@ class TrafficModel:
             around = set().union(*(grid.get((cx + i, cy + j), ()) for i in (-1, 0, 1) for j in (-1, 0, 1)))
             for a in ids:
                 near.setdefault(a, set()).update(b for b in around if b > a)
+        self._mouths = set()                             # (lane, lane): a road's end and a junction's movement
+
         def junctions(ids):
             return {net.lanes[q].junction for q in ids if net.lanes[q].junction >= 0}
         out: Dict[int, list] = {}
@@ -1222,7 +1226,12 @@ class TrafficModel:
                 b = net.lanes[b_id]
                 loop = ((a_id in self._loops and b.kind == "road" and (b_id in a.successors or b_id in a.predecessors))
                         or (b_id in self._loops and a.kind == "road" and (a_id in b.successors or a_id in b.predecessors)))
-                if not (a.kind == b.kind == "road" or loop) or b_id in a.adjacent or a_id in b.adjacent:
+                mouth = False                                   # a junction's movement passing the end of a
+                if {a.kind, b.kind} == {"road", "connector"}:   # road (its stop line) or the start of one
+                    r, c = (a, b) if a.kind == "road" else (b, a)
+                    ends = c.predecessors + c.successors
+                    mouth = c.junction >= 0 and not loop and r.id not in ends
+                if not (a.kind == b.kind == "road" or loop or mouth) or b_id in a.adjacent or a_id in b.adjacent:
                     continue
                 if not loop and (junctions(a.predecessors) & junctions(b.predecessors)
                                  or junctions(a.successors) & junctions(b.successors)):
@@ -1254,13 +1263,15 @@ class TrafficModel:
                         if hit.any():
                             sa, sb = sa_all[i[hit]], sb_all[j[hit]]
                             zones[(ca, cb)] = (float(sa.min()), float(sa.max()), float(sb.min()), float(sb.max()))
+                if zones and mouth:
+                    self._mouths |= {(a_id, b_id), (b_id, a_id)}
                 if zones:
                     out.setdefault(a_id, []).append((b_id, zones))
                     out.setdefault(b_id, []).append((a_id, {(cb, ca): (z[2], z[3], z[0], z[1])
                                                             for (ca, cb), z in zones.items()}))
         return out
 
-    def _pinch_wait(self, v: Vehicle, path, front: float, occ, idx: int, lid: int, off: float):
+    def _pinch_wait(self, v: Vehicle, path, front: float, occ, idx: int, lid: int, off: float, t: float = 0.0):
         """Waiting before a pinch on lane ``lid`` of its path (at ``off``) for one of the other lane that
         is in it, or reaches it first (one already in the junction before it first, then one that cannot
         stop before it; the sooner one; the lower id): a stop gap, or None. Before a pinch at the start of a road it waits at the stop line of the
@@ -1278,12 +1289,23 @@ class TrafficModel:
                 if z is None or c_v > z[1] or c_w > z[3] or c_v >= z[0] or w is v:
                     continue
                 a0, b0 = z[0], z[2]
-                if c_w >= b0:                               # it is in it
-                    if w.v < 0.1:                           # standing there: only if its body is in the way
+                mouth = (lid, other) in self._mouths            # a road's end and a movement past it
+                if c_w >= b0 or (mouth and lanes[lid].kind == "connector" and w.v < 0.1):   # it is in it (or
+                    if w.v < 0.1:                           # stands by it): only if its body is in the way
                         ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, w.v), PINCH_MARGIN)
                         if ob is not None:
-                            best = ob[0] if best is None else min(best, ob[0])
+                            g = ob[0]
+                            if lanes[lid].kind == "connector" and lanes[v.lane].kind == "road" and off - front > 0.3:
+                                g = min(g, off - front - 0.3)   # not into the junction: it waits at its stop line
+                            best = g if best is None else min(best, g)
                         continue
+                elif mouth and lanes[lid].kind == "connector":
+                    continue                                # one coming along the road yields to it
+                elif mouth and w.lane != other and self._held(w, other, t):
+                    continue                                # one held at its stop line does not come
+                elif mouth:
+                    if (b0 - c_w) / max(w.v, 0.5) > PINCH_T:
+                        continue                            # it yields to one coming
                 else:
                     d_v, d_w = a0 - c_v, b0 - c_w
                     t_v, t_w = d_v / max(v.v, 0.5), d_w / max(w.v, 0.5)
@@ -1296,6 +1318,8 @@ class TrafficModel:
                     if key_v < key_w:
                         continue
                 gap = a0 - c_v - 0.5
+                if mouth and lanes[lid].kind == "connector" and lanes[v.lane].kind == "road" and off - front > 0.3:
+                    gap = min(gap, off - front - 0.3)       # not into the junction: it waits at its stop line
                 if a0 - v.length / 2 < 0.0 and lanes[lid].kind == "road":   # its rear would stand in the junction
                     k = idx
                     while k > 0 and lanes[path[k - 1][0]].kind == "connector":
@@ -1321,6 +1345,14 @@ class TrafficModel:
                       _same_way(lanes[lanes[c[0]].predecessors[0]], lanes[src])]
             self._zone_cache[key] = min(starts) if starts else next(c[1] for c in ln.conflicts if c[0] == other)
         return self._zone_cache[key]
+
+    def _held(self, w: Vehicle, lid: int, t: float) -> bool:
+        """Vehicle ``w``, before connector ``lid``, stops at its stop line (red, or holding for a pinch)."""
+        p = self.net.lanes[w.lane]
+        if p.kind != "road" or not w.route or w.route[0] != lid:
+            return False
+        state = self.net.signals.vehicle(p.group, t) if p.group else GREEN
+        return (state != GREEN and not w.go.get(w.lane)) or w.pinch_hold
 
     def _approaching(self, lid: int, occ, t: float):
         """Vehicles on connector ``lid`` or about to take it, with their front's s on it."""
