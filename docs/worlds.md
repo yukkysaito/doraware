@@ -575,16 +575,27 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   no other way when the lane is not 0.4 m wider than itself, or as much as its body swings out on the
   lane's tightest bend (length^2 / 8 radius; it and the oncoming traffic would not pass). `kamata`: 299 roads,
   752 lanes (43 km), 333 stop signs, 1 steep road left out (prepared in about 35 s). Turn it on with
-  `doraware drive kamata --set simulation.traffic.vehicles=100`. **Not up to the town's
+  `doraware drive kamata --set simulation.traffic.vehicles=100`. Narrow streets are pinches
+  (`TrafficModel._pinch_zones`): where the bodies of two vehicles on the oncoming lanes would touch
+  (lane centres 2.2-3 m apart; on bends a long body's corners swing over), found per size class (cars,
+  trucks, buses) when the model starts, the one that reaches the pinch later waits before it (one
+  already in a junction first, then one that cannot stop before it, then the sooner one), before a
+  pinch at a road's start at the stop line of the junction before (and is then not counted as coming
+  for that junction's conflicts); one standing in it is waited for only if its body is in the way.
+  A dead end's turning loop and the lanes it leaves and joins are pinches too. `kamata`: 168 pairs
+  of road lanes and 28 loops (the town: none). **Not up to the town's
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0-5) still
-  show 1, 3, 7, 2, 0 and 9 sampled frames (every 0.2 s) with two vehicles touching (22 in all),
-  0, 4, 0, 0, 0 and 4 with a vehicle within 0.25 m of a pedestrian (8 in all; 167 before the
+  show 2, 7, 0, 0, 1 and 0 sampled frames (every 0.2 s) with two vehicles touching (10 in all, 3
+  events: two vehicles beside a junction's mouth, where a turn and a road the junction model does not
+  relate come close, and two on one turning loop; 26 in 11 events before the pinches, 8 of them on
+  narrow streets), 0, 2, 0, 0, 0 and 0 with a vehicle within 0.25 m of a pedestrian (2 in all; 167 before the
   walkways kept off the lanes, 337 before the straight connectors were kept on the carriageway) (car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
   edge in their way, but one sweeping in from the side still reaches them; turns kept off the
   buildings come nearer the sidewalks; a kerb lane is only as wide as the room to the
   carriageway's edge, so that road cyclists and taxis at its edge stay off the sidewalk), no lock
-  (the longest standstill 93 s, one of 189 s); 254-271 km driven. No vehicle touched an ego vehicle parked at
+  (the longest standstill 118 s; 27 waits reached the deadlock breaker, 42 before the pinches);
+  251-270 km driven. No vehicle touched an ego vehicle parked at
   either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
 * **Autonomous routes in a city model (experimental)**: the town's random routes (`TR-<n>`) in a
   world with a lane graph, `configs/city_routes.yaml` (scenario source `routes`,

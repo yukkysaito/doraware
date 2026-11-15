@@ -260,6 +260,10 @@ LONG_TURN = 6.0          # [m] vehicles at least this long (trucks, buses) sweep
 LONG_DIST = 4.5          # [m] ... two oncoming far turns of a junction or two movements from lanes side by side (no
                          # conflict for cars) whose centre lines come this close conflict when one of the two
                          # vehicles is that long
+PINCH_CLASSES = {"truck": 1, "bus": 2}   # body sizes for pinches (the others: cars): each the largest of its kinds
+PINCH_STEP = 1.0         # [m] pinches: where two vehicles of other lanes (oncoming lanes of a narrow street, a
+PINCH_MARGIN = 0.1       # turn near the oncoming lane) would touch, their bodies (this far apart) sampled this often
+PINCH_T = 6.0            # [s] one this close to a pinch it reaches first is waited for
 LANE_SPARE = 0.4         # [m] a lane at least this much wider than a vehicle it takes (else: another way)
 
 
@@ -309,6 +313,7 @@ class Vehicle:
     a: float = 0.0
     wait: float = 0.0              # [s] waiting for a conflict
     conflict_wait: bool = False    # the last acceleration yields to a conflict
+    pinch_hold: bool = False       # holding at its stop line for a pinch beyond the junction
     yaw_rate: float = 0.0          # [rad/s] over the last step
     pose: Tuple[float, float, float] = (0.0, 0.0, 0.0)
     indicator: int = 0             # 0 off, 1 left, 2 right
@@ -438,6 +443,9 @@ class TrafficModel:
                 a, b = (net.lanes[i] for i in ids)
                 if float(np.dot(a.points[-1] - a.points[0], b.points[-1] - b.points[0])) < 0.0:
                     self._opposite[a.id], self._opposite[b.id] = b.id, a.id
+        self._loops = {ln.id for ln in net.lanes if ln.kind == "connector" and len(ln.predecessors) == 1
+                       and len(ln.successors) == 1 and self._opposite.get(ln.predecessors[0]) == ln.successors[0]}
+        self._pinches = self._pinch_zones(net)       # lane -> [(other, {(class, class): zones})]
         self._doors = self._door_points()            # [sidewalk edge, its s, the door's front (x, y)]
         self._jay = self._jaywalk_points()           # sidewalk edge -> [(its s, the other side's edge, its s)]
         self._edge_doors: Dict[int, List[int]] = {}
@@ -1020,6 +1028,14 @@ class TrafficModel:
                     if room < v.length + MIN_GAP:
                         obstacles.append((stop_gap, 0.0, STOP_GAP))
             break                                               # only the next connector
+        v.pinch_hold = False
+        for idx, (lid, off) in enumerate(path):                 # pinches with other lanes (narrow streets)
+            if off > APPROACH:
+                break
+            gap = self._pinch_wait(v, path, front, occ, idx, lid, off)
+            if gap is not None:
+                obstacles.append((gap, 0.0, 0.5))
+                conflict_wait = True
         if ego is not None:
             ob = self._box_obstacle(v, path, front, ego)
             if ob is not None:
@@ -1167,6 +1183,130 @@ class TrafficModel:
                     out.setdefault(b.id, []).append((a.id, *zb, *za, merge))
         return out
 
+    def _pinch_zones(self, net) -> Dict[int, List[Tuple[int, Dict[Tuple[int, int], Tuple[float, float, float, float]]]]]:
+        """Pinches: pairs of road lanes (not side by side, not two exits or two approaches of one junction)
+        where two vehicles' bodies on them would touch: the oncoming lanes of a narrow street (on its bends
+        a long body's corners swing over); and a dead end's turning loop with the lanes it leaves and
+        joins (its two ends lie beside them). Per lane: [(other lane, {(its size class, the other's):
+        (centre s from, to on it, on the other)})], from the bodies (PINCH_CLASSES' largest kind each)
+        along both lanes' centre lines every PINCH_STEP, within PINCH_MARGIN (heights within 2.5 m: not
+        a bridge over the other)."""
+        dims = {}
+        for kind, _, length, width, _, _ in VEHICLE_TYPES:
+            c = PINCH_CLASSES.get(kind, 0)
+            old = dims.get(c, (0.0, 0.0))
+            dims[c] = (max(old[0], length), max(old[1], width))
+        reach = max(math.hypot(*d) for d in dims.values()) + PINCH_MARGIN
+        cell = 10.0
+        grid: Dict[Tuple[int, int], set] = {}
+        samples = {}                                     # lane -> (s, points, headings, heights)
+        for ln in net.lanes:
+            ss = np.append(np.arange(0.0, ln.length, PINCH_STEP), ln.length)
+            pts = np.stack([np.interp(ss, ln.s, ln.points[:, 0]), np.interp(ss, ln.s, ln.points[:, 1])], axis=1)
+            hd = np.interp(ss, ln.s, np.unwrap(ln.heading))
+            zs = np.interp(ss, ln.s, ln.zs) if ln.zs is not None else np.zeros(len(ss))
+            samples[ln.id] = (ss, pts, hd, zs)
+            for cx, cy in {(int(math.floor(x / cell)), int(math.floor(y / cell))) for x, y in pts}:
+                grid.setdefault((cx, cy), set()).add(ln.id)
+        near: Dict[int, set] = {}
+        for (cx, cy), ids in grid.items():
+            around = set().union(*(grid.get((cx + i, cy + j), ()) for i in (-1, 0, 1) for j in (-1, 0, 1)))
+            for a in ids:
+                near.setdefault(a, set()).update(b for b in around if b > a)
+        def junctions(ids):
+            return {net.lanes[q].junction for q in ids if net.lanes[q].junction >= 0}
+        out: Dict[int, list] = {}
+        for a_id, others in near.items():
+            a = net.lanes[a_id]
+            for b_id in sorted(others):
+                b = net.lanes[b_id]
+                loop = ((a_id in self._loops and b.kind == "road" and (b_id in a.successors or b_id in a.predecessors))
+                        or (b_id in self._loops and a.kind == "road" and (a_id in b.successors or a_id in b.predecessors)))
+                if not (a.kind == b.kind == "road" or loop) or b_id in a.adjacent or a_id in b.adjacent:
+                    continue
+                if not loop and (junctions(a.predecessors) & junctions(b.predecessors)
+                                 or junctions(a.successors) & junctions(b.successors)):
+                    continue                                    # two exits (or approaches) of one junction
+                sa_all, pa, ha_all, za = samples[a_id]
+                sb_all, pb, hb_all, zb = samples[b_id]
+                d = np.linalg.norm(pa[:, None, :] - pb[None, :, :], axis=2)
+                i, j = np.nonzero((d < reach) & (np.abs(za[:, None] - zb[None, :]) < 2.5))
+                if not len(i):
+                    continue
+                follow = None                                   # one lane after the other: one behind the
+                if b_id in a.successors:                        # other there (car following), not a pinch
+                    follow = (a.length - sa_all[i]) + sb_all[j]
+                elif a_id in b.successors:
+                    follow = (b.length - sb_all[j]) + sa_all[i]
+                ha, hb = ha_all[i], hb_all[j]
+                dc = pb[j] - pa[i]
+                zones = {}
+                for ca, (la, wa) in dims.items():
+                    for cb, (lb, wb) in dims.items():
+                        hit = np.ones(len(i), dtype=bool)
+                        for axis in (ha, ha + math.pi / 2, hb, hb + math.pi / 2):
+                            ux, uy = np.cos(axis), np.sin(axis)
+                            ext_a = la / 2 * np.abs(np.cos(ha - axis)) + wa / 2 * np.abs(np.sin(ha - axis))
+                            ext_b = lb / 2 * np.abs(np.cos(hb - axis)) + wb / 2 * np.abs(np.sin(hb - axis))
+                            hit &= np.abs(dc[:, 0] * ux + dc[:, 1] * uy) < ext_a + ext_b + PINCH_MARGIN
+                        if follow is not None:
+                            hit &= follow > (la + lb) / 2 + 2.0 * PINCH_STEP
+                        if hit.any():
+                            sa, sb = sa_all[i[hit]], sb_all[j[hit]]
+                            zones[(ca, cb)] = (float(sa.min()), float(sa.max()), float(sb.min()), float(sb.max()))
+                if zones:
+                    out.setdefault(a_id, []).append((b_id, zones))
+                    out.setdefault(b_id, []).append((a_id, {(cb, ca): (z[2], z[3], z[0], z[1])
+                                                            for (ca, cb), z in zones.items()}))
+        return out
+
+    def _pinch_wait(self, v: Vehicle, path, front: float, occ, idx: int, lid: int, off: float):
+        """Waiting before a pinch on lane ``lid`` of its path (at ``off``) for one of the other lane that
+        is in it, or reaches it first (one already in the junction before it first, then one that cannot
+        stop before it; the sooner one; the lower id): a stop gap, or None. Before a pinch at the start of a road it waits at the stop line of the
+        junction before (not in it)."""
+        lanes = self.net.lanes
+        cv = PINCH_CLASSES.get(v.kind, 0)
+        c_v = -off                                          # its centre's s on that lane
+        best = None
+        for other, zones in self._pinches.get(lid, ()):
+            cands = [(w, w.s) for w in occ.get(other, [])]
+            for pred in lanes[other].predecessors:
+                cands += [(w, w.s - lanes[pred].length) for w in occ.get(pred, []) if w.route and w.route[0] == other]
+            for w, c_w in cands:
+                z = zones.get((cv, PINCH_CLASSES.get(w.kind, 0)))
+                if z is None or c_v > z[1] or c_w > z[3] or c_v >= z[0] or w is v:
+                    continue
+                a0, b0 = z[0], z[2]
+                if c_w >= b0:                               # it is in it
+                    if w.v < 0.1:                           # standing there: only if its body is in the way
+                        ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, w.v), PINCH_MARGIN)
+                        if ob is not None:
+                            best = ob[0] if best is None else min(best, ob[0])
+                        continue
+                else:
+                    d_v, d_w = a0 - c_v, b0 - c_w
+                    t_v, t_w = d_v / max(v.v, 0.5), d_w / max(w.v, 0.5)
+                    if t_w > PINCH_T or (v.wait > DEADLOCK and t_w > IMMINENT):
+                        continue
+                    in_v = lanes[v.lane].kind == "connector"    # in a junction (or a turning loop)
+                    in_w = lanes[w.lane].kind == "connector"
+                    key_v = (not in_v, d_v > v.v * v.v / (2 * DECEL), t_v, v.id)   # (False: cannot stop before it)
+                    key_w = (not in_w, d_w > w.v * w.v / (2 * DECEL), t_w, w.id)
+                    if key_v < key_w:
+                        continue
+                gap = a0 - c_v - 0.5
+                if a0 - v.length / 2 < 0.0 and lanes[lid].kind == "road":   # its rear would stand in the junction
+                    k = idx
+                    while k > 0 and lanes[path[k - 1][0]].kind == "connector":
+                        k -= 1
+                    line = path[k][1] - front
+                    if k < idx and line > 0.3:
+                        gap = line
+                        v.pinch_hold = True
+                best = gap if best is None else min(best, gap)
+        return best
+
     def _first_zone(self, ln, other: int) -> float:
         """Where on connector ``ln`` its first conflict zone with traffic from the same road
         (and direction) as connector ``other`` starts: a vehicle waiting for one lane of a
@@ -1195,8 +1335,8 @@ class TrafficModel:
                 dist = p.length - w.s - w.length / 2
                 if dist > APPROACH:
                     continue
-                if dist > 0.0 and state != GREEN and not w.go.get(pred):
-                    continue                  # it will stop at its stop line
+                if dist > 0.0 and ((state != GREEN and not w.go.get(pred)) or w.pinch_hold):
+                    continue                  # it will stop at its stop line (or holds there for a pinch)
                 out.append((w, -dist))
         return out
 
@@ -1214,7 +1354,7 @@ class TrafficModel:
                 best = min(best, float(np.min(np.sqrt(ln.vmax[m] ** 2 + 2 * DECEL * np.maximum(d[m], 0.0)))))
         return min(best * v.v_factor, v.vmax)
 
-    def _box_obstacle(self, v: Vehicle, path, front: float, box: Ego):
+    def _box_obstacle(self, v: Vehicle, path, front: float, box: Ego, margin: float = EGO_MARGIN):
         """A box (the ego, another vehicle) in this vehicle's corridor ahead: (gap, its speed
         along the path, standstill gap), or None. The corridor: its centre line within half its
         width of the box, or its body (centred on the path, along it) touching the box there (on
@@ -1230,13 +1370,13 @@ class TrafficModel:
             if not m.any():
                 continue
             dist = box.distance(ln.points[m])
-            near = np.nonzero(dist < v.length / 2 + v.width / 2 + EGO_MARGIN)[0]   # (its body could reach it)
+            near = np.nonzero(dist < v.length / 2 + v.width / 2 + margin)[0]   # (its body could reach it)
             quad = box.corners()
             for k in near:                     # its body, centred on the path there, along the path's heading
                 body = Ego(float(ln.points[m][k][0]), float(ln.points[m][k][1]), float(ln.heading[m][k]),
                            v.length, v.width, 0.0)
-                on_line = dist[k] < v.width / 2 + EGO_MARGIN
-                if on_line or _box_hits_quad(body, quad, EGO_MARGIN):
+                on_line = dist[k] < v.width / 2 + margin
+                if on_line or _box_hits_quad(body, quad, margin):
                     vo = max(box.speed * math.cos(box.yaw - ln.heading[m][k]), 0.0)
                     # (on its line: its front to there; its body there: as far as its centre can go)
                     gap = float(d[m][k]) - 0.5 if on_line else float(d[m][k]) + front - 1.0

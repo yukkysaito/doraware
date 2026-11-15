@@ -1093,3 +1093,45 @@ def test_cars_parked_at_the_kerb_stand_for_good_and_the_traffic_passes_them():
                 if abs(a.pose[0] - q.pose[0]) < 8 and abs(a.pose[1] - q.pose[1]) < 8:
                     assert _box(a).distance(np.array([q.pose[:2]]))[0] > 0.25, f"vehicle {a.id} hits {q.id}"
     assert passed, behind
+
+
+def _narrow_street():
+    """A two-way street (west to east and back) narrowing in its middle (x 45-75: lane centres 2.2 m
+    apart, else 3.5 m): buses (2.3 m wide) cannot meet there, cars can."""
+    def lane(i, sign):
+        xs = [0.0, 40.0, 45.0, 75.0, 80.0, 120.0]
+        ys = [1.75, 1.75, 1.1, 1.1, 1.75, 1.75]
+        pts = [[x, sign * y] for x, y in zip(xs, ys)]
+        return {"id": i, "points": pts if sign < 0 else pts[::-1], "width": 2.2, "speed_limit": 8.0,
+                "kind": "road", "group": "", "turn": "", "successors": [], "predecessors": [], "road": 0}
+    return parse_network({"drive_side": "left", "lanes": [lane(0, -1.0), lane(1, 1.0)], "conflicts": []})
+
+
+@pytest.mark.parametrize("kind,dims,meet", [("bus", (9.0, 2.3, 3.0), False), ("sedan", (4.5, 1.76, 1.45), True)])
+def test_two_buses_do_not_meet_on_a_narrow_street_one_waits_cars_pass(kind, dims, meet):
+    """The oncoming lanes of a narrow street are a pinch for two buses (their bodies would touch side
+    by side): the one that reaches it later waits before it until the other is through, the two never
+    touching; two cars pass each other without waiting."""
+    import random as _random
+    from doraware.simulation.traffic.model import Vehicle
+    net = _narrow_street()
+    m = TrafficModel(net, 0, 0, 0)
+    z = dict(m._pinches[0])[1]
+    assert (2, 2) in z and (0, 0) not in z and 30.0 < z[(2, 2)][0] < 45.0 and 75.0 < z[(2, 2)][1] < 90.0
+    a = Vehicle(1, kind, int(ObjectClass.CAR), *dims, 0, 0, 10.0, 7.0, 1.0, _random.Random(1))
+    b = Vehicle(2, kind, int(ObjectClass.CAR), *dims, 0, 1, 20.0, 7.0, 1.0, _random.Random(2))
+    for v in (a, b):
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = [a, b]
+    slowest = {1: 9.0, 2: 9.0}
+    for _ in range(int(30 / DT)):
+        m.step(DT)
+        for v in (a, b):
+            if v.s < net.lanes[v.lane].length - 15.0:
+                slowest[v.id] = min(slowest[v.id], v.v)
+        assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05)
+    if meet:
+        assert min(slowest.values()) > 5.0, slowest
+    else:
+        assert slowest[1] < 2.0 and slowest[2] > 5.0, slowest      # the later one (a: farther from it) held back
+        assert a.s > 60.0 and b.s > 60.0                            # and both got through
