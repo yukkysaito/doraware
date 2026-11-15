@@ -262,7 +262,8 @@ lamps off. The town parking scenarios place their own instead.
   (body smoothed from a cage of sections, windows set in behind frames with blacked-out B pillars,
   lamp lenses and grille cut from the body's surface, see-through glass (drawn tinted and reflective, `car_body.gd` `car_glass`) over a simple cabin with
   seats, dashboard and steering wheel, mirrors, handles, five-spoke wheels nearly flush with the body
-  in black arch liners closed by an inner wall, sills tucked under, a crisp waistline; all surfaces single-sided,
+  in black arch liners closed by an inner wall, sills tucked under, a crisp waistline, dark panel seams
+  (doors, bonnet, boot lid, bumpers) and ends rounded in plan; all surfaces single-sided,
   so the front camera sees out from inside the ego's roof, with its bonnet in the image's bottom) into
   `$DORAWARE_CACHE_DIR/models/vehicles` (rebuilt when the script changes). The GUI draws the NPC cars
   and the ego vehicle (scaled to its size, front wheels steered) with them in the car's paint with

@@ -25,9 +25,9 @@ from mathutils import Vector
 # from the rear -> top height), the greenhouse (x fractions: rear window base, roof start,
 # roof end, windscreen base), waistline height, clearance
 KINDS = {
-    "sedan": dict(L=4.5, W=1.76, H=1.45, wb=2.7, r=0.31, belt=0.92, clear=0.17,
-                  top=[(0.0, 0.72), (0.025, 0.96), (0.17, 1.0), (0.31, 1.40), (0.58, 1.45), (0.76, 0.98),
-                       (0.93, 0.85), (1.0, 0.66)],                    # a raked screen, the bonnet falling to the nose
+    "sedan": dict(L=4.5, W=1.76, H=1.45, wb=2.7, r=0.33, belt=0.92, clear=0.17,
+                  top=[(0.0, 0.72), (0.025, 0.96), (0.17, 1.0), (0.31, 1.40), (0.58, 1.45), (0.76, 0.99),
+                       (0.9, 0.86), (0.97, 0.76), (1.0, 0.6)],                    # a raked screen, the bonnet falling to the nose
                   glass=(0.185, 0.33, 0.58, 0.755)),
     "taxi": dict(L=4.4, W=1.70, H=1.52, wb=2.68, r=0.30, belt=0.93, clear=0.17,
                  top=[(0.0, 0.70), (0.025, 0.95), (0.19, 0.99), (0.31, 1.46), (0.62, 1.52), (0.75, 1.0),
@@ -91,8 +91,8 @@ def body(k, mats):
     for f in xs:
         x = -L / 2 + f * L
         top = interp(k["top"], f)
-        end = min(f, 1 - f) / 0.09
-        plan = 0.84 + 0.16 * min(end, 1.0) ** 0.5             # rounded corners in plan (a curved nose and tail)
+        end = min(f, 1 - f) / 0.13
+        plan = 0.8 + 0.2 * min(end, 1.0) ** 0.6               # rounded corners in plan (a curved nose and tail)
         hw = W / 2 * plan
         cabin = rw0 <= f <= ws0
         ytop = max(top, belt + 0.02)
@@ -112,9 +112,10 @@ def body(k, mats):
                     (ytop + 0.01, hw * 0.3)]                      # (as many points as a cabin section)
         pts = [(y, z) for y, z in sec] + [(y, -z) for y, z in reversed(sec)]
         pts = pts[1:] if pts[0][1] == 0.0 else pts                # one bottom centre point shared
-        near = max(0.0, 1.0 - min(f, 1 - f) / 0.06)               # the faces of the ends lean in above the
-        lean = (-0.35 if f > 0.5 else 0.2) * near                 # bumpers (the nose more than the tail)
-        ring = [bm.verts.new((x + lean * max(0.0, y - 0.5), z, y)) for y, z in pts]   # Blender: x forward, y across, z up
+        near = max(0.0, 1.0 - min(f, 1 - f) / 0.07)               # the faces of the ends lean in above the
+        lean = (-0.45 if f > 0.5 else 0.25) * near                # bumpers (the nose more than the tail)
+        ring = [bm.verts.new((x + lean * min(max(0.0, y - 0.48), belt - 0.48), z, y))   # (up to the waistline:
+                for y, z in pts]                                  # the profile shapes the glass above it)   # Blender: x forward, y across, z up
         rings.append((ring, cabin, f))
     n = len(rings[0][0])
     assert all(len(r) == n for r, _, _ in rings), "sections of different sizes"
@@ -185,11 +186,11 @@ def regions(ob, k, mats):
         elif rw0 < fr < ws0 and c.z > belt + 0.035:
             if abs(n.y) > 0.5 and c.z < h - 0.075 and rw0 + 0.05 < fr < ws0 - 0.04:
                 m = 2 if abs(fr - (roof0 + roof1) / 2) < 0.016 else 1
-            elif n.x > 0.25 and roof1 - 0.005 < fr < ws0 - 0.012 and ay < W / 2 * 0.6:
+            elif n.x > 0.25 and roof1 - 0.005 < fr < ws0 - 0.012 and ay < W / 2 * 0.66 and abs(n.y) < 0.4:
                 m = 1
-            elif n.x < -0.25 and rw0 + 0.012 < fr < roof0 + 0.005 and ay < W / 2 * 0.56:
+            elif n.x < -0.25 and rw0 + 0.012 < fr < roof0 + 0.005 and ay < W / 2 * 0.62 and abs(n.y) < 0.4:
                 m = 1
-        elif k.get("hatch") and fr < 0.05 and n.x < -0.5 and belt + 0.06 < c.z < k["H"] - 0.1 and ay < W / 2 * 0.62:
+        elif k.get("hatch") and fr < 0.05 and n.x < -0.5 and belt + 0.06 < c.z < k["H"] - 0.1 and ay < W / 2 * 0.7 and abs(n.y) < 0.4:
             m = 1                                                 # a hatchback's tailgate window
         f.material_index = m
         if m == 1:
@@ -240,7 +241,7 @@ def lamps(ob, k, mats):
     L, W, clear, top = k["L"], k["W"], k["clear"], k["top"]
     hw = W / 2 * 0.86                                             # the half width at the ends
     x0, x1 = -L / 2, L / 2
-    nose = interp(top, 0.965)
+    nose = min(interp(top, 0.965), k["belt"] - 0.05)              # (a one-box van's lamps sit under the screen)
     deck = interp(top, 0.035)
     for s in (1, -1):
         shell(ob, "lamp_head", mats["lamp_head"], (0.5, 0.46, 0.1), (x1, s * (hw - 0.25), nose - 0.08), (s * 0.18, 0, 0))   # swept
@@ -258,6 +259,37 @@ def lamps(ob, k, mats):
     for dz in (-0.055, 0.0, 0.055):                                # its bars, lifted off it
         shell(ob, "grille_bar", mats["chrome"], (0.4, (hw - 0.56) * 2, 0.014), (x1, 0, nose - 0.17 + dz), lift=0.008)
     shell(ob, "intake", mats["trim"], (0.4, hw * 1.3, 0.1), (x1, 0, clear + 0.22), lift=0.003)
+
+
+def seams(ob, k, mats):
+    """Panel gaps: dark hairlines lifted off the paint where the doors, bonnet, boot lid and
+    bumpers meet (each a thin slab across the car, so both sides get the same line)."""
+    L, W, belt, clear, top = k["L"], k["W"], k["belt"], k["clear"], k["top"]
+    rw0, roof0, roof1, ws0 = k["glass"]
+    x0 = -L / 2
+    g = 0.006                                                     # the gap's width
+    lo, hi = clear + 0.12, belt + 0.02                            # doors: sill to waistline
+    doors = [x0 + (ws0 - 0.035) * L, x0 + (roof0 + roof1) / 2 * L + 0.02]
+    if not k.get("hatch") or k["L"] > 4.0:                        # rear doors behind the B pillar
+        doors.append(x0 + (rw0 + 0.075) * L)
+    for x in doors:
+        shell(ob, "seam", mats["seam"], (g, W + 0.2, hi - lo), (x, 0, (lo + hi) / 2), lift=0.0025)
+    zb = clear + 0.12                                             # the doors' bottom edge
+    xa, xb = doors[-1], doors[0]
+    shell(ob, "seam", mats["seam"], (xb - xa, W + 0.2, g), ((xa + xb) / 2, 0, zb + 0.02), lift=0.0025)
+    xw = x0 + ws0 * L + 0.04                                      # the bonnet's rear edge under the screen
+    shell(ob, "seam", mats["seam"], (g, W * 0.8, 0.3), (xw, 0, interp(top, ws0 + 0.04)), lift=0.0025)
+    nose = interp(top, 0.97)                                      # the bonnet meets the bumper above the lamps
+    if nose < belt:                                               # (a one-box van has no bonnet)
+        shell(ob, "seam", mats["seam"], (0.5, W + 0.2, g), (L / 2 - 0.1, 0, nose + 0.01), lift=0.0025)
+    af = L / 2 - (L - k["wb"]) / 2                                # the wing meets the bumper ahead of the arch
+    for x in (af + k["r"] + 0.16, af - k["wb"] - k["r"] - 0.16):
+        shell(ob, "seam", mats["seam"], (g, W + 0.2, 0.3), (x, 0, clear + 0.35), lift=0.0025)
+    if not k.get("hatch"):                                        # the boot lid
+        deck = interp(top, 0.06)
+        xr = x0 + (rw0 - 0.01) * L
+        shell(ob, "seam", mats["seam"], (g, W * 0.75, 0.2), (xr, 0, interp(top, rw0 - 0.01)), lift=0.0025)
+        shell(ob, "seam", mats["seam"], (0.5, W + 0.2, g), (x0 + 0.1, 0, deck - 0.06), lift=0.0025)
 
 
 
@@ -371,11 +403,13 @@ def make(kind, out):
             "lamp_head": material("lamp_head", (0.9, 0.9, 0.85), 0.2, 0.1),
             "lamp_brake": material("lamp_brake", (0.5, 0.03, 0.03), 0.1, 0.2),
             "ind_left": material("ind_left", (0.6, 0.35, 0.05), 0.1, 0.2),
-            "ind_right": material("ind_right", (0.6, 0.35, 0.05), 0.1, 0.2), "plate": material("plate", (0.9, 0.9, 0.88), 0.0, 0.5)}
+            "ind_right": material("ind_right", (0.6, 0.35, 0.05), 0.1, 0.2), "plate": material("plate", (0.9, 0.9, 0.88), 0.0, 0.5),
+            "seam": material("seam", (0.015, 0.015, 0.018), 0.0, 0.8)}
     ob = body(k, [mats["paint"], mats["glass"], mats["trim"]])
     cut_arches(ob, k)
     regions(ob, k, mats)
     lamps(ob, k, mats)
+    seams(ob, k, mats)
     interior(k, mats)
     L, W = k["L"], k["W"]
     x0, x1 = -L / 2, L / 2
@@ -456,7 +490,8 @@ def _heavy_mats():
             "lamp_head": material("lamp_head", (0.9, 0.9, 0.85), 0.2, 0.1),
             "lamp_brake": material("lamp_brake", (0.5, 0.03, 0.03), 0.1, 0.2),
             "ind_left": material("ind_left", (0.6, 0.35, 0.05), 0.1, 0.2),
-            "plate": material("plate", (0.9, 0.9, 0.88), 0.0, 0.5)}
+            "plate": material("plate", (0.9, 0.9, 0.88), 0.0, 0.5),
+            "seam": material("seam", (0.015, 0.015, 0.018), 0.0, 0.8)}
 
 
 def _lamps(m, x, hw, z, rear, size=(0.06, 0.24, 0.14)):
