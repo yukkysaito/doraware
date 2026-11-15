@@ -99,8 +99,11 @@ def body(k, mats):
         roof_hw = hw * 0.78
         lift = 0.16 * max(0.0, 1.0 - min(f, 1 - f) / 0.1) ** 2    # the bumpers' undersides rise to the ends
         bot = clear + lift
-        sec = [(bot, 0.0), (bot + 0.02, hw * 0.8), (bot + 0.08, hw * 0.93), (bot + 0.22, hw * 0.985),   # (the sills tuck under)
-               ((bot + belt) / 2, hw), (belt - 0.1, hw), (belt - 0.03, hw * 0.995), (min(belt, ytop - 0.01), hw * 0.975)]
+        af = L / 2 - (L - k["wb"]) / 2
+        flare = max(max(0.0, 1.0 - abs(x - ax) / (k["r"] + 0.45)) for ax in (af, af - k["wb"]))
+        lo = hw * (0.975 + 0.025 * flare ** 0.7)                  # the wings swell over the wheels, the doors between
+        sec = [(bot, 0.0), (bot + 0.02, lo * 0.8), (bot + 0.08, lo * 0.93), (bot + 0.22, lo * 0.975),   # (the sills tuck under)
+               ((bot + belt) / 2, lo), (belt - 0.1, (lo + hw) / 2), (belt - 0.03, hw * 0.995), (min(belt, ytop - 0.01), hw * 0.975)]
         if cabin:                                                 # tumblehome: the cabin leans in
             sec += [(belt + 0.02, hw * 0.95), ((belt + ytop) / 2, (hw * 0.95 + roof_hw) / 2), (ytop - 0.04, roof_hw),
                     (ytop - 0.01, roof_hw * 0.92), (ytop, roof_hw * 0.6)]
@@ -109,7 +112,9 @@ def body(k, mats):
                     (ytop + 0.01, hw * 0.3)]                      # (as many points as a cabin section)
         pts = [(y, z) for y, z in sec] + [(y, -z) for y, z in reversed(sec)]
         pts = pts[1:] if pts[0][1] == 0.0 else pts                # one bottom centre point shared
-        ring = [bm.verts.new((x, z, y)) for y, z in pts]          # Blender: x forward, y across, z up
+        near = max(0.0, 1.0 - min(f, 1 - f) / 0.06)               # the faces of the ends lean in above the
+        lean = (-0.35 if f > 0.5 else 0.2) * near                 # bumpers (the nose more than the tail)
+        ring = [bm.verts.new((x + lean * max(0.0, y - 0.5), z, y)) for y, z in pts]   # Blender: x forward, y across, z up
         rings.append((ring, cabin, f))
     n = len(rings[0][0])
     assert all(len(r) == n for r, _, _ in rings), "sections of different sizes"
