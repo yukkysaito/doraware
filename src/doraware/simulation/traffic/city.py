@@ -90,7 +90,7 @@ def sidewalk_network(surfaces: Path, ground: Path, lanes=()) -> TrafficNetwork:
                     continue                                 # a traffic island: nobody walks round it
                 g = g.difference(road.buffer(ROAD_GAP))      # (people keep off the kerb)
             if way_tree is not None:
-                near = [ways[int(k)] for k in way_tree.query(g, predicate="intersects")]
+                near = [ways[int(k)] for k in way_tree.query(g.buffer(ROAD_GAP), predicate="intersects")]
                 if near:
                     g = g.difference(shapely.unary_union(near).buffer(ROAD_GAP))
             g = g.buffer(-INSET)

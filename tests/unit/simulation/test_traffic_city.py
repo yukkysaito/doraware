@@ -72,3 +72,15 @@ def test_the_loop_keeps_off_a_lane_that_crosses_the_sidewalk(tmp_path):
     near = lambda net: min(float(np.abs(e["points"][:, 0] - 15.0).min()) for e in net.walkways.edges)   # noqa: E731
     assert near(plain) < LANE_BODY                          # (without the lanes the loop runs across it)
     assert near(off) >= LANE_BODY + ROAD_GAP + INSET - 0.3
+
+
+def test_the_loop_keeps_off_a_lane_running_just_beside_the_sidewalk(tmp_path):
+    """A lane beside a sidewalk's outline (its vehicles' corridor not over it, but within the kerb
+    gap) keeps the loop as far off as a lane over it would."""
+    from doraware.simulation.traffic.city import LANE_BODY
+    lane = np.array([[-10.0, -1.5], [40.0, -1.5]])        # along the sidewalk's outer edge (y = 0)
+    plain = sidewalk_network(*_world(tmp_path))
+    off = sidewalk_network(*_world(tmp_path), [lane])
+    low = lambda net: min(float(e["points"][:, 1].min()) for e in net.walkways.edges)   # noqa: E731
+    assert low(plain) + 1.5 < LANE_BODY + ROAD_GAP + INSET - 0.3      # (without the gap it walks nearer)
+    assert low(off) + 1.5 >= LANE_BODY + ROAD_GAP + INSET - 0.05

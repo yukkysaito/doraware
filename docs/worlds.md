@@ -589,9 +589,11 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   events: two vehicles beside a junction's mouth, where a turn and a road the junction model does not
   relate come close, and two on one turning loop; tried: such turns and the lanes coming to the
   same junction as pinches (removed those two events) and a loop taken one at a time with its queue
-  held off its exit; both locked traffic elsewhere, standstills of up to 538 s; 26 in 11 events
-  before the pinches, 8 of them on narrow streets), 0, 2, 0, 0, 0 and 0 with a vehicle within 0.25 m of a pedestrian (2 in all; 167 before the
-  walkways kept off the lanes, 337 before the straight connectors were kept on the carriageway) (car bodies over the edge of a sidewalk at junctions, where
+  held off its exit; both locked traffic elsewhere, standstills of up to 538 s; also a stop line set
+  back before such turns (9 frames) and, with it, a wait for one standing on such a turn (a lock elsewhere, 484 s); 26 in 11 events
+  before the pinches, 8 of them on narrow streets), none with a vehicle within 0.25 m of a pedestrian (2 before
+  the walkways kept the kerb gap from lanes running just beside a sidewalk, not only from lanes over it; 167 before the
+  walkways kept off the lanes, 337 before the straight connectors were kept on the carriageway: car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
   edge in their way, but one sweeping in from the side still reaches them; turns kept off the
   buildings come nearer the sidewalks; a kerb lane is only as wide as the room to the
