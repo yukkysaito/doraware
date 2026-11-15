@@ -26,6 +26,7 @@ const PAVING = preload("res://scripts/gui/paving.gdshader")
 const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
 const HEDGE = preload("res://scripts/gui/hedge.gdshader")
 const HEDGE_LEAF = preload("res://scripts/gui/hedge_leaf.gdshader")
+const SIGN = preload("res://scripts/gui/sign.gdshader")
 
 var grid: MeshInstance3D
 var failed_layers: Array[String] = []   # world layers that could not be loaded (shown by the HUD)
@@ -547,13 +548,10 @@ static func _asphalt(m: BaseMaterial3D) -> Material:
 
 ## Signboards: lit panels (a little emission, so they read in the shade too).
 static func _sign(m: BaseMaterial3D) -> Material:
-	var s := StandardMaterial3D.new()
+	var s := ShaderMaterial.new()                   # the board lit a little, lettered (sign.gdshader)
+	s.shader = SIGN
 	s.resource_name = m.resource_name
-	s.albedo_color = m.albedo_color
-	s.emission_enabled = true
-	s.emission = m.albedo_color
-	s.emission_energy_multiplier = 0.35
-	s.roughness = 0.4
+	s.set_shader_parameter("board", Color(m.albedo_color.r, m.albedo_color.g, m.albedo_color.b))
 	return s
 
 
