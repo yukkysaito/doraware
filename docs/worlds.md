@@ -151,8 +151,8 @@ lamps off. The town parking scenarios place their own instead.
   junction conflicts (priority straight > near turn > far turn, among equals whoever reaches the
   conflict first; a vehicle waits before the conflict zone, far turns inside the junction, before the
   first zone of the carriageway the traffic it waits for comes on (not standing in its nearer lanes); after
-  25 s of waiting only vehicles inside the zone or less than 2 s from it are waited for, counted as
-  `deadlock_breaks`; a vehicle in a conflict zone always goes first, so round a roundabout those in
+  25 s of waiting (not counting time held by its red light) only vehicles inside the zone or less than
+  2 s from it are waited for, counted once per wait as `deadlock_breaks`; a vehicle in a conflict zone always goes first, so round a roundabout those in
   the ring do, and movements sharing the ring take turns where they overlap; vehicles stuck that long
   move on past standing ones inside the zone whose body is not in their way, and round a roundabout's
   ring (or undoing a lock) they mind the bodies of the vehicles on the conflicting connectors; a roundabout takes at
@@ -202,9 +202,9 @@ lamps off. The town parking scenarios place their own instead.
   come back in after it, and the oncoming lane (and the ego vehicle) clear for the whole manoeuvre
   at 10 m/s of oncoming traffic (the one at the kerb does not pull out while it is passed); it moves
   out and back at 1.2 m/s with its indicators, and while it
-  is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle, and it the
-  oncoming traffic; oncoming traffic turning up within 30 m before it is level with the one passed sends
-  it back in behind it.
+  is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle, as far as where
+  it goes back in (leaving it room to finish); until it is level with the one passed it minds the
+  oncoming traffic too, and oncoming traffic turning up within 30 m sends it back in behind it.
 * **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
   BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
   ride at 4 to 5.5 m/s on the kerb lanes of the four-lane roads, 0.5 m from the lane's kerb edge
@@ -237,7 +237,9 @@ lamps off. The town parking scenarios place their own instead.
   2, 14 and 8 passengers boarding a bus (0, 9 and 1 getting off); 231, 242 and 153 people going
   into a building; the longest standstill of a vehicle was 92, 125 and 108 s (dense
   traffic queues through more than one signal cycle; the 125 s: a sedan at its stop line kept out of
-  the next block by the queue behind an unloading kei truck).
+  the next block by the queue behind an unloading kei truck). After the NPC behaviour additions (pairs, stops, couriers, taxis,
+  drivers, weather) ten-minute runs of the town (100 / 500, seeds 0-3) in clear, rain and fog gave 0
+  overlaps and 0 pedestrian contacts, 0-8 `deadlock_breaks` and standstills of at most 107 s.
 * **Photo textures and models** (optional, `doraware world assets`: CC0 PBR maps and prop models from
   Poly Haven listed in `data/textures.yaml`, downloaded into `$DORAWARE_CACHE_DIR/textures` and
   `/models`, never into the repository; fire hydrants, air conditioner units and the park's bins are

@@ -41,8 +41,9 @@ snapshot, then all moves (so the vehicles' order does not matter).
   the one passed will stand for all of it (its dwell left; one at the kerb does not pull out while it
   is passed, e.g. when its passenger got in early), then returns (also when the one passed drives off
   before it got level); while it is out there the oncoming traffic treats it as an obstacle (as the ego)
-  and it the oncoming traffic, and oncoming traffic turning up within ``OVERTAKE_ABORT`` before it is
-  level with the one passed sends it back in behind it;
+  as far as where it goes back in (room left to finish); until it is level with the one passed it minds
+  the oncoming traffic too, and oncoming traffic turning up within ``OVERTAKE_ABORT`` sends it back in
+  behind it (once level it goes on: the oncoming traffic waits);
 * taxis drop off and pick up at the kerb: on entering a kerb lane long enough (no bus stops),
   ``TAXI_STOP_P`` of the time a taxi stops mid-block for ``TAXI_DWELL``, pulled over to the kerb
   with its hazard lights on (its kerb-side indicator on the way in); the traffic behind waits or
@@ -134,7 +135,7 @@ LOOKAHEAD = 70.0          # [m]
 T_GAP = 4.5               # [s] a priority vehicle this close to a crossing conflict is waited for
 T_GAP_MERGE = 3.0         # [s] ... to a merge
 APPROACH = 45.0           # [m] vehicles farther from a connector are not considered
-DEADLOCK = 25.0           # [s] waiting for a conflict this long: only vehicles inside the zone count, and
+DEADLOCK = 25.0           # [s] waiting for a conflict this long (not while held by its red light; counted once): only vehicles inside the zone count, and
                           # standing ones (a ring of waits, e.g. in a roundabout) only where their body is
                           # in its way
 PED_CLEARANCE = 2.0       # [m] beside a vehicle's half lane on a crosswalk
@@ -815,6 +816,7 @@ class TrafficModel:
         path = self._extend_route(v, LOOKAHEAD + front)
         obstacles: List[Tuple[float, float, float]] = []      # gap from the front, its speed, standstill gap
         conflict_wait = False
+        held = False
         # vehicles ahead on the route, and vehicles on connectors leaving the same lane whose
         # body is still in this vehicle's corridor (long vehicles sweep wide on turns)
         for lid, off in path:
@@ -865,6 +867,8 @@ class TrafficModel:
             if net.signals.vehicle(ln.group, t) == GREEN or v.go.get(lid):
                 continue
             obstacles.append((gap, 0.0, STOP_GAP))
+            if gap < STOP_GAP + 1.0:
+                held = True                   # standing at its red (or yellow) light: not waiting for a conflict
         # junction conflicts, crosswalks, a full exit lane
         for idx, (lid, off) in enumerate(path):
             ln = lanes[lid]
@@ -954,13 +958,15 @@ class TrafficModel:
             ob = self._box_obstacle(v, path, front, ego)
             if ob is not None:
                 obstacles.append(ob)
-        for w in self._overtakers:                     # out in the oncoming lane: in that traffic's way
-            if w is not v and w.id != v.passing:
-                ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, 0.0))
+        for w in self._overtakers:                     # out in the oncoming lane: in that traffic's way, as far as
+            if w is not v and w.id != v.passing:       # where it goes back in (room left to finish passing)
+                ob = self._box_obstacle(v, path, front, self._passing_box(w))
                 if ob is not None:
                     obstacles.append(ob)
-        if v.over > 0.3:                               # out in the oncoming lane itself: its traffic (and the ego)
-            for box in self._oncoming(v, ego):         # there in its way, as seen from its own lane's centre line
+        if v.over > 0.3 and not self._level(v):        # out in the oncoming lane, not yet level with the one it
+            for box in self._oncoming(v, ego):         # passes (or going back in): that lane's traffic (and the ego)
+                                                       # in its way, as seen from its own lane's centre line (once
+                                                       # level, it goes on: the oncoming traffic waits for it)
                 ob = self._box_obstacle(v, path, front, box)
                 if ob is not None:
                     obstacles.append(ob)
@@ -976,7 +982,7 @@ class TrafficModel:
                 continue
             s_star = s0g + v.v * v.headway + v.v * (v.v - vo) / (2 * math.sqrt(acc * DECEL))
             a = min(a, acc * (1.0 - (v.v / max(v0, 0.1)) ** 4 - (max(s_star, s0g) / gap) ** 2))
-        v.conflict_wait = conflict_wait
+        v.conflict_wait = conflict_wait and not held
         queue = lanes[v.lane].kind == "road" and lanes[v.lane].group and not conflict_wait
         if v.v < 0.05 and a > 0.0 and queue:           # standing at a light (in its queue), free to go: after
                                                        # its reaction time (not where it gives way: a yield
@@ -1178,10 +1184,10 @@ class TrafficModel:
         v.a = a
         if v.conflict_wait and v_new < 0.1:
             v.wait += dt
+            if v.wait > DEADLOCK and v.wait - dt <= DEADLOCK:
+                self.deadlock_breaks += 1     # (once per lock: not again while it holds, creeping out)
         elif v_new > 2.0 or (not v.conflict_wait and v.wait <= DEADLOCK):
             v.wait = 0.0                      # (past DEADLOCK it holds while creeping out of the lock)
-        if v.wait > DEADLOCK and v.wait - dt <= DEADLOCK:
-            self.deadlock_breaks += 1
         v.v = v_new
         while v.s > lanes[v.lane].length and v.route:
             v.s -= lanes[v.lane].length
@@ -1350,6 +1356,19 @@ class TrafficModel:
                 p.aboard, p.hail, p.hail_state, p.v = v.id, -1, 0, 0.0
                 v.passenger, v.hailer = p.id, -1
                 v.kerb_dwell = v.kerb_wait + HAIL_BOARD
+
+    def _passing_box(self, w: Vehicle) -> Ego:
+        """One out in the oncoming lane: its box stretched ahead to where it goes back in (behind the one
+        it passes, its own length and 6 m more), the stretch the oncoming traffic leaves it."""
+        lead = next((q for q in self.vehicles if q.id == w.passing), None) if w.passing >= 0 else None
+        extra = max(lead.s + lead.length / 2 + w.length + 6.0 - w.s, 0.0) if lead is not None else 0.0
+        x, y, yaw = w.pose
+        return Ego(x + math.cos(yaw) * extra / 2, y + math.sin(yaw) * extra / 2, yaw, w.length + extra, w.width, 0.0)
+
+    def _level(self, v: Vehicle) -> bool:
+        """One passing: its front level with the rear of the one it passes (committed: it goes on)."""
+        lead = next((w for w in self.vehicles if w.id == v.passing), None) if v.passing >= 0 else None
+        return lead is not None and v.s + v.length / 2 >= lead.s - lead.length / 2 - 1.0
 
     def _oncoming(self, v: Vehicle, ego: Optional[Ego]) -> List[Ego]:
         """For one out in the oncoming lane: the vehicles in that lane (and the ego) as boxes moved
