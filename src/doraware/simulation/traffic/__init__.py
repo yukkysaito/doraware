@@ -53,4 +53,4 @@ def make_traffic(scene: SimulationScene, weather: str = "clear"):
         return None
     start = VehicleState(pose=Pose.from_xyyaw(scene.initial_pose.x, scene.initial_pose.y, scene.initial_pose.yaw))
     return TrafficModel(net, scene.traffic_vehicles, scene.traffic_pedestrians, scene.traffic_seed,
-                        ego_box(start, scene.vehicle), weather=weather)
+                        ego_box(start, scene.vehicle), weather=weather, street_parked=scene.traffic_street_parked)

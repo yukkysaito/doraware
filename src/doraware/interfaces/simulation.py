@@ -55,7 +55,9 @@ class SimulationScene:
     pedestrians, placed and routed from ``traffic_seed``) runs on the world's lane
     graph, signals and walkways (its manifest's ``traffic``; simulation/traffic):
     unlike actors it reacts to the signals, to itself and to the ego vehicle.
-    Contacts with it count as collisions. 0 / 0: no traffic.
+    Contacts with it count as collisions. 0 / 0: no traffic. ``traffic_street_parked``
+    more cars stand parked at the kerb of two-lane streets (in the traffic: the others pass them
+    in the oncoming lane).
     """
     header: Header = field(default_factory=Header)
     scenario_id: str = ""
@@ -86,3 +88,4 @@ class SimulationScene:
     traffic_vehicles: int = 0
     traffic_pedestrians: int = 0
     traffic_seed: int = 0
+    traffic_street_parked: int = 0

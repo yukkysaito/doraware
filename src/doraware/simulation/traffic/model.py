@@ -36,8 +36,11 @@ snapshot, then all moves (so the vehicles' order does not matter).
   ``BUS_DWELL`` at each stop on it (``Lane.stops``), then pass it for ``BUS_RESERVE``;
 * overtaking on a two-lane road: behind a vehicle standing at the kerb or a bus at its stop for
   ``OVERTAKE_WAIT``, a vehicle passes it in the oncoming lane when that lane (and the ego) is clear
-  for the whole manoeuvre at the oncoming traffic's speed (vehicles stop well back behind one at the
-  kerb, ``LC_ROOM`` + 1.5 m, so they can pull out), the lane runs straight ahead over it and
+  where it passes and no oncoming vehicle is too fast or close to stop short of it (the oncoming
+  traffic leaves it the stretch to where it is back in), moving sideways at ``OVERTAKE_RATE`` but no
+  faster than ``OVERTAKE_SLOPE`` times its speed (a long body's rear would swing out over the kerb)
+  (vehicles stop well back behind one at the
+  kerb, ``LC_ROOM`` + 2.5 m, so they can pull out, a truck too), the lane runs straight ahead over it and
   the one passed will stand for all of it (its dwell left; one at the kerb does not pull out while it
   is passed, e.g. when its passenger got in early), then returns (also when the one passed drives off
   before it got level); while it is out there the oncoming traffic treats it as an obstacle (as the ego)
@@ -57,6 +60,11 @@ snapshot, then all moves (so the vehicles' order does not matter).
   courier aboard (one of the people): where a door is within ``COURIER_REACH`` along the sidewalk
   beside the stop, it gets out, carries the parcel to the door, is inside for ``COURIER_INSIDE``,
   comes back to the kerb and gets in, the vehicle waiting for it (``COURIER_LATE`` longer at most);
+* street parking (``street_parked`` cars, their own random stream): parked at the kerb of two-lane
+  streets for good (one per lane, ``PARKED_FROM`` past its start and ``PARKED_ROOM`` before its end:
+  room to stop well back and to pass it before the junction; ``PARKED_APART`` from each other, also
+  across the street), pulled over, no lights; the traffic passes them in the oncoming lane (buses and
+  cyclists too), no kerb stops on their lanes and no mid-block crossing through them;
 * road cyclists (``ROAD_CYCLISTS`` of the vehicles, their own random stream): on the kerb
   lanes of the roads with lanes side by side, at the kerb edge of the lane, at a cycling
   speed; they never change lanes and turn where they stay on kerb lanes if they can
@@ -199,6 +207,7 @@ DOOR_REACH = 8.0          # [m] doors farther from a sidewalk's walking line are
 OVERTAKE_WAIT = 4.0       # [s] standing behind a standing taxi or bus this long before passing it
 OVERTAKE_ABORT = 30.0     # [m] oncoming traffic this close ahead after all while not yet level with the one passed:
                           # back in behind it
+OVERTAKE_SLOPE = 0.25     # sideways at most this times its speed (its heading off the lane by atan of it at most)
 OVERTAKE_RATE = 1.2       # [m/s] lateral speed out into the oncoming lane and back
 OVERTAKE_ONCOMING = 10.0  # [m/s] the oncoming traffic's speed the clear stretch allows for
 TAXI_STOP_P = 0.2         # a taxi stops at the kerb on this share of the kerb lanes it can
@@ -218,6 +227,13 @@ COURIER_REACH = 25.0      # [m] at a delivery stop the courier (one of the peopl
                           # takes a parcel to a door this close along the sidewalk beside it ...
 COURIER_INSIDE = (10.0, 40.0)   # [s] ... is inside this long, comes back and gets in ...
 COURIER_LATE = 240.0      # [s] ... the vehicle waiting this much longer than its dwell at most
+PARKED_KINDS = (("sedan", 0.35), ("kei", 0.3), ("minivan", 0.15), ("suv", 0.1), ("van", 0.1))
+PARKED_FROM = 30.0        # [m] a street-parked car stands this far past its lane's start at least (room to stop
+                          # behind it well back, for one coming off the junction) ...
+PARKED_ROOM = 35.0        # [m] a street-parked car stands this far before its lane's end at least (room to pass it:
+                          # back in the own lane 15 m before the junction, a bus too)
+PARKED_APART = 40.0       # [m] street-parked cars (two-lane streets, one per lane) stand this far from each other
+                          # at least (also across the street: the traffic passes one in the oncoming lane)
 DELIVERY_KINDS = ("truck", "kei_truck", "van")
 DELIVERY_STOP_P = 0.12    # a delivery vehicle stops at the kerb on this share of the kerb lanes it can
 AMBULANCE_FROM = 50      # with this many vehicles or more, one van is an ambulance (救急車: the GUI's beacons;
@@ -313,6 +329,7 @@ class Vehicle:
     hailer: int = -1               # taxi: the pedestrian (id) it stops for, -1: none
     kerb_side: Optional[Tuple[int, float]] = None   # taxi, delivery: the sidewalk edge and its s beside its stop
     delivered: bool = False        # delivery: its courier went out at this stop
+    parked: bool = False           # parked at the kerb for good (street parking): never moves
     over: float = 0.0              # [m] out towards the oncoming lane (>= 0)
     over_goal: float = 0.0
     stuck: float = 0.0             # [s] standing behind a standing taxi or bus
@@ -382,7 +399,7 @@ def _same_way(a, b) -> bool:
 
 class TrafficModel:
     def __init__(self, net: TrafficNetwork, vehicles: int, pedestrians: int, seed: int,
-                 ego: Optional[Ego] = None, weather: str = "clear"):
+                 ego: Optional[Ego] = None, weather: str = "clear", street_parked: int = 0):
         self.net = net
         self.t = 0.0
         self.rng = random.Random(seed * 1_000_003 + 17)
@@ -430,6 +447,18 @@ class TrafficModel:
         bikes = round(vehicles * ROAD_CYCLISTS) if self._kerb else 0   # among the vehicles
         self._spawn_road_cyclists(bikes, ego, random.Random(seed * 1_000_003 + 29))   # first: the kerb lanes only
         self._spawn_vehicles(vehicles - bikes, ego)
+        self._parked_lanes: set = set()
+        self._spawn_street_parked(street_parked, ego, random.Random(seed * 1_000_003 + 43))
+        parked = [Ego(*v.pose, v.length, v.width, 0.0) for v in self.vehicles if v.parked]
+        if parked:                                       # no crossing through a parked car
+            w = self.net.walkways
+            def _clear(k, s0, k2, s2):
+                a = np.array([np.interp(s0, w.edges[k]["s"], w.edges[k]["points"][:, i]) for i in (0, 1)])
+                b = np.array([np.interp(s2, w.edges[k2]["s"], w.edges[k2]["points"][:, i]) for i in (0, 1)])
+                pts = a + (b - a) * np.linspace(0.0, 1.0, 12)[:, None]
+                return all(float(c.distance(pts).min()) > 1.5 for c in parked)
+            self._jay = {k: [c for c in cs if _clear(k, *c)] for k, cs in self._jay.items()}
+            self._jay = {k: cs for k, cs in self._jay.items() if cs}
         for v in self.vehicles:                          # the drivers (their own stream: no draws from the others)
             d = random.Random((seed * 1_000_003 + v.id) * 7919 + 31)
             v.accel = ACCEL * d.uniform(*DRIVER_ACCEL) * (HEAVY_ACCEL if v.cls in (int(ObjectClass.BUS), int(ObjectClass.TRUCK)) else 1.0)
@@ -496,6 +525,42 @@ class TrafficModel:
             if van is not None:
                 van.kind = "ambulance"
 
+    def _spawn_street_parked(self, n: int, ego: Optional[Ego], rng: random.Random) -> None:
+        """Cars parked at the kerb for good: on two-lane streets (the traffic passes them in the
+        oncoming lane), one per lane, mid-block like a taxi's stop, PARKED_APART from each other and
+        clear of the moving vehicles and the ego (their own random stream)."""
+        lanes = [ln for ln in self.net.road_lanes if ln.id in self._opposite and not ln.stops
+                 and ln.length - PARKED_ROOM > PARKED_FROM]
+        if not lanes or n <= 0:
+            return
+        weights = [ln.length for ln in lanes]
+        kinds = {t[0]: t for t in VEHICLE_TYPES}
+        spots: List[Tuple[float, float]] = []
+        tries = 0
+        while len(self._parked_lanes) < n and tries < n * 100:
+            tries += 1
+            ln = rng.choices(lanes, weights)[0]
+            if ln.id in self._parked_lanes:
+                continue
+            kind, cls, L, W, H, _ = kinds[rng.choices([k for k, _ in PARKED_KINDS], [w for _, w in PARKED_KINDS])[0]]
+            s = rng.uniform(PARKED_FROM, ln.length - PARKED_ROOM)
+            x, y, _ = ln.pose(s)
+            if any(math.hypot(x - a, y - b) < PARKED_APART for a, b in spots):
+                continue
+            if any(w.lane in (ln.id, self._opposite[ln.id]) and abs(w.s - s) < L / 2 + w.length / 2 + 20.0
+                   for w in self.vehicles):
+                continue                                    # (room to stop behind it for one coming)
+            if ego is not None and float(ego.distance(np.array([[x, y]]))[0]) < 30.0:
+                continue
+            v = Vehicle(len(self.vehicles), kind, int(cls), L, W, H, rng.randrange(1 << 16), ln.id, s, 0.0, 1.0,
+                        random.Random(rng.getrandbits(32)), parked=True)
+            v.kerb_stop, v.kerb_dwell, v.kerb_wait = s, math.inf, 1.0
+            v.pull = max(ln.width / 2 - TAXI_PULL - W / 2, 0.0)
+            v.pose = self._vehicle_pose(v)
+            self.vehicles.append(v)
+            self._parked_lanes.add(ln.id)
+            spots.append((x, y))
+
     def _spawn_road_cyclists(self, n: int, ego: Optional[Ego], rng: random.Random) -> None:
         lanes = [self.net.lanes[k] for k in sorted(self._kerb) if self.net.lanes[k].length > 15.0]
         if not lanes or n <= 0:
@@ -526,7 +591,7 @@ class TrafficModel:
         taxi's or delivery vehicle's while pulled over."""
         if v.kind != "bicycle":
             return self._kerb_side * (v.pull - v.over)        # (out towards the oncoming lane: away from the kerb)
-        return self._kerb_side * max(self.net.lanes[v.lane].width / 2 - KERB_GAP - v.width / 2, 0.0)
+        return self._kerb_side * (max(self.net.lanes[v.lane].width / 2 - KERB_GAP - v.width / 2, 0.0) - v.over)
 
     def _vehicle_pose(self, v: Vehicle, lat_rate: float = 0.0) -> Tuple[float, float, float]:
         x, y, yaw = self.net.lanes[v.lane].pose(v.s)
@@ -585,7 +650,8 @@ class TrafficModel:
         for lst in occ.values():
             lst.sort(key=lambda q: q.s)
         changed = False
-        for v in self.vehicles:
+        driving = [v for v in self.vehicles if not v.parked]      # (the street-parked ones stand for good)
+        for v in driving:
             lane = v.lane
             self._maybe_change_lane(v, occ, ego, dt)
             changed = changed or v.lane != lane
@@ -598,9 +664,9 @@ class TrafficModel:
             for lst in occ.values():
                 lst.sort(key=lambda q: q.s)
         self._track_ego(ego, t)
-        for v in self.vehicles:
+        for v in driving:
             self._maybe_overtake(v, occ, ego, dt)
-        for v in self.vehicles:                      # decisions everyone else reads, before any acceleration
+        for v in driving:                            # decisions everyone else reads, before any acceleration
             self._extend_route(v, LOOKAHEAD + v.length / 2)
             self._decide_yellow(v, t)
         on_cw: Dict[int, List[Pedestrian]] = {}
@@ -613,13 +679,13 @@ class TrafficModel:
         for p in walking:
             by_edge.setdefault((p.edge, p.forward), []).append(p)
         on_road = np.array([p.pose[:2] for p in walking if p.z == 0.0]).reshape(-1, 2)
-        accs = [self._accel(v, occ, on_cw, ego, t, on_road) for v in self.vehicles]
+        accs = [self._accel(v, occ, on_cw, ego, t, on_road) for v in driving]
         cars = [v for v in self.vehicles if v.kind != "bicycle"]      # (for people on the sidewalks: one over its edge)
         self._car_xy = np.array([v.pose[:2] for v in cars]).reshape(-1, 2)
         self._cars = cars
         movers = [p for p in walking if p.lead < 0]                  # (the one beside a leader does as it does)
         ped_v = [self._ped_speed(p, by_edge[(p.edge, p.forward)], ego, t) for p in movers]
-        for v, a in zip(self.vehicles, accs):
+        for v, a in zip(driving, accs):
             self._advance(v, a, dt)
             if v.at_stop is not None:                # a bus at its stop: passengers on and off
                 v.dwell += dt
@@ -835,7 +901,7 @@ class TrafficModel:
                 w = ahead[0]
                 at_kerb = w.kerb_wait > 0.0 or w.pull > 0.0 or (w.kind == "bus" and w.at_stop is not None)
                 # behind one standing at the kerb (or a bus at its stop): room to pull out round it
-                obstacles.append((off + w.s - w.length / 2 - front, w.v, LC_ROOM + 1.5 if at_kerb else MIN_GAP))
+                obstacles.append((off + w.s - w.length / 2 - front, w.v, LC_ROOM + 2.5 if at_kerb else MIN_GAP))
                 break
         if v.kerb_stop is not None:                   # a taxi or delivery: its stop at the kerb (its middle there)
             obstacles.append((v.kerb_stop - v.s, 0.0, BUS_STOP_GAP))
@@ -1199,7 +1265,8 @@ class TrafficModel:
         v.cooldown = max(v.cooldown - dt, 0.0)
         lat_rate = 0.0
         if v.over != v.over_goal and (v.v > 0.3 or v.over_goal < v.over):   # out to overtake, or back
-            step = max(min(v.over_goal - v.over, OVERTAKE_RATE * dt), -OVERTAKE_RATE * dt)
+            rate = min(OVERTAKE_RATE, OVERTAKE_SLOPE * max(v.v, 0.5))    # (sideways no faster than it can steer:
+            step = max(min(v.over_goal - v.over, rate * dt), -rate * dt)  # a long body's rear swings out else)
             v.over += step
             lat_rate -= self._kerb_side * step / dt
         if v.kind in KERB_KINDS:                       # pull over before its stop, back out after
@@ -1265,7 +1332,7 @@ class TrafficModel:
         if v.over > 0.0:                                    # still on its way back in
             return
         ln = lanes[v.lane]
-        if (v.kind in ("bus", "bicycle") or v.lane not in self._opposite or v.lat != 0.0 or v.from_lane >= 0
+        if (v.lane not in self._opposite or v.lat != 0.0 or v.from_lane >= 0
                 or v.kerb_stop is not None or v.pull > 0.0 or v.v > 1.0):
             v.stuck = 0.0
             return
@@ -1273,6 +1340,8 @@ class TrafficModel:
         lead = min(ahead, key=lambda q: q.s) if ahead else None
         standing = lead is not None and lead.v < 0.05 and (
             lead.kerb_wait > 0.0 or (lead.kind == "bus" and lead.at_stop is not None))
+        if standing and v.kind in ("bus", "bicycle") and not lead.parked:
+            standing = False                                        # a bus or cyclist passes only a parked car
         if not standing:
             v.stuck = 0.0
             return
@@ -1284,7 +1353,7 @@ class TrafficModel:
         end = lead.s + lead.length / 2 + v.length + 6.0           # back in the own lane by here
         if ln.length - end < 15.0:
             return                                                  # too near the junction
-        span = end - v.s
+        span = end - v.s + ln.width / OVERTAKE_SLOPE / 2.0       # (moving back in takes a little further)
         needs = span / 4.0 + 2.0 * ln.width / OVERTAKE_RATE      # [s] out, past it and back in
         left = (lead.kerb_dwell - lead.kerb_wait) if lead.kerb_wait > 0.0 else BUS_DWELL - lead.dwell
         if left < needs + 2.0:
@@ -1297,15 +1366,20 @@ class TrafficModel:
         x, y, yaw = v.pose
         c, s_ = math.cos(yaw), math.sin(yaw)
         out = -self._kerb_side * ln.width                           # the oncoming lane's centre, + left
-        boxes = [(w.pose[0], w.pose[1]) for w in self.vehicles if w is not v and w is not lead]
+        boxes = [(w.pose[0], w.pose[1], w.pose[2], w.v, False) for w in self.vehicles if w is not v and w is not lead]
         if ego is not None:
-            boxes.append((ego.x, ego.y))
-        for bx, by in boxes:
+            boxes.append((ego.x, ego.y, ego.yaw, ego.speed, True))
+        for bx, by, byaw, bv, is_ego in boxes:
             along = (bx - x) * c + (by - y) * s_
             side = -(bx - x) * s_ + (by - y) * c
-            if -10.0 < along < reach and abs(side - out) < ln.width * 0.75:
-                return                                              # oncoming traffic (or the ego) in the way
-                                                                    # (not the own lane's: those behind it)
+            if not (-10.0 < along < reach and abs(side - out) < ln.width * 0.75):
+                continue                                            # (not the own lane's: those behind it)
+            if is_ego or along < span + 10.0:
+                return                                              # the ego, or traffic where it would pass
+            toward = max(-bv * math.cos(byaw - yaw), 0.0)          # oncoming: stops short of where it goes back
+            if along - span - 10.0 < toward * toward / (2.0 * DECEL) + toward * 2.0 + 5.0:
+                return                                              # in (it sees the passing stretch), unless
+                                                                    # too fast and close for that
             if lead.s - v.s < along < span + 8.0 and abs(side) < ln.width * 0.6:
                 return                                              # no room to come back in after it
         v.passing, v.over_goal, v.stuck = lead.id, ln.width, 0.0
@@ -1358,10 +1432,12 @@ class TrafficModel:
                 v.kerb_dwell = v.kerb_wait + HAIL_BOARD
 
     def _passing_box(self, w: Vehicle) -> Ego:
-        """One out in the oncoming lane: its box stretched ahead to where it goes back in (behind the one
-        it passes, its own length and 6 m more), the stretch the oncoming traffic leaves it."""
+        """One out in the oncoming lane: its box stretched ahead to where it is back in (past the one it
+        passes, its own length and 6 m more, and the way back in), the stretch the oncoming traffic
+        leaves it."""
         lead = next((q for q in self.vehicles if q.id == w.passing), None) if w.passing >= 0 else None
         extra = max(lead.s + lead.length / 2 + w.length + 6.0 - w.s, 0.0) if lead is not None else 0.0
+        extra += w.over / OVERTAKE_SLOPE                    # (moving back in takes this far at most)
         x, y, yaw = w.pose
         return Ego(x + math.cos(yaw) * extra / 2, y + math.sin(yaw) * extra / 2, yaw, w.length + extra, w.width, 0.0)
 
@@ -1388,7 +1464,7 @@ class TrafficModel:
         stop mid-block (``TAXI_STOP_P`` / ``DELIVERY_STOP_P`` of the time) where it can brake
         comfortably."""
         ln = self.net.lanes[v.lane]
-        if (ln.kind != "road" or ln.stops or ln.length < TAXI_LANE
+        if (ln.kind != "road" or ln.stops or ln.length < TAXI_LANE or ln.id in self._parked_lanes
                 or (ln.adjacent and ln.id not in self._kerb)):
             return
         taxi = v.kind == "taxi"
@@ -1895,7 +1971,7 @@ class TrafficModel:
         mx, my = (x + tx) / 2, (y + ty) / 2
         across = math.hypot(tx - x, ty - y) + 1.5
         reach = JAYWALK_CLEAR * (across / (p.v_des * JAYWALK_PACE) + 2.0) + across / 2 + 6.0
-        movers = [(v.pose[0], v.pose[1], v.pose[2], v.v) for v in self.vehicles]
+        movers = [(v.pose[0], v.pose[1], v.pose[2], v.v) for v in self.vehicles if not v.parked]
         if ego is not None:
             movers.append((ego.x, ego.y, ego.yaw, ego.speed))
         for vx, vy, vyaw, sp in movers:
@@ -2038,7 +2114,8 @@ class TrafficModel:
     def frame(self, signals: bool = True) -> TrafficFrame:
         """Poses now (``signals``: with the signal states)."""
         lanes = self.net.lanes
-        veh = np.array([[*v.pose, v.v, (1 if v.a < -0.6 or v.v < 0.05 else 0) | (v.indicator << 1), lanes[v.lane].z_at(v.s)]
+        veh = np.array([[*v.pose, v.v, 0 if v.parked else (1 if v.a < -0.6 or v.v < 0.05 else 0) | (v.indicator << 1),
+                         lanes[v.lane].z_at(v.s)]
                         for v in self.vehicles], dtype=float).reshape(-1, 6)
         ped = np.array([[*p.pose, p.v, HIDDEN_Z if p.hidden else p.z, self._activity(p)] for p in self.pedestrians],
                        dtype=float).reshape(-1, 6)

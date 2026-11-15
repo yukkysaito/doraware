@@ -51,6 +51,16 @@ def traffic_counts(definition: dict, manifest, cfg: dict) -> Tuple[int, int]:
     return out[0], out[1]
 
 
+def street_parked(definition: dict, cfg: dict) -> int:
+    """Cars parked at the kerb of two-lane streets in the traffic of a drive: ``simulation.traffic.street_parked``
+    (null: the definition's ``traffic`` default, else 0)."""
+    n = cfg["simulation"]["traffic"].get("street_parked")
+    n = int((definition.get("traffic") or {}).get("street_parked", 0) if n is None else n)
+    if n < 0:
+        raise ValueError("simulation.traffic.street_parked must be >= 0")
+    return n
+
+
 def parked_actors(definition: dict, cfg: dict) -> dict:
     """Stationary actors (SimulationScene fields) for the cars parked in a generated town's
     parking lot and its houses' parking spaces: ``simulation.traffic.parked`` of them (null: the definition's ``traffic``
@@ -109,6 +119,7 @@ class CityScenarios:
                                 vehicle=sim_vehicle, world=name, traffic_vehicles=vehicles,
                                 traffic_pedestrians=pedestrians,
                                 traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0),
+                                traffic_street_parked=street_parked(d, cfg) if vehicles else 0,
                                 **parked_actors(d, cfg))
         request = PlanningRequest(header=Header(frame_id="map"), request_id=f"{sid}/0", start=start, goal=start,
                                   map=grid, vehicle=planner_vehicle)

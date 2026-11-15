@@ -414,6 +414,11 @@ def test_cars_are_parked_in_the_lot_for_drives_and_routes(tmp_path, monkeypatch)
     assert parked_cars(definition["town"], share, 3) != parked_cars(definition["town"], share, 4)
     cfg["simulation"]["traffic"]["parked"] = 0.0
     assert len(CityScenarios().build("town", 0, cfg).scene.actor_id) == 0
+    # cars parked at the kerb of the streets: in free drives (the definition's default), not in the
+    # autonomous routes (lane_follow cannot pass in the oncoming lane yet)
+    assert CityScenarios().build("town", 0, load_config()).scene.traffic_street_parked == \
+        definition["traffic"]["street_parked"] > 0
+    assert TownScenarios().build("T1", 0, load_config(path="configs/town.yaml")).scene.traffic_street_parked == 0
 
 
 def test_some_houses_have_a_car_in_their_parking_space():

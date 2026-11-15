@@ -196,15 +196,23 @@ lamps off. The town parking scenarios place their own instead.
   it (4 minutes longer than its dwell at most) (on a short block the queue behind one can reach back into the junction
   before; the traffic there keeps the junction clear and waits). On a
   two-lane road, a vehicle (not a bus or cyclist) held up behind one at the kerb or a bus at its
-  stop (it stops 5.5 m behind such a vehicle, not 2 m as in a queue, so that it can pull out; no
+  stop (it stops 6.5 m behind such a vehicle, not 2 m as in a queue, so that it can pull out; no
   lane change or overtake starts with less than 4 m to a standing lead) for 4 s overtakes it in the
   oncoming lane: only with 15 m of the lane left after it, room to
-  come back in after it, and the oncoming lane (and the ego vehicle) clear for the whole manoeuvre
-  at 10 m/s of oncoming traffic (the one at the kerb does not pull out while it is passed); it moves
-  out and back at 1.2 m/s with its indicators, and while it
+  come back in after it, and the oncoming lane (and the ego vehicle) clear where it passes, with no
+  oncoming vehicle too fast or close to stop short of the stretch to where it is back in (the one at the
+  kerb does not pull out while it is passed); it moves out and back at 1.2 m/s, but no faster sideways
+  than a quarter of its speed (a bus's rear would swing out over the kerb), with its indicators, and
+  while it
   is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle, as far as where
   it goes back in (leaving it room to finish); until it is level with the one passed it minds the
   oncoming traffic too, and oncoming traffic turning up within 30 m sends it back in behind it.
+* **Street parking** (free drives: `simulation.traffic.street_parked`, the town's default 10, as many
+  as fit; the autonomous town scenarios have none, as `lane_follow` cannot pass in the oncoming lane
+  yet): cars parked for good at the kerb of two-lane streets, one per lane, 30 m past its start and
+  35 m before its end (room to stop well back and to pass before the junction), 40 m apart, also
+  across the street; the traffic, buses and cyclists too, passes them in the oncoming lane, and no
+  taxi or delivery stops on their lane.
 * **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
   BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
   ride at 4 to 5.5 m/s on the kerb lanes of the four-lane roads, 0.5 m from the lane's kerb edge

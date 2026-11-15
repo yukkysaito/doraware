@@ -240,6 +240,9 @@ simulation:
     vehicles: null               # null = the world's default (its definition's `traffic`), 0 = none
     pedestrians: null
     parked: null                 # share of a generated town's parking-lot bays with a parked car (null = the world's default)
+    street_parked: null          # cars parked at the kerb of two-lane streets in a free drive (scenario source city;
+                                 # null = the world's default; the autonomous town scenarios have none: lane_follow
+                                 # cannot pass in the oncoming lane yet)
     seed: 0                      # placement and routes
   godot:
     binary: tools/godot

@@ -1040,3 +1040,56 @@ def test_one_passing_goes_back_in_behind_when_oncoming_traffic_comes_after_all(n
             if b is not None:
                 assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05), f"{a.id} and {b.id} overlap"
     assert other is not None and aborted
+
+
+def test_cars_parked_at_the_kerb_stand_for_good_and_the_traffic_passes_them():
+    """Street parking: cars parked at the kerb of two-lane streets, one per lane, PARKED_FROM past
+    its start and PARKED_ROOM before its end, PARKED_APART from each other, pulled over, never
+    moving and with no lights; the traffic behind passes them in the oncoming lane, without
+    overlapping anything; no mid-block crossing runs through one."""
+    from doraware.simulation.traffic.model import PARKED_APART, PARKED_FROM, PARKED_ROOM, TAXI_PULL
+    net = _net(grid_x=[-130, 0, 130], grid_y=[-130, 0, 130])         # long blocks: room to park
+    m = TrafficModel(net, 30, 40, 1, street_parked=6)
+    parked = [v for v in m.vehicles if v.parked]
+    assert parked and len({v.lane for v in parked}) == len(parked)
+    for v in parked:
+        ln = net.lanes[v.lane]
+        assert v.lane in m._opposite and PARKED_FROM <= v.s <= ln.length - PARKED_ROOM
+        assert abs(v.pull - (ln.width / 2 - TAXI_PULL - v.width / 2)) < 1e-9
+    for i, a in enumerate(parked):
+        for b in parked[i + 1:]:
+            assert math.hypot(a.pose[0] - b.pose[0], a.pose[1] - b.pose[1]) >= PARKED_APART
+    for k, cs in m._jay.items():                       # crossings clear of them
+        for s0, k2, s2 in cs:
+            e, e2 = net.walkways.edges[k], net.walkways.edges[k2]
+            a = np.array([np.interp(s0, e["s"], e["points"][:, i]) for i in (0, 1)])
+            b = np.array([np.interp(s2, e2["s"], e2["points"][:, i]) for i in (0, 1)])
+            pts = a + (b - a) * np.linspace(0.0, 1.0, 12)[:, None]
+            assert all(_box(v).distance(pts).min() > 1.5 for v in parked)
+    poses = {v.id: v.pose for v in parked}
+    behind = {v.id: set() for v in parked}
+    passed = set()
+    for k in range(int(240 / DT)):
+        m.step(DT)
+        for p in parked:
+            for w in m.vehicles:
+                if w is p or w.lane != p.lane:
+                    continue
+                if w.s < p.s - p.length:
+                    behind[p.id].add(w.id)
+                elif w.s > p.s + p.length and w.id in behind[p.id]:
+                    passed.add(p.id)
+        if k % 5:
+            continue
+        rows = m.frame(False).vehicles
+        vs = m.vehicles
+        for p in parked:
+            assert p.pose == poses[p.id] and p.v == 0.0 and rows[p.id][4] == 0.0
+        for i, a in enumerate(vs):
+            for b in vs[i + 1:]:
+                if abs(a.pose[0] - b.pose[0]) < 12 and abs(a.pose[1] - b.pose[1]) < 12:
+                    assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05), f"vehicles {a.id}, {b.id} overlap"
+            for q in m.pedestrians:
+                if abs(a.pose[0] - q.pose[0]) < 8 and abs(a.pose[1] - q.pose[1]) < 8:
+                    assert _box(a).distance(np.array([q.pose[:2]]))[0] > 0.25, f"vehicle {a.id} hits {q.id}"
+    assert passed, behind
