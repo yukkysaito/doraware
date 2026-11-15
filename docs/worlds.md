@@ -587,8 +587,10 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0-5) still
   show 2, 7, 0, 0, 1 and 0 sampled frames (every 0.2 s) with two vehicles touching (10 in all, 3
   events: two vehicles beside a junction's mouth, where a turn and a road the junction model does not
-  relate come close, and two on one turning loop; 26 in 11 events before the pinches, 8 of them on
-  narrow streets), 0, 2, 0, 0, 0 and 0 with a vehicle within 0.25 m of a pedestrian (2 in all; 167 before the
+  relate come close, and two on one turning loop; tried: such turns and the lanes coming to the
+  same junction as pinches (removed those two events) and a loop taken one at a time with its queue
+  held off its exit; both locked traffic elsewhere, standstills of up to 538 s; 26 in 11 events
+  before the pinches, 8 of them on narrow streets), 0, 2, 0, 0, 0 and 0 with a vehicle within 0.25 m of a pedestrian (2 in all; 167 before the
   walkways kept off the lanes, 337 before the straight connectors were kept on the carriageway) (car bodies over the edge of a sidewalk at junctions, where
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
   edge in their way, but one sweeping in from the side still reaches them; turns kept off the
