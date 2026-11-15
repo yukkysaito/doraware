@@ -255,12 +255,14 @@ lamps off. The town parking scenarios place their own instead.
   the GUI then draws carriageways with photo asphalt, sidewalks with photo pavers and walls with photo
   plaster, brick, concrete or tiles (colour, roughness and the normal map's relief, tinted to the generated colours; windows,
   shop fronts, patches and manholes stay procedural on top). Without them it draws its procedural
-  surfaces. The camera sensor renders the same. Hedges have a leafy shader (`hedge.gdshader`).
+  surfaces. The camera sensor renders the same. Hedges are covered in small leaf cards (about 6 cm leaves,
+  `hedge_leaf.gdshader`, at random tilts) over a dark leafy core (`hedge.gdshader`).
 * **Car models** (optional, built by `doraware world assets` when Blender is installed): the
   in-house script `tools/blender/make_vehicles.py` builds the sedan, taxi, kei car and minivan
   (body smoothed from a cage of sections, windows set in behind frames with blacked-out B pillars,
   lamp lenses and grille cut from the body's surface, see-through glass (drawn tinted and reflective, `car_body.gd` `car_glass`) over a simple cabin with
-  seats, dashboard and steering wheel, mirrors, handles, five-spoke wheels; all surfaces single-sided,
+  seats, dashboard and steering wheel, mirrors, handles, five-spoke wheels nearly flush with the body
+  in black arch liners closed by an inner wall, sills tucked under, a crisp waistline; all surfaces single-sided,
   so the front camera sees out from inside the ego's roof, with its bonnet in the image's bottom) into
   `$DORAWARE_CACHE_DIR/models/vehicles` (rebuilt when the script changes). The GUI draws the NPC cars
   and the ego vehicle (scaled to its size, front wheels steered) with them in the car's paint with
@@ -295,8 +297,9 @@ lamps off. The town parking scenarios place their own instead.
   upright, a zelkova a wide vase from a fork, a cherry low and spreading, a pine in loose layers;
   three crown shapes per kind, taken by position; gaps between the clumps let the sky through; the
   ginkgo's 15 irregular clumps round its leader, not a stack of balls), each
-  clump a lumpy dense darker core with leaf cards round it (some standing out: a broken outline), the leaves cut out by a shader
-  (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
+  clump a lumpy dense darker core well inside leaf cards spread through it (some standing out: a broken
+  outline; the inner ones darker, in the crown's shade), the leaves (about 8 cm, pointed, each tilted
+  its own way, with some sheen) cut out by a shader (`street_view.gd` LEAF_SHADER), swaying in the wind. **Lighting**: the city look adds SDFGI (light
   bounced off streets and walls) to SSAO, SSIL and SSR.
 * **Display** (GUI only): the ego vehicle is dark grey metallic in a city (the camera sees its bonnet;
   blue on a parking lot, as before); without the car models, passenger cars (the ego and the traffic's sedans,

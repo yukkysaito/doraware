@@ -57,6 +57,7 @@ const LEAF_SHADER := """
 shader_type spatial;
 render_mode cull_disabled;
 uniform float sway = 0.05;
+uniform float leaves = 12.0;          // leaves across a card (a 1 m card: about 8 cm leaves)
 varying vec3 wpos;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -67,11 +68,12 @@ void vertex() {
 }
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void fragment() {
-	// leaves: one per cell of the card, an ellipse at a random angle, a midrib
-	vec2 q = UV * 6.0;
+	// leaves: one per cell of the card, pointed at a random angle, a midrib, each tilted its own way
+	vec2 q = UV * leaves;
 	vec2 c = floor(q);
 	float best = 1e3;
 	float shade = 1.0;
+	vec2 tilt = vec2(0.0);
 	for (int dx = -1; dx <= 1; dx++) {
 		for (int dy = -1; dy <= 1; dy++) {
 			vec2 cc = c + vec2(float(dx), float(dy));
@@ -79,16 +81,21 @@ void fragment() {
 			float a = hash(cc + 3.1) * 6.2832;
 			vec2 d = q - cc - o;
 			d = vec2(cos(a) * d.x + sin(a) * d.y, -sin(a) * d.x + cos(a) * d.y);
-			float e = length(d / vec2(0.55, 0.27));
-			if (e < best) { best = e; shade = 0.8 + 0.4 * hash(cc + 11.0) - 0.15 * smoothstep(0.06, 0.0, abs(d.y)); }
+			float e = length(d / vec2(0.55, 0.27 * clamp(1.0 - 0.9 * d.x / 0.55, 0.15, 1.3)));   // (a pointed tip)
+			if (e < best) {
+				best = e;
+				shade = 0.72 + 0.5 * hash(cc + 11.0) - 0.12 * smoothstep(0.05, 0.0, abs(d.y));
+				tilt = vec2(hash(cc + 5.7), hash(cc + 9.1)) - 0.5;
+			}
 		}
 	}
 	float edge = length(UV - 0.5) * 2.0;                 // thinner towards the card's edge
 	if (best > 1.0 - 0.35 * edge * edge) { discard; }
 	if (!FRONT_FACING) { NORMAL = -NORMAL; }            // a card seen from behind keeps the crown's outward normal
-	ALBEDO = COLOR.rgb * shade * (0.62 + 0.25 * UV.y);
-	ROUGHNESS = 0.8;
-	SPECULAR = 0.15;
+	NORMAL = normalize(NORMAL + (TANGENT * tilt.x + BINORMAL * tilt.y) * 1.2);
+	ALBEDO = COLOR.rgb * shade * (0.62 + 0.25 * UV.y) * vec3(1.0 + 0.12 * tilt.x, 1.0, 1.0 - 0.1 * tilt.x);
+	ROUGHNESS = 0.55;                                   // (a waxy leaf: some sheen)
+	SPECULAR = 0.3;
 }
 void light() {
 	// leaves pass light on: the far side of a leaf glows, and a crown's own shadow is not black
@@ -339,9 +346,9 @@ func _crown(key: String, spec: Dictionary) -> ArrayMesh:
 	for b in spec.blobs:
 		var c := Vector3(b[0], b[1], b[2])
 		var r := float(b[3])
-		var sphere := SphereMesh.new()
-		sphere.radius = r
-		sphere.height = r * 1.7
+		var sphere := SphereMesh.new()              # (well inside the leaves: the shade between them)
+		sphere.radius = r * 0.72
+		sphere.height = r * 0.72 * 1.7
 		sphere.radial_segments = 18
 		sphere.rings = 10
 		var arr := sphere.get_mesh_arrays()
@@ -372,22 +379,24 @@ func _crown(key: String, spec: Dictionary) -> ArrayMesh:
 	for b in spec.blobs:
 		var c := Vector3(b[0], b[1], b[2])
 		var r := float(b[3])
-		for i in int(26 * r * r):
+		for i in int(60 * r * r):
 			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 1), rng.randf_range(-1, 1)).normalized()
-			var p := c + Vector3(dir.x, dir.y * 0.85, dir.z) * r * rng.randf_range(0.8, 1.25)   # (some out: a broken outline)
-			var size := rng.randf_range(0.9, 1.5)
+			var p := c + Vector3(dir.x, dir.y * 0.85, dir.z) * r * sqrt(rng.randf_range(0.3, 1.5))   # (through the clump; some out)
+			var size := rng.randf_range(0.7, 1.2)
 			var nrm := (dir + Vector3(rng.randf_range(-0.5, 0.5), rng.randf_range(-0.3, 0.6), rng.randf_range(-0.5, 0.5))).normalized()
 			var t1 := nrm.cross(Vector3.UP if absf(nrm.y) < 0.9 else Vector3.RIGHT).normalized().rotated(nrm, rng.randf() * TAU)
 			var t2 := nrm.cross(t1)
 			var q := [p - t1 * size * 0.5 - t2 * size * 0.5, p + t1 * size * 0.5 - t2 * size * 0.5,
 				p + t1 * size * 0.5 + t2 * size * 0.5, p - t1 * size * 0.5 + t2 * size * 0.5]
 			var uv := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
-			var shade := 0.8 + 0.25 * clampf((p.y - c.y) / r, -1.0, 1.0)
+			var depth := clampf((p - c).length() / r, 0.0, 1.2)   # (the inner leaves in the crown's shade)
+			var shade := (0.8 + 0.25 * clampf((p.y - c.y) / r, -1.0, 1.0)) * (0.45 + 0.55 * depth)
 			for k in [0, 1, 2, 0, 2, 3]:
 				lt.set_color(Color(shade, shade, shade))
 				lt.set_normal((dir * 0.6 + nrm * 0.4).normalized())
 				lt.set_uv(uv[k])
 				lt.add_vertex(q[k])
+	lt.generate_tangents()                              # (each leaf tilts its normal along the card)
 	lt.commit(mesh)
 	return mesh
 

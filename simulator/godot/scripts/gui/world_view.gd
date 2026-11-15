@@ -25,6 +25,7 @@ const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
 const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
 const HEDGE = preload("res://scripts/gui/hedge.gdshader")
+const HEDGE_LEAF = preload("res://scripts/gui/hedge_leaf.gdshader")
 
 var grid: MeshInstance3D
 var failed_layers: Array[String] = []   # world layers that could not be loaded (shown by the HUD)
@@ -343,8 +344,9 @@ static func _load_gltf(path: String) -> Node3D:
 	return node
 
 
-## Leaf clumps over a hedge surface's top and sides (GUI only): squashed spheres scattered on
-## its faces (seeded, so the same each run), breaking the clipped box's straight outline.
+## Leaves over a hedge surface's top and sides (GUI only): small leaf cards scattered on its
+## faces (seeded, so the same each run), facing out at random tilts, breaking the clipped box's
+## straight outline; the box under them (HEDGE) is the dark inside seen through the gaps.
 static func _hedge_clumps(mi: MeshInstance3D, surface: int, mat: Material) -> void:
 	var arr := mi.mesh.surface_get_arrays(surface)
 	var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -364,7 +366,7 @@ static func _hedge_clumps(mi: MeshInstance3D, surface: int, mat: Material) -> vo
 		if area < 1e-4:
 			continue
 		var nrm := -cr.normalized()                  # (Godot's front faces wind clockwise)
-		var dens := 12.0 if nrm.y > 0.7 else (7.0 if absf(nrm.y) < 0.3 else 0.0)   # top, sides (not the bottom)
+		var dens := 70.0 if nrm.y > 0.7 else (45.0 if absf(nrm.y) < 0.3 else 0.0)   # top, sides (not the bottom)
 		var count := int(area * dens + rng.randf())
 		for _k in count:
 			var r1 := rng.randf()
@@ -373,26 +375,29 @@ static func _hedge_clumps(mi: MeshInstance3D, surface: int, mat: Material) -> vo
 				r1 = 1.0 - r1
 				r2 = 1.0 - r2
 			var p := a + (b - a) * r1 + (c - a) * r2
-			var r := rng.randf_range(0.1, 0.17)
-			var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(r, r * 0.75, r))
-			xfs.append(Transform3D(basis, p + nrm * r * 0.3))
+			var face := (nrm + Vector3(rng.randf_range(-0.7, 0.7), rng.randf_range(-0.4, 0.7), rng.randf_range(-0.7, 0.7))).normalized()
+			var side := face.cross(Vector3.UP if absf(face.y) < 0.9 else Vector3.RIGHT).normalized().rotated(face, rng.randf() * TAU)
+			var s := rng.randf_range(0.8, 1.2)
+			var basis := Basis(side, face.cross(side), face).scaled(Vector3(s, s, s))   # (the quad faces +z: out)
+			xfs.append(Transform3D(basis, p + nrm * rng.randf_range(-0.02, 0.08)))
 	if xfs.is_empty():
 		return
-	var sphere := SphereMesh.new()
-	sphere.radius = 1.0
-	sphere.height = 2.0
-	sphere.radial_segments = 7
-	sphere.rings = 4
+	var card := QuadMesh.new()
+	card.size = Vector2(0.35, 0.35)
+	var leaf := ShaderMaterial.new()
+	leaf.shader = HEDGE_LEAF
+	leaf.set_shader_parameter("base_color", (mat as ShaderMaterial).get_shader_parameter("base_color"))
+	leaf.resource_name = "ground_hedge"
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = sphere
+	mm.mesh = card
 	mm.instance_count = xfs.size()
 	for k in xfs.size():
 		mm.set_instance_transform(k, xfs[k])
 	var clumps := MultiMeshInstance3D.new()
 	clumps.name = "hedge_clumps"
 	clumps.multimesh = mm
-	clumps.material_override = mat
+	clumps.material_override = leaf
 	clumps.set_meta("seg", "vegetation")             # (seg_view: a multimesh has no surface material name)
 	mi.add_child(clumps)
 

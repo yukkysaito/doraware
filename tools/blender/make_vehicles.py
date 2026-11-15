@@ -91,29 +91,39 @@ def body(k, mats):
     for f in xs:
         x = -L / 2 + f * L
         top = interp(k["top"], f)
-        end = min(f, 1 - f) / 0.11
-        plan = 0.78 + 0.22 * min(end, 1.0) ** 0.6             # rounded corners in plan (a curved nose and tail)
+        end = min(f, 1 - f) / 0.09
+        plan = 0.84 + 0.16 * min(end, 1.0) ** 0.5             # rounded corners in plan (a curved nose and tail)
         hw = W / 2 * plan
         cabin = rw0 <= f <= ws0
         ytop = max(top, belt + 0.02)
         roof_hw = hw * 0.78
         lift = 0.16 * max(0.0, 1.0 - min(f, 1 - f) / 0.1) ** 2    # the bumpers' undersides rise to the ends
         bot = clear + lift
-        sec = [(bot, 0.0), (bot + 0.02, hw * 0.85), (bot + 0.08, hw * 0.97), (bot + 0.2, hw),
+        sec = [(bot, 0.0), (bot + 0.02, hw * 0.8), (bot + 0.08, hw * 0.93), (bot + 0.22, hw * 0.985),   # (the sills tuck under)
                ((bot + belt) / 2, hw), (belt - 0.1, hw), (belt - 0.03, hw * 0.995), (min(belt, ytop - 0.01), hw * 0.975)]
         if cabin:                                                 # tumblehome: the cabin leans in
             sec += [(belt + 0.02, hw * 0.95), ((belt + ytop) / 2, (hw * 0.95 + roof_hw) / 2), (ytop - 0.04, roof_hw),
                     (ytop - 0.01, roof_hw * 0.92), (ytop, roof_hw * 0.6)]
         else:                                                     # bonnet / boot lid: a crisp shoulder
-            sec += [(ytop - 0.03, hw * 0.96), (ytop - 0.012, hw * 0.9), (ytop, hw * 0.7), (ytop + 0.01, hw * 0.3)]
+            sec += [(ytop - 0.03, hw * 0.96), (ytop - 0.018, hw * 0.93), (ytop - 0.008, hw * 0.86), (ytop, hw * 0.65),
+                    (ytop + 0.01, hw * 0.3)]                      # (as many points as a cabin section)
         pts = [(y, z) for y, z in sec] + [(y, -z) for y, z in reversed(sec)]
         pts = pts[1:] if pts[0][1] == 0.0 else pts                # one bottom centre point shared
         ring = [bm.verts.new((x, z, y)) for y, z in pts]          # Blender: x forward, y across, z up
         rings.append((ring, cabin, f))
     n = len(rings[0][0])
+    assert all(len(r) == n for r, _, _ in rings), "sections of different sizes"
+    m = (n + 2) // 2                                              # points per half section (with the bottom centre)
+    crease = bm.edges.layers.float.get("crease_edge") or bm.edges.layers.float.new("crease_edge")
+    lines = {6: 0.8, 10: 0.6}                                     # the waistline; the bonnet's / roof's edge
     for (ra, _, _), (rb, _, _) in zip(rings, rings[1:]):
         for j in range(n):
             bm.faces.new([ra[j], rb[j], rb[(j + 1) % n], ra[(j + 1) % n]]).material_index = 0
+        for i, c in lines.items():                                # feature lines kept crisp through the smoothing
+            for j in (i - 1, 2 * m - 2 - i):
+                e = bm.edges.get([ra[j], rb[j]])
+                if e is not None:
+                    e[crease] = c
     for ring, _, _ in (rings[0], rings[-1]):                      # caps
         c = bm.verts.new(sum((v.co for v in ring), Vector()) / len(ring))
         for j in range(n):
@@ -228,15 +238,15 @@ def lamps(ob, k, mats):
     nose = interp(top, 0.965)
     deck = interp(top, 0.035)
     for s in (1, -1):
-        shell(ob, "lamp_head", mats["lamp_head"], (0.5, 0.46, 0.075), (x1, s * (hw - 0.25), nose - 0.075), (s * 0.18, 0, 0))   # slim, swept
+        shell(ob, "lamp_head", mats["lamp_head"], (0.5, 0.46, 0.1), (x1, s * (hw - 0.25), nose - 0.08), (s * 0.18, 0, 0))   # swept
         shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.6, 0.34, 0.028),     # a strip under the
-              (x1, s * (hw - 0.27), nose - 0.13), (s * 0.18, 0, 0))                               # head lamp
+              (x1, s * (hw - 0.27), nose - 0.16), (s * 0.18, 0, 0))                               # head lamp
         if k.get("hatch"):                                        # tall lamps beside the tailgate
             shell(ob, "lamp_brake", mats["lamp_brake"], (0.3, 0.2, 0.3), (x0, s * (hw - 0.05), k["belt"] - 0.02))
             shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.2, 0.07),
                   (x0, s * (hw - 0.05), k["belt"] - 0.23))
         else:
-            shell(ob, "lamp_brake", mats["lamp_brake"], (0.3, 0.5, 0.075), (x0, s * (hw - 0.24), deck - 0.12))   # wide strips
+            shell(ob, "lamp_brake", mats["lamp_brake"], (0.3, 0.52, 0.11), (x0, s * (hw - 0.23), deck - 0.12))   # wide clusters
             shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.42, 0.03),
                   (x0, s * (hw - 0.2), deck - 0.19))
     shell(ob, "grille", mats["trim"], (0.4, (hw - 0.52) * 2, 0.2), (x1, 0, nose - 0.17), lift=0.003)   # a larger grille
@@ -380,18 +390,27 @@ def make(kind, out):
             bm.from_mesh(liner.data)
             bmesh.ops.delete(bm, geom=[f for f in bm.faces if abs(f.normal.y) > 0.5 or f.calc_center_median().z < -0.02],
                              context="FACES")
+            bmesh.ops.reverse_faces(bm, faces=list(bm.faces))     # (single-sided: seen from inside the arch)
             bm.to_mesh(liner.data)
             bm.free()
             liner.data.materials.append(mats["trim"])
             liner.name = "arch"
+            bpy.ops.mesh.primitive_circle_add(radius=k["r"] + 0.07, vertices=48, fill_type="NGON",   # its inner wall:
+                                              location=(ax, s * (W / 2 - 0.21), k["r"]), rotation=(-s * math.pi / 2, 0, 0))
+            wall = bpy.context.active_object                      # nothing seen through the arch
+            bpy.ops.object.transform_apply(location=False, rotation=True, scale=False)
+            if wall.data.polygons[0].normal.y * s < 0:
+                wall.data.flip_normals()
+            wall.data.materials.append(mats["trim"])
+            wall.name = "arch"
         for xd in (x0 + k["glass"][1] * L + 0.25, x0 + (k["glass"][1] + k["glass"][2]) / 2 * L + 0.35):
             box("handle", (0.14, 0.02, 0.025), (xd, s * (W / 2 * 0.995), k["belt"] - 0.08), mats["chrome"], 0.006)
     box("plate", (0.02, 0.34, 0.17), (x1 + 0.0, 0, k["clear"] + 0.25), mats["plate"], 0.005)
     box("plate", (0.02, 0.34, 0.17), (x0 - 0.0, 0, k["clear"] + 0.33), mats["plate"], 0.005)
     af = x1 - (L - k["wb"]) / 2
     ar = af - k["wb"]
-    for name, x, y in (("wheel_fl", af, W / 2 - 0.16), ("wheel_fr", af, -(W / 2 - 0.16)),
-                       ("wheel_rl", ar, W / 2 - 0.16), ("wheel_rr", ar, -(W / 2 - 0.16))):
+    for name, x, y in (("wheel_fl", af, W / 2 - 0.13), ("wheel_fr", af, -(W / 2 - 0.13)),   # (near flush with the body)
+                       ("wheel_rl", ar, W / 2 - 0.13), ("wheel_rr", ar, -(W / 2 - 0.13))):
         wheel(name, k, x, y, mats)
     bpy.ops.export_scene.gltf(filepath=f"{out}/{kind}.glb", export_format="GLB", export_apply=True,
                               export_yup=True)
