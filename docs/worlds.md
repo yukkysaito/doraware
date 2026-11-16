@@ -613,7 +613,8 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   about to stand at a mouth (above) removed the locks on seeds 2, 5 and 20 (a far-turning truck
   going into its junction while a bus slowed to its stop line on the narrow street it turns into);
   predicting that stand also up to 1.5 m past a road's end without a stop line removed seed 18's but
-  locked seeds 6 and 14 (382 s), and was not kept. Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
+  locked seeds 6 and 14 (382 s; the same with it only on roads without a stop line or stop sign:
+  three vehicles and a scooter in one junction, each standing in another's way), and was not kept. Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
   movement in a junction yielded to at a mouth however long it stands (locks over 200 s on 17
   seeds); a vehicle locked for 60 s backing up slowly by up to 4 m where its lane behind is free
   (one seed over 200 s instead of four, but the one that backed up and the one it let by met in a
