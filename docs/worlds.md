@@ -609,7 +609,17 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   streets, each standing in the street the other is about to enter (no way out without backing up),
   and a far-turning truck that waited in its junction while a bus came up the narrow street it turns
   into (counting a vehicle in a junction as coming even while it stands there removed that one but
-  locked seven seeds). Before these rules seeds 0-11 showed 2, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0 and 0
+  locked seven seeds). Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
+  movement in a junction yielded to at a mouth however long it stands (locks over 200 s on 17
+  seeds); a vehicle locked for 60 s backing up slowly by up to 4 m where its lane behind is free
+  (one seed over 200 s instead of four, but the one that backed up and the one it let by met in a
+  narrow street, and once it waited for that, other seeds locked again); pinch zones sampled also
+  where the data's lane line turns (a 15° kink within 0.5 m lets a bus body touch the oncoming
+  truck between the 1 m steps: it is real, but the new zones moved the traffic to other contacts
+  on other seeds); and a last check before each step that stops a vehicle whose next pose would
+  touch a body (overlaps on six seeds where it missed an overtaking vehicle's offset, standstills
+  over 200 s on 13). Each rule change moves this graph's traffic to other places, so these runs
+  measure it rather than prove it. Before these rules seeds 0-11 showed 2, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0 and 0
   frames (two vehicles on one turning loop, a bus and a minivan on two turns into lanes side by side),
   a truck swinging over a sidewalk's edge by a pedestrian, and gridlocks of 474 and 447 s (a truck
   turning into a narrow street a bus stood in; a car stopped in a junction across another's
