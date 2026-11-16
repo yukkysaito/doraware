@@ -145,7 +145,7 @@ def test_lane_follow_rejects_requests_without_a_route():
 
 
 def test_road_source_and_lane_polylines():
-    assert SRC.suite("all") == ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"]
+    assert SRC.suite("all") == ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"]
     r5 = SRC.build("R5", 42, CFG)                                            # from the Lanelet2 file
     assert sorted(r5.request.lanes.lane_id.tolist()) == [1001, 1002, 1003, 1004]
     with pytest.raises(ValueError):
@@ -193,7 +193,13 @@ def test_town_lane_graph_converts_to_a_lane_map():
     lf, req, first, _ = _town_planner()
     lanes = req.lanes
     types = set(lanes.relation_type.tolist())
-    assert {int(LaneRelation.SUCCESSOR), int(LaneRelation.LEFT_NEIGHBOR), int(LaneRelation.RIGHT_NEIGHBOR)} <= types
+    assert {int(LaneRelation.SUCCESSOR), int(LaneRelation.LEFT_NEIGHBOR), int(LaneRelation.RIGHT_NEIGHBOR),
+            int(LaneRelation.OPPOSITE)} <= types
+    for f, t_, ty in zip(lanes.relation_from, lanes.relation_to, lanes.relation_type):
+        if ty == int(LaneRelation.OPPOSITE):                                # the other way, beside it
+            a, b = lanes.centerline(int(f)), lanes.centerline(int(t_))
+            assert float(np.dot(a[-1] - a[0], b[-1] - b[0])) < 0.0
+            assert np.min(np.hypot(*(b[:, None, :] - a[len(a) // 2]).T)) < 4.0
     i = lanes.index_of(first)
     left = np.stack([lanes.left_x, lanes.left_y], 1)[lanes.point_lane == i]
     c = lanes.centerline(i)
@@ -320,6 +326,73 @@ def test_lane_follow_waits_to_move_back_while_a_faster_vehicle_comes_up_in_its_l
     lf.on_input("objects", fast)
     lf.trajectory_at(_state(float(bx[0]), float(by[0]), float(byaw[0]), 11.1, 0.0), to_ns(11.1))
     assert lf.return_stop is None
+
+
+def _cars(xs, ys, vxs):
+    n = len(xs)
+    return PerceivedObjects(
+        header=Header(), object_id=np.arange(1, n + 1), classification=np.ones(n, np.int8),
+        class_probability=np.ones(n), existence_probability=np.ones(n), x=np.asarray(xs, float),
+        y=np.asarray(ys, float), z=np.full(n, 0.75), yaw=np.where(np.asarray(vxs) < 0, math.pi, 0.0),
+        length=np.full(n, 4.5), width=np.full(n, 1.8), height=np.full(n, 1.5), velocity_x=np.asarray(vxs, float),
+        velocity_y=np.zeros(n), yaw_rate=np.zeros(n))
+
+
+def test_lane_follow_passes_a_parked_car_through_the_oncoming_lane_when_it_is_clear():
+    """A local street with one lane each way (OPPOSITE in the lane map): a car standing in
+    the lane is passed through the oncoming lane once it has stood PARKED_TIME and no
+    oncoming traffic reaches the pass before it ends; until then the vehicle waits where it
+    can still move out (not 2 m behind it, where it could never pass)."""
+    from doraware.interfaces import LaneRelation
+    from doraware.planning.trajectory_planning.plugins.lane_follow import planner as P
+    lf, req, first, line = _town_planner(start_y=-118.4)
+    y, y_on = float(line[1]), float(line[1]) - 3.3                     # own lane, the oncoming lane (right)
+    assert np.isfinite(lf.neighbors[LaneRelation.OPPOSITE]).any()
+    x0 = float(req.start.x)
+    parked = _cars([x0 + 35.0], [y], [0.0])
+    lf.on_input("objects", parked)
+    tr = lf.trajectory_at(_state(x0, y, 0.0, 1.0, 3.0), to_ns(1.0))
+    assert lf.lane_changes == [] and lf.pass_wait is not None             # it has only just been seen standing
+    vp = req.vehicle
+    s_stop = float(np.interp(tr.x[-1], lf.base.x, lf.base.s))           # (its trajectory ends short of it)
+    assert s_stop <= lf.pass_wait + 1e-3 < float(np.interp(x0 + 35.0 - 2.25, lf.base.x, lf.base.s)) - \
+        vp.wheel_base - vp.front_overhang - 2.0 - 5.0                   # well short of the car's stop margin
+    # stood long enough, but a car comes the other way: still waiting
+    busy = _cars([x0 + 35.0, x0 + 60.0], [y, y_on], [0.0, -8.0])
+    lf.on_input("objects", busy)
+    lf.trajectory_at(_state(x0, y, 0.0, 1.0 + P.PARKED_TIME + 0.5, 0.0), to_ns(1.0 + P.PARKED_TIME + 0.5))
+    assert lf.lane_changes == [] and lf.pass_wait is not None
+    # it has gone by: out into the oncoming lane, past the car and back
+    gone = _cars([x0 + 35.0, x0 - 60.0], [y, y_on], [0.0, -8.0])
+    lf.on_input("objects", gone)
+    lf.trajectory_at(_state(x0, y, 0.0, 1.0 + P.PARKED_TIME + 1.0, 0.0), to_ns(1.0 + P.PARKED_TIME + 1.0))
+    assert len(lf.lane_changes) == 1 and lf.lane_changes[0]["side"] == "OPPOSITE" and lf.pass_wait is None
+    _, py, _, _ = lf.path.interp(np.array([float(np.interp(x0 + 35.0, lf.base.x, lf.base.s))]))
+    assert float(py[0]) == pytest.approx(y_on, abs=0.1)                     # beside it, in the oncoming lane
+
+
+def test_lane_follow_does_not_pass_a_queue_at_a_junction_through_the_oncoming_lane():
+    """Cars standing one behind the other up to the stop line: going back in after them would
+    be in the junction, so they are not passed (and the vehicle does not hold back for it)."""
+    from doraware.planning.trajectory_planning.plugins.lane_follow import planner as P
+    lf, req, first, line = _town_planner(start_y=-118.4)
+    y, x_line = float(line[1]), float(line[0])
+    queue = _cars([x_line - 3.0, x_line - 9.5, x_line - 16.0], [y, y, y], [0.0, 0.0, 0.0])
+    lf.on_input("objects", queue)
+    x0 = x_line - 45.0
+    lf.trajectory_at(_state(x0, y, 0.0, 1.0, 3.0), to_ns(1.0))
+    lf.trajectory_at(_state(x0, y, 0.0, 2.0 + P.PARKED_TIME, 0.0), to_ns(2.0 + P.PARKED_TIME))
+    assert lf.lane_changes == [] and lf.pass_wait is None
+
+
+def test_lane_follow_does_not_pass_through_the_oncoming_lane_where_a_lane_beside_goes_its_way():
+    """On the avenue (two lanes each way) a stopped car is passed through the lane beside,
+    never through the oncoming one."""
+    lf, req, first, line = _town_planner()
+    assert all(lc["side"] != "OPPOSITE" for lc in lf.lane_changes)
+    lf.on_input("objects", _cars([float(line[0]) - 25.0], [float(line[1])], [0.0]))
+    lf.trajectory_at(_state(float(line[0]) - 45.0, float(line[1]), 0.0, 1.0, 2.0), to_ns(1.0))
+    assert len(lf.lane_changes) == 1 and lf.lane_changes[0]["side"] != "OPPOSITE"
 
 
 def test_a_turn_keeps_clear_of_people_its_front_swings_out_to():

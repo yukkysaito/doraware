@@ -208,10 +208,12 @@ lamps off. The town parking scenarios place their own instead.
   it goes back in (leaving it room to finish); until it is level with the one passed it minds the
   oncoming traffic too, and oncoming traffic turning up within 30 m sends it back in behind it.
 * **Street parking** (free drives: `simulation.traffic.street_parked`, the town's default 10, as many
-  as fit; the autonomous town scenarios have none, as `lane_follow` cannot pass in the oncoming lane
-  yet): cars parked for good at the kerb of two-lane streets, one per lane, 30 m past its start and
-  35 m before its end (room to stop well back and to pass before the junction), 40 m apart, also
-  across the street; the traffic, buses and cyclists too, passes them in the oncoming lane, and no
+  as fit; the autonomous town scenarios only with `simulation.traffic.street_parked` set, and
+  `lane_follow` passes them through the oncoming lane): cars parked for good at the kerb of two-lane
+  streets, one per lane, 30 m past its start and 35 m before its end (room to stop well back and to
+  pass before the junction), 40 m apart, also across the street, 30 m clear of the ego's start and
+  of its goal (TR-002 once had its goal inside one); only a few fit the town's short streets (0-1
+  per route with 40 asked, the 31 random routes with 10: one parked car on a route); the traffic, buses and cyclists too, passes them in the oncoming lane, and no
   taxi or delivery stops on their lane.
 * **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
   BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
@@ -614,7 +616,14 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   going into its junction while a bus slowed to its stop line on the narrow street it turns into);
   predicting that stand also up to 1.5 m past a road's end without a stop line removed seed 18's but
   locked seeds 6 and 14 (382 s; the same with it only on roads without a stop line or stop sign:
-  three vehicles and a scooter in one junction, each standing in another's way), and was not kept. Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
+  three vehicles and a scooter in one junction, each standing in another's way), and was not kept.
+  Seed 7's lock is a chain of two narrow streets: a bus enters a 12 m narrow street whose way out
+  is the far end of a 118 m narrow street another bus is already driving along towards it. Not
+  kept, each on seeds 0-23: one waiting before a pinch also stopping short of a pinch its way out
+  shares with the one it waits for (seed 7 unchanged; 251 and 353 s on seeds 1 and 11), and the one
+  at the stop line before a junction counted as coming into the narrow street after it (seed 7
+  unchanged: the bus on the long street sees the other only once it is in the short one and stops
+  just inside its pinch). It needs a reservation of both streets at once. Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
   movement in a junction yielded to at a mouth however long it stands (locks over 200 s on 17
   seeds); a vehicle locked for 60 s backing up slowly by up to 4 m where its lane behind is free
   (one seed over 200 s instead of four, but the one that backed up and the one it let by met in a

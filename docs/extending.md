@@ -191,7 +191,8 @@ truth until perception exists) as a declared input, and the ego state. The
 `lane_follow` plugin (`plugins/lane_follow/`) is a complete small example that uses all
 three and, like a learned planner, recomputes its trajectory every tick: it follows lead
 vehicles at a time gap, stops for other objects in its corridor, and passes a stopped
-obstacle through a free same-direction neighbour lane. `configs/road.yaml`
+obstacle through a free same-direction neighbour lane (on a street with one lane each way,
+through the oncoming lane when no oncoming traffic comes). `configs/road.yaml`
 runs it on the `road` scenarios (lanes, route, a crossing pedestrian, oncoming and lead
 vehicles, Lanelet2 and OpenDRIVE maps). Lanelet2 and OpenDRIVE files are read by the
 map loaders (`maps/`, below).

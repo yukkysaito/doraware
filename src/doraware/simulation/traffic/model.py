@@ -405,7 +405,8 @@ def _same_way(a, b) -> bool:
 
 class TrafficModel:
     def __init__(self, net: TrafficNetwork, vehicles: int, pedestrians: int, seed: int,
-                 ego: Optional[Ego] = None, weather: str = "clear", street_parked: int = 0):
+                 ego: Optional[Ego] = None, weather: str = "clear", street_parked: int = 0,
+                 goal: Optional[Tuple[float, float]] = None):
         self.net = net
         self.t = 0.0
         self.rng = random.Random(seed * 1_000_003 + 17)
@@ -459,7 +460,7 @@ class TrafficModel:
         self._spawn_road_cyclists(bikes, ego, random.Random(seed * 1_000_003 + 29))   # first: the kerb lanes only
         self._spawn_vehicles(vehicles - bikes, ego)
         self._parked_lanes: set = set()
-        self._spawn_street_parked(street_parked, ego, random.Random(seed * 1_000_003 + 43))
+        self._spawn_street_parked(street_parked, ego, random.Random(seed * 1_000_003 + 43), goal)
         parked = [Ego(*v.pose, v.length, v.width, 0.0) for v in self.vehicles if v.parked]
         if parked:                                       # no crossing through a parked car
             w = self.net.walkways
@@ -536,10 +537,11 @@ class TrafficModel:
             if van is not None:
                 van.kind = "ambulance"
 
-    def _spawn_street_parked(self, n: int, ego: Optional[Ego], rng: random.Random) -> None:
+    def _spawn_street_parked(self, n: int, ego: Optional[Ego], rng: random.Random,
+                             goal: Optional[Tuple[float, float]] = None) -> None:
         """Cars parked at the kerb for good: on two-lane streets (the traffic passes them in the
         oncoming lane), one per lane, mid-block like a taxi's stop, PARKED_APART from each other and
-        clear of the moving vehicles and the ego (their own random stream)."""
+        clear of the moving vehicles, the ego and its goal (their own random stream)."""
         lanes = [ln for ln in self.net.road_lanes if ln.id in self._opposite and not ln.stops
                  and ln.length - PARKED_ROOM > PARKED_FROM]
         if not lanes or n <= 0:
@@ -563,6 +565,8 @@ class TrafficModel:
                 continue                                    # (room to stop behind it for one coming)
             if ego is not None and float(ego.distance(np.array([[x, y]]))[0]) < 30.0:
                 continue
+            if goal is not None and math.hypot(x - goal[0], y - goal[1]) < 30.0:
+                continue                                    # (room to stop at the goal, or to pass and return)
             v = Vehicle(len(self.vehicles), kind, int(cls), L, W, H, rng.randrange(1 << 16), ln.id, s, 0.0, 1.0,
                         random.Random(rng.getrandbits(32)), parked=True)
             v.kerb_stop, v.kerb_dwell, v.kerb_wait = s, math.inf, 1.0

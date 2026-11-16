@@ -52,5 +52,8 @@ def make_traffic(scene: SimulationScene, weather: str = "clear"):
                              "takes pedestrians only: simulation.traffic.vehicles=0)")
         return None
     start = VehicleState(pose=Pose.from_xyyaw(scene.initial_pose.x, scene.initial_pose.y, scene.initial_pose.yaw))
+    g, s0 = scene.goal_pose, scene.initial_pose
+    goal = (g.x, g.y) if math.hypot(g.x - s0.x, g.y - s0.y) > 1e-6 else None    # (equal to the start: none)
     return TrafficModel(net, scene.traffic_vehicles, scene.traffic_pedestrians, scene.traffic_seed,
-                        ego_box(start, scene.vehicle), weather=weather, street_parked=scene.traffic_street_parked)
+                        ego_box(start, scene.vehicle), weather=weather, street_parked=scene.traffic_street_parked,
+                        goal=goal)

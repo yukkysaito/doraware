@@ -1043,6 +1043,19 @@ def test_one_passing_goes_back_in_behind_when_oncoming_traffic_comes_after_all(n
     assert other is not None and aborted
 
 
+def test_cars_parked_at_the_kerb_keep_clear_of_the_ego_goal():
+    """An autonomous drive's goal is never under (or just before) a car parked at the kerb: none
+    within 30 m of it (TR-002 had its goal inside one: unreachable)."""
+    net = _net(grid_x=[-130, 0, 130], grid_y=[-130, 0, 130])
+    free = TrafficModel(net, 30, 40, 1, street_parked=6)
+    spots = [v.pose[:2] for v in free.vehicles if v.parked]
+    assert spots
+    goal = spots[0]                                    # where one would park otherwise
+    m = TrafficModel(net, 30, 40, 1, street_parked=6, goal=goal)
+    parked = [v for v in m.vehicles if v.parked]
+    assert parked and all(math.hypot(v.pose[0] - goal[0], v.pose[1] - goal[1]) >= 30.0 for v in parked)
+
+
 def test_cars_parked_at_the_kerb_stand_for_good_and_the_traffic_passes_them():
     """Street parking: cars parked at the kerb of two-lane streets, one per lane, PARKED_FROM past
     its start and PARKED_ROOM before its end, PARKED_APART from each other, pulled over, never

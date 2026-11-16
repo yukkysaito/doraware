@@ -32,6 +32,8 @@ class LaneRelation(IntEnum):
     SUCCESSOR = 0          # driving continues from `from` into `to`
     LEFT_NEIGHBOR = 1      # `to` is the adjacent lane on the left of `from` (same direction)
     RIGHT_NEIGHBOR = 2     # `to` is the adjacent lane on the right of `from`
+    OPPOSITE = 3           # `to` is the adjacent lane of the same road the other way (beside `from`
+                           # across the centre line; passing through it means meeting oncoming traffic)
 
 
 _LANE_ARRAYS = ("lane_id", "speed_limit")

@@ -195,7 +195,7 @@ The schema is derived from the dataclass annotations, and the metadata carries
 | `PerceivedObjects` | per object (parallel arrays): `object_id` (stable while tracked, −1 = untracked), `classification` (`ObjectClass`) + probability, existence probability, box centre / yaw / size, velocity and yaw rate in map |
 | `VehicleParameters` | Autoware VehicleInfo geometry + mass, CoG, yaw inertia, friction, actuator limits |
 | `OccupancyGrid` | row-major `data[iy*width+ix]`, resolution, origin |
-| `LaneMap` | format-agnostic vectorized lanes: per lane id and speed limit; per centreline sample the lane index, centre and left/right boundary points; lane relations (successor, left/right neighbour) |
+| `LaneMap` | format-agnostic vectorized lanes: per lane id and speed limit; per centreline sample the lane index, centre and left/right boundary points; lane relations (successor, left/right neighbour, the opposite lane beside it across the centre line) |
 | `Route` | lane ids to drive, start lane to goal lane |
 | `PlanningRequest` | start, goal (`Pose2D`), occupancy grid, vehicle, opaque `planner_config` JSON, and (on roads) `lanes` and `route` |
 | `PlanningResult` | `status` (`PlanningStatus`), message, planning time, `GeometricPath` (x, y, yaw, curvature, gear) |

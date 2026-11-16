@@ -11,6 +11,9 @@ route and scripted traffic (built in code, no external data).
         vehicle follows at a time gap, stops behind it and continues
     R8  the Lanelet2 two-lane road with a car stopped in the vehicle's lane: the
         vehicle passes it through the free neighbour lane and returns
+    R9  a street with one lane each way, a car parked in the vehicle's lane and a car
+        coming the other way: the vehicle waits back, lets it by, passes the parked car
+        through the oncoming lane and returns
     R6  an OpenDRIVE map file (data/maps/curve_road.xodr): straight - 90 degree
         left arc - straight over three linked roads
 
@@ -56,6 +59,7 @@ class _Road:
     map_file: Optional[str] = None                         # (loader, path) instead of `lanes`
     map_loader: str = "yaml"
     route_ids: List[int] = field(default_factory=list)     # lane ids, with map_file
+    opposite: List[Tuple[int, int]] = field(default_factory=list)   # lane indices side by side, either way
 
 
 def straight(x0: float, y0: float, yaw: float, length: float) -> np.ndarray:
@@ -110,6 +114,14 @@ def _roads() -> Dict[str, _Road]:
                     [], map_file="data/maps/two_lane_road.osm", map_loader="lanelet2", route_ids=[1001, 1003],
                     start=(3.0, 0.0, 0.0), goal=(47.0, 0.0, 0.0),
                     actors=[_Actor(ObjectClass.CAR, (4.5, 1.8, 1.5), [(0.0, 26.0, 0.0, 0.0)])]),
+        "R9": _Road("Pass through the oncoming lane",
+                    "A car parked in the lane of a street with one lane each way; wait for the oncoming car, "
+                    "then pass it through the oncoming lane.",
+                    [straight(0.0, 0.0, 0.0, 70.0), straight(70.0, LANE_WIDTH, math.pi, 70.0)], route=[0],
+                    opposite=[(0, 1)], start=(3.0, 0.0, 0.0), goal=(62.0, 0.0, 0.0),
+                    actors=[_Actor(ObjectClass.CAR, (4.5, 1.8, 1.5), [(0.0, 30.0, 0.0, 0.0)]),
+                            _Actor(ObjectClass.CAR, (4.5, 1.8, 1.5),
+                                   [(0.0, 69.0, LANE_WIDTH, math.pi), (13.0, -9.0, LANE_WIDTH, math.pi)])]),
         "R6": _Road("OpenDRIVE map", "An OpenDRIVE map: straight, a 90 degree left arc, straight (three roads).",
                     [], map_file="data/maps/curve_road.xodr", map_loader="opendrive",
                     route_ids=[1049, 2049, 3049], start=(2.0, 0.0, 0.0), goal=(31.75, 28.0, math.pi / 2)),
@@ -127,12 +139,15 @@ def lane_map(road: _Road) -> LaneMap:
         rx.append(c[:, 0] - nx); ry.append(c[:, 1] - ny)                            # noqa: E702
         lane_of.append(np.full(len(c), i))
     rel = np.array(road.successors, dtype=np.int64).reshape(-1, 2)
+    opp = np.array([p for a, b in road.opposite for p in ((a, b), (b, a))], dtype=np.int64).reshape(-1, 2)
+    kinds = np.concatenate([np.full(len(rel), int(LaneRelation.SUCCESSOR)), np.full(len(opp), int(LaneRelation.OPPOSITE))])
+    rel = np.concatenate([rel, opp])
     m = LaneMap(lane_id=np.arange(len(road.lanes), dtype=np.int64) + 100,
                 speed_limit=np.full(len(road.lanes), SPEED_LIMIT),
                 point_lane=np.concatenate(lane_of).astype(np.int64), x=np.concatenate(xs), y=np.concatenate(ys),
                 left_x=np.concatenate(lx), left_y=np.concatenate(ly), right_x=np.concatenate(rx),
                 right_y=np.concatenate(ry), relation_from=rel[:, 0], relation_to=rel[:, 1],
-                relation_type=np.full(len(rel), int(LaneRelation.SUCCESSOR), dtype=np.int8))
+                relation_type=kinds.astype(np.int8))
     m.validate()
     return m
 
@@ -147,7 +162,7 @@ def _vehicle(cfg: dict) -> Tuple[VehicleParameters, VehicleParameters]:
 
 
 class RoadScenarios:
-    """Scenario source ``road``. Suites: ``fixed`` / ``all`` (R1-R8)."""
+    """Scenario source ``road``. Suites: ``fixed`` / ``all`` (R1-R9)."""
 
     def suite(self, name: str, n_random: int = 0) -> List[str]:
         if name not in ("fixed", "all") or n_random:

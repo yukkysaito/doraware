@@ -49,7 +49,13 @@ same-direction neighbour lane (``LaneMap`` LEFT/RIGHT_NEIGHBOR) runs alongside
 for the whole manoeuvre, that lane is free of objects there, and there is
 still room to move over (``lane_change_length`` before the obstacle), the
 path is shifted into the neighbour lane with a smooth (cosine) ramp, held
-past the obstacle and shifted back. Otherwise the vehicle stops and waits. A
+past the obstacle and shifted back. On a street with one lane each way (no
+same-direction neighbour; ``LaneMap`` OPPOSITE beside it) it passes through the
+oncoming lane instead, once the obstacle has stood ``PARKED_TIME``, its own lane
+is free for a vehicle length after it (room to go back in: never a queue up to a
+junction) and no oncoming object reaches the pass before it would end
+(``ONCOMING_SLACK``); until then it waits where it can still move out
+(``pass_wait``), not at the stop margin. Otherwise the vehicle stops and waits. A
 vehicle standing within ``QUEUE_DISTANCE`` of a traffic light's stop line ahead is
 queuing, not an obstacle: it is waited behind. The neighbour lane must also be free
 of vehicles coming up from behind faster (``REAR_TIME`` of their closing speed).
@@ -98,6 +104,9 @@ PASS_LOOKAHEAD = 20.0     # [m] a stopped vehicle to pass is looked for this muc
 MAX_SWING = 1.2           # [m] the most the corridor widens on a curve for the front's swing
 RETURN_CHECK = 3.0        # [m] before moving back after passing, the own lane is checked again
 RETURN_DELAY = 3.0        # [m] and moving back put off this much at a time while it is not clear
+PARKED_TIME = 5.0         # [s] passed through the oncoming lane only once it has stood this long
+ONCOMING_SLACK = 3.0      # [s] oncoming traffic must arrive this much later than the pass would end
+ONCOMING_REACH = 200.0    # [m] how far beyond the pass oncoming traffic is looked for
 
 PARAMS = ("stop_margin", "corridor_margin", "prediction_time", "clear_time", "comfort_deceleration", "lookahead",
           "time_gap", "lead_min_speed", "curvature_smoothing", "lane_change_length", "lane_change_margin")
@@ -141,6 +150,8 @@ class LaneFollow:
         self._line_cache: Dict[int, Any] = {}           # lane id -> (stop line point, direction) of the map
         self._move_cache: Dict[int, List[np.ndarray]] = {}   # lane id -> its successors' centrelines
         self._geo_cache: Optional[tuple] = None      # every lane's centreline points (stacked), see _lane_geometry
+        self._standing: Dict[int, float] = {}           # object id -> time since when it stands
+        self.pass_wait: Optional[float] = None           # base arc length (rear axle): wait there to pass
 
     # ---------------------------------------------------------------- inputs
     def on_input(self, name: str, msg: Any) -> None:
@@ -164,7 +175,9 @@ class LaneFollow:
             c = request.lanes.centerline(request.lanes.index_of(int(lid)))
             self.stop_lines.append((int(lid), float(c[-1, 0]), float(c[-1, 1])))
         self.neighbors = {side: neighbor_offset(request.lanes, request.route, self.base, side)
-                          for side in (LaneRelation.LEFT_NEIGHBOR, LaneRelation.RIGHT_NEIGHBOR)}
+                          for side in (LaneRelation.LEFT_NEIGHBOR, LaneRelation.RIGHT_NEIGHBOR,
+                                       LaneRelation.OPPOSITE)}
+        self._standing, self.pass_wait = {}, None
         vp = request.vehicle
         self.v_max = min(float(self.lim["max_forward_speed"]), self.path.speed_limit)
         self.a_acc = min(float(self.lim["max_acceleration"]), vp.max_acceleration)
@@ -204,7 +217,8 @@ class LaneFollow:
             lo, hi = 0, len(self.path.s)
         self.i_now = self.path.project(x, y, lo, hi)
         s_meas, v_meas = self.path.project_s(x, y, lo, hi), max(float(state.speed), 0.0)
-        if self._maybe_change_lane(x, y, v_meas):
+        self._note_standing(t)
+        if self._maybe_change_lane(x, y, v_meas, t):
             self.i_now = self.path.project(x, y)
             s_meas = self.path.project_s(x, y)
         s0, v0 = s_meas, v_meas
@@ -243,11 +257,27 @@ class LaneFollow:
                           gear=np.full(n, int(Gear.DRIVE), np.int8))
 
     # ------------------------------------------------------------ lane change
-    def _maybe_change_lane(self, x: float, y: float, v: float) -> bool:
+    def _note_standing(self, t: float) -> None:
+        """Since when each object stands (for passing through the oncoming lane)."""
+        o = self.objects
+        if o is None:
+            return
+        now = {}
+        for k in range(len(o)):
+            i = int(o.object_id[k])
+            if math.hypot(float(o.velocity_x[k]), float(o.velocity_y[k])) < self.p["lead_min_speed"]:
+                now[i] = self._standing.get(i, t)
+        self._standing = now
+
+    def _maybe_change_lane(self, x: float, y: float, v: float, t: float = 0.0) -> bool:
         """Start passing a stationary obstacle through a free neighbour lane if
-        possible; returns True when the path was replaced."""
+        possible (on a street with one lane each way, through the oncoming lane: only
+        an obstacle that has stood for ``PARKED_TIME``, with no oncoming traffic before
+        the pass would end and room to go back in after it); returns True when the
+        path was replaced."""
         base = self.base
         sb_now = base.project_s(x, y)
+        self.pass_wait = None
         if self.lane_change_end is not None:
             if sb_now < self.lane_change_end:
                 return self._hold_return(sb_now, v)         # still in a lane change
@@ -268,22 +298,68 @@ class LaneFollow:
             if s_back + L > float(base.s[-1]) - 0.5:
                 continue                                    # no room to return before the goal
             sel = (base.s >= s_out - 1e-9) & (base.s <= s_back + L + 1e-9)
-            for side in (LaneRelation.LEFT_NEIGHBOR, LaneRelation.RIGHT_NEIGHBOR):
+            for side in (LaneRelation.LEFT_NEIGHBOR, LaneRelation.RIGHT_NEIGHBOR, LaneRelation.OPPOSITE):
                 off = self.neighbors[side][sel]
                 if len(off) == 0 or not np.all(np.isfinite(off)):
                     continue
                 width = float(np.mean(off))
-                if not self._lane_free(width, s_out - 5.0, s_back + L + 5.0) or \
-                        not self._rear_free(width, s_out, v):
+                free = self._lane_free(width, s_out - 5.0, s_back + L + 5.0) and self._rear_free(width, s_out, v)
+                if side == LaneRelation.OPPOSITE:
+                    if any(np.isfinite(self.neighbors[n][sel]).any()
+                           for n in (LaneRelation.LEFT_NEIGHBOR, LaneRelation.RIGHT_NEIGHBOR)):
+                        continue                            # a road with lanes beside: not against traffic
+                    ok = self._oncoming_ok(ob, width, sb_now, s_back + L, v, t)
+                    if ok is None or (ok and not free):     # not yet: wait where it can still move out
+                        hold = ob["s_back"] - front - L - 3.0      # (1 m short of the latest start)
+                        self.pass_wait = hold if self.pass_wait is None else min(self.pass_wait, hold)
+                    if not ok:
+                        continue
+                if not free:
                     continue
                 profile = lane_change_profile(base.s, s_out, s_back, L, width)
                 self._set_path(shifted(base, profile))
                 self.window, self.hold_s, self.clear_since = None, None, None
-                self.lane_change_end = s_back + L
+                self.lane_change_end, self.pass_wait = s_back + L, None
                 self.lane_changes.append({"side": side.name, "s_out": s_out, "s_back": s_back, "width": width,
                                           "object": int(self.objects.object_id[ob["k"]])})
                 return True
         return False
+
+    def _oncoming_ok(self, ob: dict, offset: float, sb_now: float, s_end: float, v: float,
+                     t: float) -> Optional[bool]:
+        """Passing ``ob`` through the oncoming lane (``offset`` to the side) until ``s_end``: the own
+        lane is free for a vehicle length after it (room to go back in; else False), it has stood
+        for ``PARKED_TIME`` and no oncoming object reaches the pass before it would end
+        (``ONCOMING_SLACK`` later; the pass at most at the speed limit, from the speed now): True,
+        else None (not yet)."""
+        o = self.objects
+        vp = self.request.vehicle
+        if not self._lane_free(0.0, ob["s_front"], s_end + vp.vehicle_length + 5.0):
+            return False
+        since = self._standing.get(int(o.object_id[ob["k"]]))
+        if since is None or t - since < PARKED_TIME:
+            return None
+        dist = s_end - sb_now
+        v_top = max(self.v_max, 0.5)
+        t_acc = max(v_top - v, 0.0) / self.a_acc
+        d_acc = (v + v_top) / 2.0 * t_acc
+        t_pass = t_acc + max(dist - d_acc, 0.0) / v_top if d_acc < dist else \
+            (math.sqrt(v * v + 2.0 * self.a_acc * dist) - v) / self.a_acc
+        base = self.base
+        half = vp.vehicle_width / 2.0
+        for k in range(len(o)):
+            i = base.project(float(o.x[k]), float(o.y[k]))
+            if not s_end < base.s[i] <= s_end + ONCOMING_REACH or i == len(base.s) - 1:
+                continue
+            nx, ny = -math.sin(base.yaw[i]), math.cos(base.yaw[i])
+            lateral = (o.x[k] - base.x[i]) * nx + (o.y[k] - base.y[i]) * ny
+            if abs(lateral - offset) > half + o.width[k] / 2 + self.p["lane_change_margin"]:
+                continue
+            closing = -(o.velocity_x[k] * math.cos(base.yaw[i]) + o.velocity_y[k] * math.sin(base.yaw[i]))
+            gap = float(base.s[i]) - o.length[k] / 2 - s_end
+            if gap < self.p["stop_margin"] + max(closing, 0.0) * (t_pass + ONCOMING_SLACK):
+                return None
+        return True
 
     def _hold_return(self, sb_now: float, v: float) -> bool:
         """Just before moving back into its own lane after passing: if a vehicle closes in
@@ -357,6 +433,9 @@ class LaneFollow:
                 i = base.project(ox, oy)
                 if not s_lo <= base.s[i] <= s_hi:
                     continue
+                if i == 0 and (ox - base.x[0]) * math.cos(base.yaw[0]) + (oy - base.y[0]) * math.sin(base.yaw[0]) < \
+                        -o.length[k] / 2:
+                    continue                                # behind the route's start (not clamped to it)
                 nx, ny = -math.sin(base.yaw[i]), math.cos(base.yaw[i])
                 lateral = (ox - base.x[i]) * nx + (oy - base.y[i]) * ny
                 rel = float(o.yaw[k] - base.yaw[i])
@@ -406,6 +485,8 @@ class LaneFollow:
         out += self._box_stops(s0, v0)
         out += self._light_stops(s0, v0)
         out += self._crossing_stops(s0, v0)
+        if self.pass_wait is not None:                   # waiting to pass through the oncoming lane
+            out.append((self.pass_wait, 0.0))
         if self.return_stop is not None:                 # not back into the own lane yet (_hold_return)
             bx, by, _, _ = self.base.interp(np.array([self.return_stop]))
             out.append((self.path.project_s(float(bx[0]), float(by[0])) - 1.0, 0.0))

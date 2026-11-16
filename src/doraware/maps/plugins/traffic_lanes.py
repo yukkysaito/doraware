@@ -4,7 +4,8 @@
 Every road lane and junction connector becomes a lane with the same id (so traffic
 light states, which name the lane ending at a stop line, refer to the map's lanes),
 its centre line, boundaries half its width to either side, its speed limit, its
-successors and its same-direction neighbours (lanes of one road side by side).
+successors, its same-direction neighbours (lanes of one road side by side) and, for
+the lanes next to the centre line, the lane beside it the other way (``OPPOSITE``).
 """
 from __future__ import annotations
 
@@ -67,6 +68,26 @@ def lane_map_from_traffic(d: dict) -> LaneMap:
                 rel_from.append(a)
                 rel_to.append(b)
                 rel_type.append(int(LaneRelation.LEFT_NEIGHBOR if cross > 0 else LaneRelation.RIGHT_NEIGHBOR))
+    for ks in by_road.values():                      # the other way: lanes next to the centre line
+        for a in ks:
+            for b in ks:
+                la, lb = lanes[a], lanes[b]
+                if int(la["index"]) != 0 or int(lb["index"]) != 0:
+                    continue
+                pa, pb = np.asarray(la["points"]), np.asarray(lb["points"])
+                da = pa[-1] - pa[0]
+                if float(np.dot(da, pb[-1] - pb[0])) >= 0.0:
+                    continue
+                n = float(np.linalg.norm(da))
+                b0, b1 = (float(np.dot(q - pa[0], da)) / n for q in (pb[0], pb[-1]))
+                if min(n, b0) - max(0.0, b1) < 0.8 * min(n, b0 - b1):
+                    continue                         # side by side only (stop lines may differ)
+                if float(np.min(np.linalg.norm(pb - pa[len(pa) // 2], axis=1))) > \
+                        0.6 * (float(la["width"]) + float(lb["width"])):
+                    continue                         # not across a median
+                rel_from.append(a)
+                rel_to.append(b)
+                rel_type.append(int(LaneRelation.OPPOSITE))
     m = LaneMap(lane_id=np.array([int(ln["id"]) for ln in lanes], dtype=np.int64),
                 speed_limit=np.array([float(ln["speed_limit"]) for ln in lanes]),
                 point_lane=np.concatenate(cols["point_lane"]).astype(np.int64),

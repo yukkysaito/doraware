@@ -151,7 +151,7 @@ def test_trajectory_planner_extra_inputs_arrive_in_lockstep():
     assert all(stamp == t and n > 0 for t, stamp, n in log), log[:5]
 
 
-@pytest.mark.parametrize("sid", ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"])
+@pytest.mark.parametrize("sid", ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8", "R9"])
 def test_road_lane_following(sid):
     """Lanes, route and objects end to end: the lane_follow trajectory planner (configs/road.yaml)
     reaches the goal on every road scenario; in R3 it stops for the crossing pedestrian."""
@@ -166,6 +166,13 @@ def test_road_lane_following(sid):
         assert m["collision_count"] == 0
         y = _states(r["run_dir"])[:, 2]
         assert y.max() > 3.0 and abs(y[-1]) < 0.05                    # moved over (3.5 m) and came back
+    if sid == "R9":                                                   # let the oncoming car by, then passed
+        assert m["collision_count"] == 0
+        st = _states(r["run_dir"])
+        t, x, y = st[:, 0], st[:, 1], st[:, 2]
+        out = np.nonzero(y > 1.0)[0]
+        assert len(out) and y.max() > 3.0 and abs(y[-1]) < 0.05       # out into the oncoming lane and back
+        assert t[out[0]] > 9e9 and x[out[0]] < 30.0 - 2.25 - 3.0      # after the oncoming car had gone by (ns)
     if sid == "R7":                                                   # followed, never touched the lead car
         assert m["collision_count"] == 0
         x = _states(r["run_dir"])[:, 1]
