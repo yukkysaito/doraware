@@ -146,3 +146,25 @@ def test_helios_scans_a_wall_and_a_car_where_they_are(tmp_path):
     car = xyz[lab == PointLabel.VEHICLE]
     assert len(car) > 20 and np.abs(car[:, 1] - (8.0 - 0.9)).min() < 0.1            # its near side
     assert set(s["object_id"][lab == PointLabel.VEHICLE].tolist()) == {7}
+
+
+def test_furniture_footprints_become_closed_prisms_and_crowns_scattered_leaves():
+    col = {"polygons": [{"kind": "building", "points": [[0, 0], [9, 0], [9, 9]], "base": 0, "top": 20},
+                        {"kind": "tree", "points": [[1, 1], [1.4, 1], [1.4, 1.4], [1, 1.4]], "base": 0.0, "top": 3.0}]}
+    p, idx = H._footprint_prisms(col)
+    assert len(p) == 8 and len(idx) == 4 * 2 + 2 * 2                       # the trunk only: 4 sides, 2 caps
+    assert p[:, 2].min() == 0.0 and p[:, 2].max() == 3.0 and p[:, 0].max() == pytest.approx(1.4)
+    e = {}                                                                 # closed: every edge in two triangles
+    for t in idx:
+        for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            e[frozenset((a, b))] = e.get(frozenset((a, b)), 0) + 1
+    assert set(e.values()) == {2}
+    p, idx = H._tree_crowns({"trees": [[10.0, -5.0, "zelkova", 1.0, 0.0], [30.0, 0.0, "cherry", 0.5, 0.0]]})
+    c = p.reshape(-1, 3, 3)[:, 0]
+    first = c[np.hypot(c[:, 0] - 10.0, c[:, 1] + 5.0) < 5.0]
+    cz, r, h = H.CROWNS["zelkova"]
+    assert len(first) == int(H.LEAF_DENSITY * 4.0 / 3.0 * math.pi * r * r * h)
+    assert np.all(((first[:, 0] - 10.0) / r) ** 2 + ((first[:, 1] + 5.0) / r) ** 2 + ((first[:, 2] - cz) / h) ** 2
+                  <= 1.0 + 1e-9)                                          # in its crown
+    p2, _ = H._tree_crowns({"trees": [[10.0, -5.0, "zelkova", 1.0, 0.0], [30.0, 0.0, "cherry", 0.5, 0.0]]})
+    assert np.array_equal(p, p2)                                           # seeded per tree

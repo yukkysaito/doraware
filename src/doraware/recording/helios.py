@@ -16,11 +16,13 @@ from the scan's start [s]) and ``sensor_pose`` (x, y, z, yaw in the map frame at
 
 The scene: the world's meshes (its GLB layers, converted once to OBJ in the map frame under
 ``$DORAWARE_CACHE_DIR/helios/<world>/``: road, ground and outskirts layers label GROUND, buildings
-STATIC) and, per revolution, the recorded ground truth objects as boxes at their poses at the
+STATIC), its street furniture (the collision footprints as prisms: trunks, poles, fences, walls,
+hedges, benches; STATIC) and its trees' crowns (leaves scattered in an ellipsoid of the GUI's
+crown size, so beams pass through the gaps; STATIC) and, per revolution, the recorded ground truth objects as boxes at their poses at the
 revolution's middle (each revolution is a HELIOS++ survey of its own, with the ego's recorded
 trajectory: exact object poses without HELIOS++'s dynamic motions). The sensor sits at the run's
-``simulation.sensors.lidar.mount``. Not in the scene: street furniture and trees (drawn by the GUI
-only), the ego's own body. HELIOS++ is GPL-3.0-or-later / LGPL-3.0-or-later and not part of
+``simulation.sensors.lidar.mount``. Not in the scene: the ego's own body, the furniture's details
+above its footprints (lamp arms, signal heads, sign boards). HELIOS++ is GPL-3.0-or-later / LGPL-3.0-or-later and not part of
 doraware: install it in an environment of its own (``conda create -n helios -c conda-forge
 helios``) and pass its Python; it runs ``recording/helios_runner.py`` there as a separate process.
 """
@@ -72,7 +74,77 @@ def world_objs(world_dir: Path, manifest, cache: Path) -> List[Tuple[Path, int]]
                     off += len(p)
             tmp.replace(obj)
         out.append((obj, int(PointLabel.GROUND if kind in GROUND_KINDS else PointLabel.STATIC)))
+    for name, make, src in (("furniture", _footprint_prisms, getattr(manifest, "collision", "")),
+                            ("crowns", _tree_crowns, getattr(manifest, "furniture", ""))):
+        if not src or not (world_dir / src).exists():
+            continue
+        obj = cache / f"{name}.obj"
+        if not obj.exists() or obj.stat().st_mtime < (world_dir / src).stat().st_mtime:
+            tmp = obj.with_suffix(".tmp")
+            p, idx = make(json.loads((world_dir / src).read_text(encoding="utf-8")))
+            with open(tmp, "w") as f:
+                np.savetxt(f, p, fmt="v %.3f %.3f %.3f")
+                np.savetxt(f, idx + 1, fmt="f %d %d %d")
+            tmp.replace(obj)
+        out.append((obj, int(PointLabel.STATIC)))
     return out
+
+
+def _footprint_prisms(collision: dict) -> Tuple[np.ndarray, np.ndarray]:
+    """The street furniture's collision footprints (trunks, poles, fences, walls, hedges, benches
+    ...; the buildings are in the meshes) as closed prisms from their base to their top."""
+    pts, tris = [], []
+    for poly in collision.get("polygons", []):
+        if poly.get("kind") in ("building", "island"):
+            continue
+        ring = np.asarray(poly["points"], float)
+        if len(ring) > 1 and np.allclose(ring[0], ring[-1]):
+            ring = ring[:-1]
+        n, base = len(ring), sum(len(p) for p in pts)
+        if n < 3:
+            continue
+        lo, hi = float(poly.get("base", 0.0)), float(poly.get("top", 3.0))
+        pts.append(np.r_[np.c_[ring, np.full(n, lo)], np.c_[ring, np.full(n, hi)]])
+        for i in range(n):                                    # sides
+            j = (i + 1) % n
+            tris += [(base + i, base + j, base + n + j), (base + i, base + n + j, base + n + i)]
+        for i in range(1, n - 1):                             # caps (convex footprints: a fan)
+            tris += [(base, base + i + 1, base + i), (base + n, base + n + i, base + n + i + 1)]
+    if not pts:
+        return np.zeros((0, 3)), np.zeros((0, 3), int)
+    return np.concatenate(pts), np.array(tris, dtype=np.int64)
+
+
+# a tree kind's crown (gui/street_view.gd _tree_spec, for a tree of scale 1): the middle's height, the
+# horizontal and vertical half sizes [m]
+CROWNS = {"zelkova": (6.6, 3.6, 2.3), "cherry": (4.6, 3.8, 1.6), "ginkgo": (7.0, 1.8, 3.6), "pine": (6.0, 2.2, 2.4)}
+LEAF = 0.25                 # [m] the side of a leaf triangle
+LEAF_DENSITY = 6.0          # leaf triangles per m^3 of crown (a LiDAR sees partly through)
+
+
+def _tree_crowns(furniture: dict) -> Tuple[np.ndarray, np.ndarray]:
+    """The trees' crowns as leaves: small triangles at random places and angles in an ellipsoid
+    (seeded per tree), so beams pass through the gaps as through foliage (the trunks are in the
+    footprints)."""
+    pts = []
+    for t in furniture.get("trees", []):
+        x, y, kind = float(t[0]), float(t[1]), str(t[2])
+        sc = float(t[3]) if len(t) > 3 else 1.0
+        cz, r, h = (v * sc for v in CROWNS.get(kind, CROWNS["zelkova"]))
+        rng = np.random.default_rng(abs(hash((round(x, 2), round(y, 2)))) % (1 << 32))
+        n = int(LEAF_DENSITY * 4.0 / 3.0 * math.pi * r * r * h)
+        u = rng.normal(size=(n, 3))
+        u /= np.linalg.norm(u, axis=1, keepdims=True)
+        c = u * rng.random((n, 1)) ** (1 / 3) * np.array([r, r, h]) + np.array([x, y, cz])
+        a, b = rng.normal(size=(n, 3)), rng.normal(size=(n, 3))
+        a /= np.linalg.norm(a, axis=1, keepdims=True)
+        b = np.cross(a, b)
+        b /= np.linalg.norm(b, axis=1, keepdims=True)
+        pts.append(np.stack([c, c + a * LEAF, c + b * LEAF], 1).reshape(-1, 3))
+    if not pts:
+        return np.zeros((0, 3)), np.zeros((0, 3), int)
+    p = np.concatenate(pts)
+    return p, np.arange(len(p), dtype=np.int64).reshape(-1, 3)
 
 
 def box_obj(path: Path, x: float, y: float, z: float, yaw: float, length: float, width: float, height: float) -> None:
