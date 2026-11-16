@@ -931,6 +931,22 @@ sensor frame, labels, rings, sensor pose), the ego state and control command, th
 objects in the ego frame, the route's light states and the ego's actual next 3 s (the planning
 label). LiDAR noise: `simulation.sensors.lidar.range_noise` / `dropout` (seeded by the run's seed).
 
+**A physically based LiDAR, offline**: `doraware dataset helios <run dirs> --out <dir> --helios-python
+<python of a HELIOS++ environment>` (`recording/helios.py`; `--scanner vlp16` or `hdl64`, `--start` /
+`--end`) simulates a recorded run's LiDAR with [HELIOS++](https://github.com/3dgeo-heidelberg/helios)
+(install it apart: `conda create -n helios -c conda-forge helios`; GPL / LGPL, run as a separate
+process): beam divergence, up to two returns, intensity, and each return taken while the sensor moves
+(a rotating LiDAR's motion distortion; the ray-cast LiDAR scans at an instant). The scene is the world's
+meshes (its GLB layers, converted once to OBJ under `$DORAWARE_CACHE_DIR/helios/`) and, per revolution
+(10 Hz, each a HELIOS++ survey of its own), the recorded ground truth objects as boxes at their poses;
+out: `lidar_helios/<t>.npz` (points in the sensor frame, ring, `PointLabel`, object id, intensity,
+return number, time in the revolution, sensor pose). On a town run (T1, a VLP-16): about 24,750
+returns per revolution, 95 % of the points on moving and standing vehicles, cyclists and pedestrians
+within 5 cm of their ground truth box (the rest: the scanner's 3 cm range noise); 1 s of driving in
+about 11 s on 4 workers. HELIOS++'s own moving objects (`dmotion`) were tried and not used: their
+motion started about 2 s ahead of the scan, and that scene was ten times slower. Not in its scene yet:
+trees and street furniture (drawn by the GUI only), the ego's body.
+
 All four reach their goal among 100 vehicles and 500 pedestrians without a collision, never crossing a
 stop line on red (T1 waited about 50 s at red lights, T4 25 s; `tests/e2e` runs T2 and T4 and checks
 the lights). The planner is slow on purpose (2.5 m/s: the kinematic MPC's domain), so the town's

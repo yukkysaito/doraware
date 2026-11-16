@@ -25,6 +25,13 @@ list up to date when a dependency is added or changed.
 | pytest, ruff | 9.2.0, 0.14.0 | MIT | development only |
 | [state_lattice_based_valet_parking](https://github.com/yukkysaito/state_lattice_based_valet_parking) | submodule | Apache-2.0 | path planner (git submodule) |
 
+Optional external tool (not a dependency, not installed, linked or redistributed by doraware):
+[HELIOS++](https://github.com/3dgeo-heidelberg/helios) (GPL-3.0-or-later and LGPL-3.0-or-later,
+`LICENSE.md`; conda-forge package `helios`). `doraware dataset helios` writes plain input files
+(OBJ, XML, CSV) and runs `recording/helios_runner.py` with the Python of the user's own HELIOS++
+environment as a separate process, reading back the results; nothing of HELIOS++ is imported into
+doraware's process.
+
 GEOS is used unmodified, as the separate shared library shipped in shapely's wheel
 (dynamic linking), which the LGPL-2.1 permits; doraware does not distribute it.
 

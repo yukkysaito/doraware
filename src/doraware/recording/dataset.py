@@ -293,6 +293,10 @@ def train(policy: str, datasets: List[Path], out: Path, params: Optional[dict] =
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["helios"]:                       # LiDAR scans by HELIOS++ (recording/helios.py)
+        from doraware.recording.helios import main as helios_main
+        return helios_main(argv[1:])
     ap = argparse.ArgumentParser(prog="doraware dataset", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -301,6 +305,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     ex.add_argument("--out", required=True)
     ex.add_argument("--relabel", default=None, metavar="PLANNER",
                     help="DAgger: an expert trajectory planner (e.g. lane_follow) labels the recorded states")
+    sub.add_parser("helios", help="LiDAR scans of runs simulated by HELIOS++ (doraware dataset helios -h)")
     tr = sub.add_parser("train", help="train a built-in e2e policy on exported runs")
     tr.add_argument("datasets", nargs="+", help="exported run directories (with samples.jsonl)")
     tr.add_argument("--policy", default="knn")

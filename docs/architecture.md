@@ -132,7 +132,8 @@ src/doraware/
   maps/                  map loaders (file formats -> LaneMap) + registry.py, plugins: lanelet2_osm, opendrive, yaml_lanes,
                          traffic_lanes (a generated world's traffic.json)
   recording/             MCAP recorder node, replay (a tool: it uses the simulation and evaluation packages),
-                         dataset export (recordings -> samples for learning) and training of e2e policies
+                         dataset export (recordings -> samples for learning) and training of e2e policies,
+                         helios.py (a run's LiDAR scans by HELIOS++, run as an external process)
   app/                   the app (`doraware`): menu catalog, menu <-> run loop, world preparation from the menu
   cli.py                 `doraware [app] | run | regression | replay | world | drive | dataset`
 ```

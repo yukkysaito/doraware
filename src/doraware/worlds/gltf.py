@@ -159,6 +159,45 @@ def read_glb_json(path: Path) -> dict:
     return json.loads(data[20:20 + length])
 
 
+def read_glb_meshes(path: Path) -> List[Tuple[np.ndarray, np.ndarray]]:
+    """The triangles of a GLB as (positions (n, 3), triangle indices (m, 3)) per primitive, each
+    in the file's frame with its node's translation / matrix applied (for exporting a world's
+    geometry, e.g. to a LiDAR simulator; not a general glTF reader: no node hierarchy)."""
+    data = Path(path).read_bytes()
+    js = read_glb_json(path)
+    length, _ = struct.unpack_from("<I4s", data, 12)
+    at = 20 + length
+    blen, kind = struct.unpack_from("<I4s", data, at)
+    if kind != b"BIN\x00":
+        raise ValueError(f"{path}: second chunk is not BIN")
+    binc = data[at + 8:at + 8 + blen]
+    sizes = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+    types = {5126: np.float32, 5125: np.uint32, 5123: np.uint16, 5121: np.uint8}
+
+    def accessor(i):
+        a = js["accessors"][i]
+        v = js["bufferViews"][a["bufferView"]]
+        n = sizes[a["type"]]
+        arr = np.frombuffer(binc, dtype=types[a["componentType"]], count=a["count"] * n,
+                            offset=v.get("byteOffset", 0) + a.get("byteOffset", 0))
+        return arr.reshape(a["count"], n) if n > 1 else arr
+
+    out = []
+    for node in js.get("nodes", []):
+        if "mesh" not in node:
+            continue
+        m = np.eye(4)
+        if "matrix" in node:
+            m = np.array(node["matrix"], dtype=float).reshape(4, 4).T
+        if "translation" in node:
+            m[:3, 3] = node["translation"]
+        for prim in js["meshes"][node["mesh"]]["primitives"]:
+            p = accessor(prim["attributes"]["POSITION"]).astype(float)
+            idx = accessor(prim["indices"]).astype(np.int64).reshape(-1, 3)
+            out.append(((np.c_[p, np.ones(len(p))] @ m.T)[:, :3], idx))
+    return out
+
+
 def concat(prims: Sequence[Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]]):
     """Merge (positions, indices, normals, uvs) parts into one, offsetting indices."""
     pos, idx, nrm, uvs, off = [], [], [], [], 0
