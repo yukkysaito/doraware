@@ -66,7 +66,14 @@ void vertex() {
 	VERTEX.x += sin(TIME * 1.3 + ph) * sway * h * 0.12 + sin(TIME * 3.1 + VERTEX.y * 2.0) * 0.01;
 	VERTEX.z += cos(TIME * 1.1 + ph * 1.3) * sway * h * 0.08;
 }
-float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+// an integer hash of a cell and a salt: the same in every pass (a sin() hash differed between the depth
+// prepass and the colour pass, so whole leaves were kept in one and cut in the other: black leaves)
+float hash(vec2 c, uint salt) {
+	uvec2 q = uvec2(ivec2(c) + ivec2(32768));
+	uint h = q.x * 1597334677u ^ q.y * 3812015801u ^ salt * 2654435761u;
+	h ^= h >> 15u; h *= 2246822519u; h ^= h >> 13u; h *= 3266489917u; h ^= h >> 16u;
+	return float(h >> 8u) / 16777216.0;
+}
 void fragment() {
 	// leaves: one per cell of the card, pointed at a random angle, a midrib, each tilted its own way
 	vec2 q = UV * leaves;
@@ -77,15 +84,15 @@ void fragment() {
 	for (int dx = -1; dx <= 1; dx++) {
 		for (int dy = -1; dy <= 1; dy++) {
 			vec2 cc = c + vec2(float(dx), float(dy));
-			vec2 o = vec2(hash(cc), hash(cc + 7.3)) * 0.8 + 0.1;
-			float a = hash(cc + 3.1) * 6.2832;
+			vec2 o = vec2(hash(cc, 1u), hash(cc, 2u)) * 0.8 + 0.1;
+			float a = hash(cc, 3u) * 6.2832;
 			vec2 d = q - cc - o;
 			d = vec2(cos(a) * d.x + sin(a) * d.y, -sin(a) * d.x + cos(a) * d.y);
 			float e = length(d / vec2(0.55, 0.27 * clamp(1.0 - 0.9 * d.x / 0.55, 0.15, 1.3)));   // (a pointed tip)
 			if (e < best) {
 				best = e;
-				shade = 0.72 + 0.5 * hash(cc + 11.0) - 0.12 * smoothstep(0.05, 0.0, abs(d.y));
-				tilt = vec2(hash(cc + 5.7), hash(cc + 9.1)) - 0.5;
+				shade = 0.72 + 0.5 * hash(cc, 4u) - 0.12 * smoothstep(0.05, 0.0, abs(d.y));
+				tilt = vec2(hash(cc, 5u), hash(cc, 6u)) - 0.5;
 			}
 		}
 	}
