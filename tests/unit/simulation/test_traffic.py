@@ -874,9 +874,9 @@ def test_drivers_differ_and_a_queue_at_a_light_moves_off_one_after_another(net):
 
 
 def test_oncoming_far_turns_side_by_side_conflict_only_for_long_vehicles():
-    """Two oncoming far turns of a junction, or two movements from lanes side by side, pass side by
-    side (no conflict in the network); their centre lines closer than LONG_DIST make them conflict
-    when a truck or bus takes one."""
+    """Two oncoming far turns of a junction, or two movements from or into lanes side by side, pass
+    side by side (no conflict in the network); their centre lines closer than LONG_DIST make them
+    conflict when a truck or bus takes one."""
     from doraware.simulation.traffic.model import LONG_DIST
     net = _net(arterial_y=[1])                                        # two arterials crossing at the centre
     m = TrafficModel(net, 0, 0, 0)
@@ -884,7 +884,8 @@ def test_oncoming_far_turns_side_by_side_conflict_only_for_long_vehicles():
     assert pairs
     for a, b in pairs:
         la, lb = net.lanes[a], net.lanes[b]
-        beside = lb.predecessors[0] in net.lanes[la.predecessors[0]].adjacent
+        beside = (lb.predecessors[0] in net.lanes[la.predecessors[0]].adjacent or
+                  lb.successors[0] in net.lanes[la.successors[0]].adjacent)
         assert (la.turn == lb.turn == "far" or beside) and la.junction == lb.junction
         assert la.predecessors != lb.predecessors
         assert b not in {c[0] for c in la.conflicts}
@@ -1178,3 +1179,54 @@ def test_a_movement_past_a_stop_line_waits_for_a_car_standing_at_it():
         assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05)
     assert a.lane == 0 and a.v < 0.1                     # at its red light
     assert b.lane == 1 and b.v < 0.1 and b.s > 40.0      # held at its own stop line
+
+
+def _narrow_dead_end():
+    """A two-way street from the west (lane 0 in, lane 2 out) narrowing at x = -15 (lane centres
+    1.6 m apart: two cars cannot meet) to a dead end at x = 60 with a turning loop (lane 1) round to
+    the lane out: whatever goes in comes back along the same narrow street."""
+    def street(i, sign, succ=(), pred=()):
+        xs = np.linspace(-60.0, 60.0, 121)                        # (points every metre)
+        ys = np.interp(xs, [-60.0, -20.0, -15.0, 60.0], [1.75, 1.75, 0.8, 0.8])
+        pts = [[float(x), sign * float(y)] for x, y in zip(xs, ys)]
+        return {"id": i, "points": pts if sign < 0 else pts[::-1], "width": 2.2, "speed_limit": 8.0,
+                "kind": "road", "group": "", "turn": "", "successors": list(succ), "predecessors": list(pred),
+                "road": 0}
+    a0, a1 = math.atan2(-0.8, -6.0), math.atan2(0.8, -6.0) + 2.0 * math.pi
+    loop = [[66.0 + 6.05 * math.cos(a), 6.05 * math.sin(a)] for a in np.linspace(a0, a1, 80)]
+    lanes = [street(0, -1.0, succ=[1]),
+             {"id": 1, "points": loop, "width": 2.2, "speed_limit": 4.0, "kind": "connector", "group": "",
+              "turn": "far", "successors": [2], "predecessors": [0], "road": 1, "junction": 0},
+             street(2, 1.0, pred=[1])]
+    return parse_network({"drive_side": "left", "lanes": lanes, "conflicts": []})
+
+
+def test_a_narrow_dead_end_with_a_turning_loop_takes_one_vehicle_at_a_time():
+    """A dead end's turning loop takes one vehicle at a time (its start and its end lie side by side);
+    where the street to it is narrow, whatever goes in comes back along it, so the next one waits
+    before the narrow part until the one ahead is out of it again: they never touch nor lock up."""
+    import random as _random
+    from doraware.simulation.traffic.model import Vehicle
+    net = _narrow_dead_end()
+    m = TrafficModel(net, 0, 0, 0)
+    assert m._loops == {1} and m._loop_in == {0: 1}
+    assert (0, 0) in dict(m._pinches[0])[2]                  # cars cannot meet in the narrow part
+    dims = (4.5, 1.76, 1.45)
+    cars = [Vehicle(i, "sedan", int(ObjectClass.CAR), *dims, 0, 0, s, 7.0, 1.0, _random.Random(i))
+            for i, s in ((1, 38.0), (2, 25.0), (3, 12.0))]
+    for v in cars:
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = list(cars)
+    out, waited = set(), set()
+    for _ in range(int(150 / DT)):
+        m.step(DT)
+        for i, a in enumerate(m.vehicles):
+            for b in m.vehicles[i + 1:]:
+                assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05), (a.id, a.lane, a.s, b.id, b.lane, b.s)
+            if a.lane == 0 and a.v < 0.1 and a.s < 45.0:
+                waited.add(a.id)
+            if a.lane == 2 and a.s > 80.0:
+                out.add(a.id)
+        m.vehicles = [v for v in m.vehicles if v.id not in out]   # (off the end of the street)
+    assert waited >= {2, 3}                                    # the later ones held before the narrow part
+    assert out == {1, 2, 3}                                    # and all came back out of it

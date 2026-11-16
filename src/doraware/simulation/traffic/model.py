@@ -23,7 +23,7 @@ snapshot, then all moves (so the vehicles' order does not matter).
   (一時停止, ``Lane.stop_sign``) is left only after standing at its end for ``STOP_HOLD``. A vehicle yields if a
   vehicle is inside the conflict zone, or a priority vehicle will reach it within
   ``T_GAP``; it waits before the zone (far turns wait inside the junction);
-  two oncoming far turns, or two movements from lanes side by side, pass side by side (no conflict),
+  two oncoming far turns, or two movements from or into lanes side by side, pass side by side (no conflict),
   unless a truck or bus takes one where their centre lines come closer than ``LONG_DIST`` (it sweeps
   wide): then they conflict;
 * weather (``simulation.environment.weather``): in rain and fog the drivers drive slower and keep
@@ -444,7 +444,9 @@ class TrafficModel:
                 if float(np.dot(a.points[-1] - a.points[0], b.points[-1] - b.points[0])) < 0.0:
                     self._opposite[a.id], self._opposite[b.id] = b.id, a.id
         self._loops = {ln.id for ln in net.lanes if ln.kind == "connector" and len(ln.predecessors) == 1
-                       and len(ln.successors) == 1 and self._opposite.get(ln.predecessors[0]) == ln.successors[0]}
+                       and len(ln.successors) == 1 and self._turns_back(net.lanes[ln.predecessors[0]],
+                                                                        net.lanes[ln.successors[0]])}
+        self._loop_in = {net.lanes[q].predecessors[0]: q for q in self._loops}   # lane into a loop -> it
         self._pinches = self._pinch_zones(net)       # lane -> [(other, {(class, class): zones})]
         self._doors = self._door_points()            # [sidewalk edge, its s, the door's front (x, y)]
         self._jay = self._jaywalk_points()           # sidewalk edge -> [(its s, the other side's edge, its s)]
@@ -994,6 +996,10 @@ class TrafficModel:
                     if must:                                    # wait before the zone (corners included),
                         first = s0 if close else self._first_zone(ln, other)   # of the whole carriageway it comes on
                         at = first if first > my_front else s0
+                        if ln.turn != "far":                    # not standing in an earlier one (blocking
+                            back = at - 1.0 - v.length          # its traffic): before it (a far turn waits
+                            at = min([c[1] for c in ln.conflicts   # in the middle for the oncoming traffic)
+                                      if my_front < c[1] < at and c[2] > back], default=at)
                         obstacles.append((off + at - front - (2.0 if ln.turn == "far" else 1.0), 0.0, STOP_GAP))
                         conflict_wait = True
                         break
@@ -1036,6 +1042,15 @@ class TrafficModel:
             if gap is not None:
                 obstacles.append((gap, 0.0, 0.5))
                 conflict_wait = True
+        for idx, (lid, off) in enumerate(path):                 # a dead end's turning loop: one at a time
+            if off > APPROACH:
+                break
+            if lid in self._loop_in:
+                gap = self._loop_wait(v, path, front, occ, idx)
+                if gap is not None:
+                    obstacles.append((gap, 0.0, 0.5))
+                    conflict_wait = True
+                break
         if ego is not None:
             ob = self._box_obstacle(v, path, front, ego)
             if ob is not None:
@@ -1154,8 +1169,8 @@ class TrafficModel:
     @staticmethod
     def _close_connectors(net) -> Dict[int, List[Tuple[int, float, float, float, float, bool]]]:
         """Pairs of connectors of a junction (not conflicting already) whose centre lines come closer
-        than LONG_DIST: oncoming far turns, and movements from lanes side by side (e.g. one straight on,
-        one turning beside it); with their zones: conflicts for long vehicles."""
+        than LONG_DIST: oncoming far turns, and movements from or into lanes side by side (e.g. one
+        straight on, one turning beside it); with their zones: conflicts for long vehicles."""
         out: Dict[int, List[Tuple[int, float, float, float, float, bool]]] = {}
         by_junction: Dict[int, list] = {}
         for ln in net.lanes:
@@ -1169,6 +1184,8 @@ class TrafficModel:
                         continue
                     pa, pb = net.lanes[a.predecessors[0]], net.lanes[b.predecessors[0]]
                     beside = pb.id in pa.adjacent                                   # from lanes side by side
+                    if a.successors and b.successors:                               # or into them
+                        beside = beside or b.successors[0] in net.lanes[a.successors[0]].adjacent
                     if not (a.turn == b.turn == "far" or beside):
                         continue
                     d = np.linalg.norm(a.points[:, None, :] - b.points[None, :, :], axis=2)
@@ -1286,10 +1303,12 @@ class TrafficModel:
                 cands += [(w, w.s - lanes[pred].length) for w in occ.get(pred, []) if w.route and w.route[0] == other]
             for w, c_w in cands:
                 z = zones.get((cv, PINCH_CLASSES.get(w.kind, 0)))
-                if z is None or c_v > z[1] or c_w > z[3] or c_v >= z[0] or w is v:
+                if z is None or c_v > z[1] or c_w > z[3] or w is v:
                     continue
                 a0, b0 = z[0], z[2]
                 mouth = (lid, other) in self._mouths            # a road's end and a movement past it
+                if c_v >= a0 and not (w.v < 0.1 and (c_w >= b0 or (mouth and lanes[lid].kind == "connector"))):
+                    continue                                    # in it: on (but not into one standing there)
                 if c_w >= b0 or (mouth and lanes[lid].kind == "connector" and w.v < 0.1):   # it is in it (or
                     if w.v < 0.1:                           # stands by it): only if its body is in the way
                         ob = self._box_obstacle(v, path, front, Ego(*w.pose, w.length, w.width, w.v), PINCH_MARGIN)
@@ -1297,6 +1316,9 @@ class TrafficModel:
                             g = ob[0]
                             if lanes[lid].kind == "connector" and lanes[v.lane].kind == "road" and off - front > 0.3:
                                 g = min(g, off - front - 0.3)   # not into the junction: it waits at its stop line
+                                v.pinch_hold = True             # (held there: not coming for the others)
+                            elif lanes[lid].kind == "road" and g - (off - front) < v.length:
+                                g = self._hold_line(v, path, front, idx, g)   # not with its rear in the junction
                             best = g if best is None else min(best, g)
                         continue
                 elif mouth and lanes[lid].kind == "connector":
@@ -1309,10 +1331,10 @@ class TrafficModel:
                 else:
                     d_v, d_w = a0 - c_v, b0 - c_w
                     t_v, t_w = d_v / max(v.v, 0.5), d_w / max(w.v, 0.5)
-                    if t_w > PINCH_T or (v.wait > DEADLOCK and t_w > IMMINENT):
-                        continue
                     in_v = lanes[v.lane].kind == "connector"    # in a junction (or a turning loop)
                     in_w = lanes[w.lane].kind == "connector"
+                    if t_w > PINCH_T or (v.wait > DEADLOCK and t_w > IMMINENT):
+                        continue
                     key_v = (not in_v, d_v > v.v * v.v / (2 * DECEL), t_v, v.id)   # (False: cannot stop before it)
                     key_w = (not in_w, d_w > w.v * w.v / (2 * DECEL), t_w, w.id)
                     if key_v < key_w:
@@ -1320,16 +1342,72 @@ class TrafficModel:
                 gap = a0 - c_v - 0.5
                 if mouth and lanes[lid].kind == "connector" and lanes[v.lane].kind == "road" and off - front > 0.3:
                     gap = min(gap, off - front - 0.3)       # not into the junction: it waits at its stop line
+                    v.pinch_hold = True
                 if a0 - v.length / 2 < 0.0 and lanes[lid].kind == "road":   # its rear would stand in the junction
-                    k = idx
-                    while k > 0 and lanes[path[k - 1][0]].kind == "connector":
-                        k -= 1
-                    line = path[k][1] - front
-                    if k < idx and line > 0.3:
-                        gap = line
-                        v.pinch_hold = True
+                    gap = self._hold_line(v, path, front, idx, gap)
                 best = gap if best is None else min(best, gap)
         return best
+
+    @staticmethod
+    def _turns_back(p, q) -> bool:
+        """Lane ``q`` goes back the way lane ``p`` came: a lane of the same road the other way (a dead
+        end's turning loop between them)."""
+        return (p.id != q.id and p.road == q.road and p.road >= 0 and p.kind == q.kind == "road"
+                and float(np.dot(p.points[-1] - p.points[-2], q.points[1] - q.points[0])) < 0.0)
+
+    def _loop_wait(self, v: Vehicle, path, front: float, occ, idx: int):
+        """On or before lane ``path[idx]`` into a dead end's turning loop:
+        the loop's start and its end lie side by side, so one behind another would meet it there; it
+        waits at the line, clear of the loop's end, while another is in it. Where the street is narrow
+        (a pinch of the lane in and the lane out) whatever goes in comes back along it: it waits before
+        that pinch while another is ahead in it, in the loop or on its way back in it (at the stop line
+        of the junction before if that pinch starts at its exit). A gap, or None."""
+        lanes = self.net.lanes
+        pid, poff = path[idx]
+        lid = self._loop_in[pid]
+        succ = lanes[lid].successors[0]
+        cv = PINCH_CLASSES.get(v.kind, 0)
+        c_v = -poff                                         # its centre's s on the lane in
+        line = poff + lanes[pid].length - front             # the loop's start
+        inside = [w for w in occ.get(lid, []) if w is not v]
+        gap = None
+        if line > 0.3 and inside:
+            gap = line - 0.3
+            zones = next((z for o, z in self._pinches.get(pid, ()) if o == lid), {})
+            for w in inside:
+                z = zones.get((cv, PINCH_CLASSES.get(w.kind, 0)))
+                if z is not None:
+                    gap = min(gap, z[0] - c_v - 0.5)
+        zones = next((z for o, z in self._pinches.get(pid, ()) if o == succ), None)
+        if zones:
+            ahead = [w for w in occ.get(pid, []) if w.s > c_v and w is not v]
+            for w in inside + ahead + occ.get(succ, []):
+                z = zones.get((cv, PINCH_CLASSES.get(w.kind, 0)))
+                if z is None or c_v + v.length / 2 >= z[0]:
+                    continue                                # (in it already)
+                if w.lane == succ and w.s - w.length / 2 > z[3]:
+                    continue                                # out of the narrow street
+                if w.lane == pid and w.s + w.length / 2 < z[0]:
+                    continue                                # not in it yet (it waits too)
+                g = z[0] - c_v - v.length / 2 - 0.5
+                if z[0] - v.length < 0.0:
+                    g = self._hold_line(v, path, front, idx, g)   # not with its rear in the junction
+                gap = g if gap is None else min(gap, g)
+        return gap
+
+    def _hold_line(self, v: Vehicle, path, front: float, idx: int, gap: float) -> float:
+        """Before a pinch on road ``path[idx]`` that would leave its rear in the junction before: the
+        gap to that junction's stop line instead (``pinch_hold``), if it has not passed it (standing
+        with its front just over it counts as not)."""
+        lanes = self.net.lanes
+        k = idx
+        while k > 0 and lanes[path[k - 1][0]].kind == "connector":
+            k -= 1
+        line = path[k][1] - front
+        if k < idx and (line > 0.3 or (line > -1.0 and v.v < 0.5)):   # (standing at it: not in yet)
+            v.pinch_hold = True
+            return max(line, 0.0)
+        return gap
 
     def _first_zone(self, ln, other: int) -> float:
         """Where on connector ``ln`` its first conflict zone with traffic from the same road

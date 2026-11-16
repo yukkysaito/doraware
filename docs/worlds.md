@@ -586,23 +586,38 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   trucks, buses) when the model starts, the one that reaches the pinch later waits before it (one
   already in a junction first, then one that cannot stop before it, then the sooner one), before a
   pinch at a road's start at the stop line of the junction before (and is then not counted as coming
-  for that junction's conflicts); one standing in it is waited for only if its body is in the way.
-  A dead end's turning loop and the lanes it leaves and joins are pinches too, and so is a junction's
+  for that junction's conflicts; standing at that line with its front just over it counts as before
+  it); one standing in it is waited for only if its body is in the way, also by one already in the
+  pinch, and also where waiting for it would leave the waiting one's rear in the junction (then it
+  waits at the stop line). A dead end's turning loop (a connector from a lane back into a lane of the
+  same road the other way) and the lanes it leaves and joins are pinches too, and the loop takes one
+  vehicle at a time: the next waits at its stop line, clear of the loop's end; where the street to
+  the loop is narrow (its two lanes a pinch) whatever goes in comes back along it, so the next waits
+  before that pinch (at the stop line of the junction before if the pinch starts at its exit) while
+  another is ahead in it, in the loop or on its way back out. So is a junction's
   movement passing the end of a road it does not come from or lead to (a mouth: a turn sweeping over
   that road's stop line): one coming along that road waits before it for one coming on the movement
   (not for one held at its own red light), and one before the junction waits at its own stop line,
-  not in the junction, for one standing at that road's end in its way. `kamata`: 168 pairs of road
-  lanes, 2388 mouths and 28 loops (the town: 56 mouths). **Not up to the town's
-  standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians; seeds 0-5) still
-  show 2, 0, 0, 0, 0 and 0 sampled frames (every 0.2 s) with two vehicles touching (one event: two
-  vehicles on one turning loop, whose end comes back beside its start; 1-11 `deadlock_breaks` per
-  run, 28 in all, standstills of at most 116 s). Seeds 6-11 show more: 1, 0, 0, 3, 0 and 0 frames
-  (a bus and a minivan on two turns of one junction, and a truck on another turning loop), a truck
-  swinging over a sidewalk's edge on a turn by a pedestrian (2 frames, seed 8), and gridlocks at
-  junctions of 474 s and 447 s (seeds 7, 10; 1-21 `deadlock_breaks`). Tried for the loop: a loop taken one at a time with
-  its queue held off its exit, and the loop's end as a pinch with its own start; both locked traffic
-  (standstills of up to 543 s); trucks and buses kept off dead ends whose loop is tighter than their
-  width (no overlaps on seeds 0-8 and 10-11, but other spawns: standstills of 338-474 s on four seeds). Before the mouths: 10 frames in 3 events (the mouths' first version,
+  not in the junction, for one standing at that road's end in its way (and is then not counted as
+  coming). A vehicle waiting in a junction for a conflict zone further on stops before an earlier
+  zone rather than in it (except a far turn waiting for the oncoming traffic). `kamata`: 168 pairs of
+  road lanes, 2388 mouths, 44 loops and 190 pairs of close connectors (the town: 56 mouths, 50 pairs).
+  **Not up to the town's standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians;
+  seeds 0-23) show no sampled frame (every 0.2 s) with two vehicles touching and no vehicle within
+  0.25 m of a pedestrian, but standstills of 212, 234, 253 and 292 s on four seeds (2, 5, 7, 20;
+  the others at most 199 s; 5-22 `deadlock_breaks` per run): two buses swapping between two narrow
+  streets, each standing in the street the other is about to enter (no way out without backing up),
+  and a far-turning truck that waited in its junction while a bus came up the narrow street it turns
+  into (counting a vehicle in a junction as coming even while it stands there removed that one but
+  locked seven seeds). Before these rules seeds 0-11 showed 2, 0, 0, 0, 0, 0, 1, 0, 0, 3, 0 and 0
+  frames (two vehicles on one turning loop, a bus and a minivan on two turns into lanes side by side),
+  a truck swinging over a sidewalk's edge by a pedestrian, and gridlocks of 474 and 447 s (a truck
+  turning into a narrow street a bus stood in; a car stopped in a junction across another's
+  path). Tried for the loop before: the loop's end as a pinch with its own start locked traffic
+  (standstills of up to 543 s), and a loop taken one at a time with the next waiting at the line
+  inside the loop end's pinch locked it too (both waiting for each other); trucks and buses kept off
+  dead ends whose loop is tighter than their width (other spawns: standstills of 338-474 s on four
+  seeds). Before the mouths: 10 frames in 3 events (the mouths' first version,
   which let a vehicle enter the junction and stop in it for one standing in its way, locked traffic
   for 538 s; a stop line set back before such turns left 9 frames); 26 in 11 events
   before the pinches, 8 of them on narrow streets), none with a vehicle within 0.25 m of a pedestrian (2 before
@@ -611,9 +626,8 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   the data's kerbs and the estimated lanes disagree; people on a sidewalk wait for a body over its
   edge in their way, but one sweeping in from the side still reaches them; turns kept off the
   buildings come nearer the sidewalks; a kerb lane is only as wide as the room to the
-  carriageway's edge, so that road cyclists and taxis at its edge stay off the sidewalk), no lock
-  (the longest standstill 118 s; 27 waits reached the deadlock breaker, 42 before the pinches);
-  251-270 km driven. No vehicle touched an ego vehicle parked at
+  carriageway's edge, so that road cyclists and taxis at its edge stay off the sidewalk); 245-268 km
+  driven. No vehicle touched an ego vehicle parked at
   either spawn point (5 minutes, 80 vehicles). The town's invariant tests do not cover this graph.
 * **Autonomous routes in a city model (experimental)**: the town's random routes (`TR-<n>`) in a
   world with a lane graph, `configs/city_routes.yaml` (scenario source `routes`,
