@@ -264,6 +264,7 @@ PINCH_CLASSES = {"truck": 1, "bus": 2}   # body sizes for pinches (the others: c
 PINCH_STEP = 1.0         # [m] pinches: where two vehicles of other lanes (oncoming lanes of a narrow street, a
 PINCH_MARGIN = 0.1       # turn near the oncoming lane) would touch, their bodies (this far apart) sampled this often
 PINCH_T = 6.0            # [s] one this close to a pinch it reaches first is waited for
+PINCH_NEAR = 10.0        # [m] one this close to its stop line (even slow) will stand there
 LANE_SPARE = 0.4         # [m] a lane at least this much wider than a vehicle it takes (else: another way)
 
 
@@ -1322,7 +1323,18 @@ class TrafficModel:
                             best = g if best is None else min(best, g)
                         continue
                 elif mouth and lanes[lid].kind == "connector":
-                    continue                                # one coming along the road yields to it
+                    # one coming along the road yields to it, at its stop line: still on its way to the
+                    # junction, it waits at its own line if that one standing there would be in its way
+                    if (lanes[v.lane].kind == "road" and off - front > 0.3 and w.lane == other
+                            and ((lanes[other].length - c_w) / max(w.v, 0.5) < PINCH_T
+                                 or lanes[other].length - c_w - w.length / 2 < PINCH_NEAR)):
+                        x, y, yaw = lanes[other].pose(lanes[other].length - w.length / 2 - STOP_GAP)
+                        if self._box_obstacle(v, path, front, Ego(x, y, yaw, w.length, w.width, 0.0),
+                                              PINCH_MARGIN) is not None:
+                            v.pinch_hold = True
+                            g = off - front - 0.3
+                            best = g if best is None else min(best, g)
+                    continue
                 elif mouth and w.lane != other and self._held(w, other, t):
                     continue                                # one held at its stop line does not come
                 elif mouth:

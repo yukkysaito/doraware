@@ -598,18 +598,22 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   movement passing the end of a road it does not come from or lead to (a mouth: a turn sweeping over
   that road's stop line): one coming along that road waits before it for one coming on the movement
   (not for one held at its own red light), and one before the junction waits at its own stop line,
-  not in the junction, for one standing at that road's end in its way (and is then not counted as
-  coming). A vehicle waiting in a junction for a conflict zone further on stops before an earlier
+  not in the junction, for one standing at that road's end in its way, or about to stand at its
+  stop line in its way (within `PINCH_T` of it, or within `PINCH_NEAR` = 10 m however slowly it
+  comes; then not counted as coming). A vehicle waiting in a junction for a conflict zone further on stops before an earlier
   zone rather than in it (except a far turn waiting for the oncoming traffic). `kamata`: 168 pairs of
   road lanes, 2388 mouths, 44 loops and 190 pairs of close connectors (the town: 56 mouths, 50 pairs).
   **Not up to the town's standard**: ten-minute runs on `kamata` (100 vehicles, 300 pedestrians;
   seeds 0-23) show no sampled frame (every 0.2 s) with two vehicles touching and no vehicle within
-  0.25 m of a pedestrian, but standstills of 212, 234, 253 and 292 s on four seeds (2, 5, 7, 20;
-  the others at most 199 s; 5-22 `deadlock_breaks` per run): two buses swapping between two narrow
+  0.25 m of a pedestrian, but standstills of 253 and 254 s on two seeds (7, 18; the others at most
+  192 s; 3-23 `deadlock_breaks` per run; 244-268 km driven): two buses swapping between two narrow
   streets, each standing in the street the other is about to enter (no way out without backing up),
-  and a far-turning truck that waited in its junction while a bus came up the narrow street it turns
-  into (counting a vehicle in a junction as coming even while it stands there removed that one but
-  locked seven seeds). Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
+  and a bus that pulled out from a stop sign into a mouth while a taxi without a stop line came to
+  the road's end, standing a little past it, not where the stop line would be. Waiting also for one
+  about to stand at a mouth (above) removed the locks on seeds 2, 5 and 20 (a far-turning truck
+  going into its junction while a bus slowed to its stop line on the narrow street it turns into);
+  predicting that stand also up to 1.5 m past a road's end without a stop line removed seed 18's but
+  locked seeds 6 and 14 (382 s), and was not kept. Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
   movement in a junction yielded to at a mouth however long it stands (locks over 200 s on 17
   seeds); a vehicle locked for 60 s backing up slowly by up to 4 m where its lane behind is free
   (one seed over 200 s instead of four, but the one that backed up and the one it let by met in a

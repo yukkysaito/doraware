@@ -1181,6 +1181,28 @@ def test_a_movement_past_a_stop_line_waits_for_a_car_standing_at_it():
     assert b.lane == 1 and b.v < 0.1 and b.s > 40.0      # held at its own stop line
 
 
+
+def test_a_movement_past_a_stop_line_waits_for_a_car_about_to_stand_at_it():
+    """The same mouth with the car on road 0 still coming to its red light (slowly, far in time): the
+    one on lane 1 does not go into the junction where that car will stand in its way; it waits at its
+    own stop line, the two never touching."""
+    import random as _random
+    from doraware.simulation.traffic.model import Vehicle
+    net = _mouth_junction()
+    m = TrafficModel(net, 0, 0, 0)
+    dims = (4.5, 1.76, 1.45)
+    a = Vehicle(1, "sedan", int(ObjectClass.CAR), *dims, 0, 0, 48.0, 1.0, 1.0, _random.Random(1))
+    b = Vehicle(2, "sedan", int(ObjectClass.CAR), *dims, 0, 1, 30.0, 7.0, 1.0, _random.Random(2))
+    for v in (a, b):
+        v.pose = m._vehicle_pose(v)
+    m.vehicles = [a, b]
+    for _ in range(int(40 / DT)):
+        m.step(DT)
+        assert not _box_hits_quad(_box(a), _box(b).corners(), -0.05)
+        assert b.lane == 1                               # never into the junction
+    assert a.lane == 0 and a.v < 0.1                     # at its red light
+    assert b.v < 0.1 and b.s > 40.0                      # held at its own stop line
+
 def _narrow_dead_end():
     """A two-way street from the west (lane 0 in, lane 2 out) narrowing at x = -15 (lane centres
     1.6 m apart: two cars cannot meet) to a dead end at x = 60 with a turning loop (lane 1) round to
