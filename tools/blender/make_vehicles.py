@@ -190,8 +190,9 @@ def regions(ob, k, mats):
                 m = 1
             elif n.x < -0.25 and rw0 + 0.012 < fr < roof0 + 0.005 and ay < W / 2 * 0.62 and abs(n.y) < 0.4:
                 m = 1
-        elif k.get("hatch") and fr < 0.05 and n.x < -0.5 and belt + 0.06 < c.z < k["H"] - 0.1 and ay < W / 2 * 0.7 and abs(n.y) < 0.4:
-            m = 1                                                 # a hatchback's tailgate window
+        elif k.get("hatch") and fr < 0.06 and n.x < -0.2 and belt + 0.08 < c.z < k["H"] - 0.12 and ay < W / 2 * 0.64:
+            m = 1                                                 # a hatchback's tailgate window (a clean
+                                                                  # rectangle: by position, not by the normal)
         f.material_index = m
         if m == 1:
             glass.append(f)
@@ -251,14 +252,26 @@ def lamps(ob, k, mats):
             shell(ob, "lamp_brake", mats["lamp_brake"], (0.3, 0.2, 0.3), (x0, s * (hw - 0.05), k["belt"] - 0.02))
             shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.2, 0.07),
                   (x0, s * (hw - 0.05), k["belt"] - 0.23))
+            shell(ob, "lamp_reverse", mats["lamp_reverse"], (0.3, 0.12, 0.06),                  # the reversing lamp
+                  (x0, s * (hw - 0.07), k["belt"] - 0.1), lift=0.007)
         else:
             shell(ob, "lamp_brake", mats["lamp_brake"], (0.3, 0.52, 0.11), (x0, s * (hw - 0.23), deck - 0.12))   # wide clusters
             shell(ob, "ind_left" if s > 0 else "ind_right", mats["ind_left"], (0.3, 0.42, 0.03),
                   (x0, s * (hw - 0.2), deck - 0.19))
+            shell(ob, "lamp_reverse", mats["lamp_reverse"], (0.3, 0.13, 0.05),                  # the reversing lamp,
+                  (x0, s * (hw - 0.4), deck - 0.12), lift=0.007)                                  # inboard in the cluster
+        shell(ob, "lamp_drl", mats["lamp_drl"], (0.5, 0.34, 0.018), (x1, s * (hw - 0.27), nose - 0.035),   # a daytime
+              (s * 0.18, 0, 0), lift=0.008)                                                   # running light strip
+        shell(ob, "reflector", mats["lamp_brake"], (0.3, 0.1, 0.03), (x0, s * (hw - 0.04), clear + 0.27), lift=0.005)
     shell(ob, "grille", mats["trim"], (0.4, (hw - 0.52) * 2, 0.2), (x1, 0, nose - 0.17), lift=0.003)   # a larger grille
     for dz in (-0.055, 0.0, 0.055):                                # its bars, lifted off it
         shell(ob, "grille_bar", mats["chrome"], (0.4, (hw - 0.56) * 2, 0.014), (x1, 0, nose - 0.17 + dz), lift=0.008)
     shell(ob, "intake", mats["trim"], (0.4, hw * 1.3, 0.1), (x1, 0, clear + 0.22), lift=0.003)
+    if not k.get("hatch"):                                        # a red bar joining the tail lamps across the boot lid
+        shell(ob, "lamp_bar", mats["lamp_bar"], (0.3, (hw - 0.45) * 2, 0.022), (x0, 0, deck - 0.1), lift=0.005)
+    shell(ob, "diffuser", mats["trim"], (0.3, hw * 1.45, 0.11), (x0, 0, clear + 0.15), lift=0.003)   # the rear bumper's
+    for dy in (-0.3, -0.1, 0.1, 0.3):                                                               # dark lower part, fins
+        shell(ob, "diffuser_fin", mats["seam"], (0.3, 0.012, 0.1), (x0, dy * hw, clear + 0.15), lift=0.006)
 
 
 def seams(ob, k, mats):
@@ -402,6 +415,9 @@ def make(kind, out):
             "rim_dark": material("rim_dark", (0.12, 0.12, 0.13), 0.6, 0.4),
             "lamp_head": material("lamp_head", (0.9, 0.9, 0.85), 0.2, 0.1),
             "lamp_brake": material("lamp_brake", (0.5, 0.03, 0.03), 0.1, 0.2),
+            "lamp_reverse": material("lamp_reverse", (0.82, 0.82, 0.84), 0.2, 0.08),
+            "lamp_drl": material("lamp_drl", (0.95, 0.96, 1.0), 0.0, 0.1, emission=(0.6, 0.62, 0.7)),
+            "lamp_bar": material("lamp_bar", (0.28, 0.02, 0.02), 0.2, 0.15),
             "ind_left": material("ind_left", (0.6, 0.35, 0.05), 0.1, 0.2),
             "ind_right": material("ind_right", (0.6, 0.35, 0.05), 0.1, 0.2), "plate": material("plate", (0.9, 0.9, 0.88), 0.0, 0.5),
             "seam": material("seam", (0.015, 0.015, 0.018), 0.0, 0.8)}
