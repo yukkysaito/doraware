@@ -168,3 +168,20 @@ def test_furniture_footprints_become_closed_prisms_and_crowns_scattered_leaves()
                   <= 1.0 + 1e-9)                                          # in its crown
     p2, _ = H._tree_crowns({"trees": [[10.0, -5.0, "zelkova", 1.0, 0.0], [30.0, 0.0, "cherry", 0.5, 0.0]]})
     assert np.array_equal(p, p2)                                           # seeded per tree
+
+
+def test_poles_stand_at_their_heights_and_carry_lamps_and_signal_heads():
+    p, _ = H._footprint_prisms({"polygons": [{"kind": "light", "points": [[0, 0], [0.3, 0], [0.3, 0.3], [0, 0.3]],
+                                              "base": 0.0, "top": 3.0}]})
+    assert p[:, 2].max() == pytest.approx(H.POLE_TOPS["light"])          # not cut at the footprint's 3 m
+    p, idx = H._furniture_heads({"lights": [[0.0, 0.0, math.pi / 2, 0]],
+                                 "signals": [{"kind": "vehicle", "x": 0.0, "y": 3.3, "z": 5.2, "yaw": 0.0,
+                                              "pole": [0.0, 0.0]},
+                                             {"kind": "pedestrian", "x": 5.0, "y": 0.0, "z": 2.4, "yaw": 0.0,
+                                              "pole": [5.0, 0.0]}]})
+    assert len(p) == 5 * 8 and len(idx) == 5 * 12 and idx.max() == len(p) - 1   # arm, lamp, head, arm, head
+    lamp = p[8:16]
+    assert lamp[:, :2].mean(axis=0) == pytest.approx([0.0, 1.75], abs=1e-9)    # out along its yaw (north)
+    head = p[16:24]
+    assert head[:, 2].min() == pytest.approx(5.2) and head[:, 1].max() - head[:, 1].min() == pytest.approx(1.25)
+    assert p[32:40, 2].min() == pytest.approx(2.4)                              # the pedestrian head

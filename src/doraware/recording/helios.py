@@ -21,8 +21,8 @@ hedges, benches; STATIC) and its trees' crowns (leaves scattered in an ellipsoid
 crown size, so beams pass through the gaps; STATIC) and, per revolution, the recorded ground truth objects as boxes at their poses at the
 revolution's middle (each revolution is a HELIOS++ survey of its own, with the ego's recorded
 trajectory: exact object poses without HELIOS++'s dynamic motions). The sensor sits at the run's
-``simulation.sensors.lidar.mount``. Not in the scene: the ego's own body, the furniture's details
-above its footprints (lamp arms, signal heads, sign boards). HELIOS++ is GPL-3.0-or-later / LGPL-3.0-or-later and not part of
+``simulation.sensors.lidar.mount``. The poles stand at their real heights with the street lights'
+arms and lamps and the signal heads (boxes). Not in the scene: the ego's own body, sign boards. HELIOS++ is GPL-3.0-or-later / LGPL-3.0-or-later and not part of
 doraware: install it in an environment of its own (``conda create -n helios -c conda-forge
 helios``) and pass its Python; it runs ``recording/helios_runner.py`` there as a separate process.
 """
@@ -75,7 +75,8 @@ def world_objs(world_dir: Path, manifest, cache: Path) -> List[Tuple[Path, int]]
             tmp.replace(obj)
         out.append((obj, int(PointLabel.GROUND if kind in GROUND_KINDS else PointLabel.STATIC)))
     for name, make, src in (("furniture", _footprint_prisms, getattr(manifest, "collision", "")),
-                            ("crowns", _tree_crowns, getattr(manifest, "furniture", ""))):
+                            ("crowns", _tree_crowns, getattr(manifest, "furniture", "")),
+                            ("heads", _furniture_heads, getattr(manifest, "furniture", ""))):
         if not src or not (world_dir / src).exists():
             continue
         obj = cache / f"{name}.obj"
@@ -104,6 +105,7 @@ def _footprint_prisms(collision: dict) -> Tuple[np.ndarray, np.ndarray]:
         if n < 3:
             continue
         lo, hi = float(poly.get("base", 0.0)), float(poly.get("top", 3.0))
+        hi = max(hi, POLE_TOPS.get(poly.get("kind"), hi))       # (the footprints stop at 3 m)
         pts.append(np.r_[np.c_[ring, np.full(n, lo)], np.c_[ring, np.full(n, hi)]])
         for i in range(n):                                    # sides
             j = (i + 1) % n
@@ -113,6 +115,36 @@ def _footprint_prisms(collision: dict) -> Tuple[np.ndarray, np.ndarray]:
     if not pts:
         return np.zeros((0, 3)), np.zeros((0, 3), int)
     return np.concatenate(pts), np.array(tris, dtype=np.int64)
+
+
+POLE_TOPS = {"light": 8.3, "signal": 6.0, "utility_pole": 10.0}    # [m] the poles' real heights (gui/street_view.gd)
+
+
+def _furniture_heads(furniture: dict) -> Tuple[np.ndarray, np.ndarray]:
+    """What the poles carry, as boxes: the street lights' arms and lamp heads (along their yaw,
+    gui/street_view.gd), the vehicle signal heads at their height with an arm from the pole, the
+    pedestrian signal heads on theirs."""
+    parts = []
+    k = 0.15                                                  # the kerb (sidewalk) height
+    for lt in furniture.get("lights", []):
+        x, y, yaw = float(lt[0]), float(lt[1]), float(lt[2])
+        c, s = math.cos(yaw), math.sin(yaw)
+        parts.append(_box(x + c * 0.9, y + s * 0.9, 8.15 + k, yaw, 1.9, 0.08, 0.08))
+        parts.append(_box(x + c * 1.75, y + s * 1.75, 8.1 + k, yaw, 0.75, 0.32, 0.14))
+    for sg in furniture.get("signals", []):
+        x, y, z, yaw = float(sg["x"]), float(sg["y"]), float(sg["z"]), float(sg["yaw"])
+        if sg.get("kind") == "vehicle":
+            parts.append(_box(x, y, z + 0.2, yaw + math.pi / 2, 1.25, 0.35, 0.4))   # the head across the lane
+            px, py = sg.get("pole", [x, y])
+            d = math.hypot(x - px, y - py)
+            if d > 0.2:
+                parts.append(_box((x + px) / 2, (y + py) / 2, z + 0.45, math.atan2(y - py, x - px), d, 0.1, 0.1))
+        else:
+            parts.append(_box(x, y, z + 0.35, yaw, 0.3, 0.35, 0.7))
+    if not parts:
+        return np.zeros((0, 3)), np.zeros((0, 3), int)
+    off = np.cumsum([0] + [len(v) for v, _ in parts[:-1]])
+    return np.concatenate([v for v, _ in parts]), np.concatenate([f + o for (_, f), o in zip(parts, off)])
 
 
 # a tree kind's crown (gui/street_view.gd _tree_spec, for a tree of scale 1): the middle's height, the
@@ -147,17 +179,23 @@ def _tree_crowns(furniture: dict) -> Tuple[np.ndarray, np.ndarray]:
     return p, np.arange(len(p), dtype=np.int64).reshape(-1, 3)
 
 
+def _box(x: float, y: float, z: float, yaw: float, length: float, width: float, height: float):
+    """A box (centre x, y, z; yaw about z): 8 corners and 12 outward triangles (0-based)."""
+    c, s = math.cos(yaw), math.sin(yaw)
+    v = [(x + c * a - s * b, y + s * a + c * b, z + h) for a in (-length / 2, length / 2)
+         for b in (-width / 2, width / 2) for h in (-height / 2, height / 2)]
+    f = []
+    for q in ((1, 2, 4, 3), (5, 7, 8, 6), (1, 5, 6, 2), (3, 4, 8, 7), (1, 3, 7, 5), (2, 6, 8, 4)):
+        f += [(q[0] - 1, q[1] - 1, q[2] - 1), (q[0] - 1, q[2] - 1, q[3] - 1)]
+    return np.array(v), np.array(f, dtype=np.int64)
+
+
 def box_obj(path: Path, x: float, y: float, z: float, yaw: float, length: float, width: float, height: float) -> None:
     """A box (centre x, y, z; yaw about z) as an OBJ of 12 outward triangles."""
-    c, s = math.cos(yaw), math.sin(yaw)
-    with open(path, "w") as f:
-        for sx in (-1, 1):
-            for sy in (-1, 1):
-                for sz in (-1, 1):
-                    a, b = sx * length / 2, sy * width / 2
-                    f.write("v %.4f %.4f %.4f\n" % (x + c * a - s * b, y + s * a + c * b, z + sz * height / 2))
-        for q in ((1, 2, 4, 3), (5, 7, 8, 6), (1, 5, 6, 2), (3, 4, 8, 7), (1, 3, 7, 5), (2, 6, 8, 4)):
-            f.write("f %d %d %d\nf %d %d %d\n" % (q[0], q[1], q[2], q[0], q[2], q[3]))
+    v, f = _box(x, y, z, yaw, length, width, height)
+    with open(path, "w") as fh:
+        np.savetxt(fh, v, fmt="v %.4f %.4f %.4f")
+        np.savetxt(fh, f + 1, fmt="f %d %d %d")
 
 
 def _part(pid: int, obj: Path) -> str:

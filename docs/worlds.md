@@ -942,7 +942,8 @@ label). LiDAR noise: `simulation.sensors.lidar.range_noise` / `dropout` (seeded 
 process): beam divergence, up to two returns, intensity, and each return taken while the sensor moves
 (a rotating LiDAR's motion distortion; the ray-cast LiDAR scans at an instant). The scene is the world's
 meshes (its GLB layers, converted once to OBJ under `$DORAWARE_CACHE_DIR/helios/`), its street
-furniture (the collision footprints as prisms: trunks, poles, fences, block walls, hedges, benches), its
+furniture (the collision footprints as prisms: trunks, fences, block walls, hedges, benches; the poles
+at their real heights with the street lights' arms and lamps and the signal heads as boxes), its
 trees' crowns (leaves scattered in an ellipsoid of the GUI's crown size: beams pass through the gaps,
 some come back from inside; about 25,400 returns per revolution with them) and, per revolution
 (10 Hz, each a HELIOS++ survey of its own), the recorded ground truth objects as boxes at their poses;
@@ -952,7 +953,7 @@ returns per revolution, 95 % of the points on moving and standing vehicles, cycl
 within 5 cm of their ground truth box (the rest: the scanner's 3 cm range noise); 1 s of driving in
 about 11 s on 4 workers. HELIOS++'s own moving objects (`dmotion`) were tried and not used: their
 motion started about 2 s ahead of the scan, and that scene was ten times slower. Not in its scene yet:
-the furniture's parts above their footprints (lamp arms, signal heads, sign boards), the ego's body.
+sign boards, the ego's body.
 
 All four reach their goal among 100 vehicles and 500 pedestrians without a collision, never crossing a
 stop line on red (T1 waited about 50 s at red lights, T4 25 s; `tests/e2e` runs T2 and T4 and checks
