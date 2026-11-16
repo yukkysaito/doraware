@@ -623,7 +623,11 @@ rule that measured roads rising more than 1 m above the DEM keep their heights a
   shares with the one it waits for (seed 7 unchanged; 251 and 353 s on seeds 1 and 11), and the one
   at the stop line before a junction counted as coming into the narrow street after it (seed 7
   unchanged: the bus on the long street sees the other only once it is in the short one and stops
-  just inside its pinch). It needs a reservation of both streets at once. Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
+  just inside its pinch). It needs a reservation of both streets at once; tried as one waiting before
+  the first of two narrow streets in a row (through one junction) while one coming the other way is
+  in or reaches the second first, it made things much worse (standstills over 200 s on 22 seeds,
+  up to 592 s, and overlaps on two): a vehicle held back before a narrow street blocks the junction
+  behind it, and Kamata has such pairs at many junctions. Tried after these rules, each on seeds 0-23, and not kept: a vehicle on the
   movement in a junction yielded to at a mouth however long it stands (locks over 200 s on 17
   seeds); a vehicle locked for 60 s backing up slowly by up to 4 m where its lane behind is free
   (one seed over 200 s instead of four, but the one that backed up and the one it let by met in a
