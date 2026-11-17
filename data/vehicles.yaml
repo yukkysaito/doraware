@@ -1,0 +1,39 @@
+# Vehicle models for the GUI's traffic and ego (`doraware world assets`): realistic models
+# downloaded into $DORAWARE_CACHE_DIR/downloads/vehicles and adapted to the GUI's car model
+# contract (tools/blender/adapt_vehicles.py) into $DORAWARE_CACHE_DIR/models/vehicles_cc; never
+# into the repository. Without them (or without Blender) the GUI uses the generated models
+# (tools/blender/make_vehicles.py). CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+# from Sketchfab via its public Objaverse mirror (https://huggingface.co/datasets/allenai/objaverse);
+# the authors are credited in THIRD_PARTY_NOTICES.md and in the cache's CREDITS.txt. Only CC0 or
+# CC-BY models may be listed here (maintainer decision 2026-11-17); no replicas of real makes,
+# badges removed.
+source: https://huggingface.co/datasets/allenai/objaverse/resolve/main/glbs
+licence: CC-BY-4.0
+models:
+  # kind: shard/uid of the Objaverse GLB, its Sketchfab title and author, and how to adapt it:
+  # paint / glass material names, lamp and wheel regexes (object or material names), drop: removed
+  # objects, keep: one car of a pack, reverse: its front is the other end, split: separate the
+  # faces of these materials first
+  sedan: {uid: 000-084/5c17c582ef9549798f694b660feea42a, title: "Japanese sedan '86", author: DanielZhabotinsky,
+          paint: [Bodycolor], glass: [UCB_GLASS_CLEAN], head: Headlights_glass, brake: "Brakelights_glass|Stoplight",
+          ind: Turnsignals, wheels: "^Wheel_", drop: badge}
+  taxi: {uid: 000-031/e2678da920cc4be68dbc193727919ffb, title: "80s Generic midsize sedan", author: DanielZhabotinsky,
+         paint: [Bodycolor], glass: [UCB_GLASS_CLEAN], head: Headlights_Glass, brake: Stoplights, ind: "Turn_?signal",
+         wheels: "^Wheel_", drop: badge}
+  van: {uid: 000-087/09d718c9cf72401b8534d265a06a803f, title: "Old Chevy van", author: DanielZhabotinsky,
+        paint: [Body], glass: [UCB_GLASS_CLEAN], head: Headlight_glass, brake: Stoplights, ind: Turnsignal,
+        wheels: "^Wheel_", drop: adges}
+  truck: {uid: 000-149/3be03b6a43aa41898c9ca806b8787052, title: "Light Commercial Truck '07", author: DanielZhabotinsky,
+          paint: [], glass: [GLASS], head: "^LIGHTS_LIGHTS_GLASS", brake: "^$", ind: "", wheels: "^wheel_", drop: ""}
+  bus: {uid: 000-090/4ef3179268ee4de8bf12e9f4905bbde9, title: "Public Bus Transportation Vehicle", author: skeban,
+        paint: [], glass: [], split: wheel, head: mat0_headlights, brake: mat0_backlights, ind: "", wheels: mat0_wheel,
+        drop: ""}
+  kei: {uid: 000-102/20f9af9b8a404d5cb022ac6fe87f21f5, title: "Generic passenger car pack", author: comrade1280,
+        keep: "^Compact Body", reverse: true, paint: [], glass: [Glass], head: "^$", brake: "^$", ind: "",
+        wheels: "^Wheel_", drop: ""}
+  minivan: {uid: 000-102/20f9af9b8a404d5cb022ac6fe87f21f5, title: "Generic passenger car pack", author: comrade1280,
+            keep: "^minivan body", reverse: true, paint: [], glass: [Glass], head: "^$", brake: "^$", ind: "",
+            wheels: "^Wheel_", drop: ""}
+  suv: {uid: 000-102/20f9af9b8a404d5cb022ac6fe87f21f5, title: "Generic passenger car pack", author: comrade1280,
+        keep: "^SUV Body", reverse: true, paint: [], glass: [Glass], head: "^$", brake: "^$", ind: "",
+        wheels: "^Wheel_", drop: ""}

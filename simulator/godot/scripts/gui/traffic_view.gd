@@ -476,8 +476,9 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 	return {"wheels": wheels, "brake": brake, "ind_l": ind_l, "ind_r": ind_r, "r": r, "spin": 0.0}
 
 
-## A car, truck or bus from its Blender model (tools/blender/make_vehicles.py): the paint (cars:
-## with panel gaps) in the vehicle's colour, lamps and indicators driven like the generated bodies',
+## A car, truck or bus from its model (tools/blender/make_vehicles.py, or a downloaded one adapted
+## by tools/blender/adapt_vehicles.py): the paint (generated cars: with panel gaps; a downloaded
+## model's ``paint_plain``: plain) in the vehicle's colour, lamps and indicators driven like the generated bodies',
 ## the wheels spinning; {} if the model cannot be loaded.
 func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 	var kind := str(spec.get("kind", "sedan"))
@@ -519,6 +520,8 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 				var mat := mi.mesh.surface_get_material(i)
 				if mat != null and mat.resource_name == "paint":
 					mi.set_surface_override_material(i, paint)
+				elif mat != null and mat.resource_name == "paint_plain":   # a downloaded model: its own panels
+					mi.set_surface_override_material(i, _mat("plain_%s" % paint_c.to_html(), paint_c, 0.3, 0.35, true))
 				elif mat != null and mat.resource_name == "glass":
 					mi.set_surface_override_material(i, CarBody.car_glass())
 			if name.begins_with("lamp_brake"):

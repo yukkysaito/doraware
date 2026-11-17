@@ -47,7 +47,7 @@ simulation uses.
 
 ```bash
 doraware world prepare town          # generate it (~1 s)
-doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models, facade trims and street props if Blender is installed (into the cache), used by the GUI
+doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models (CC-BY downloads, ~60 MB, else generated), facade trims and street props if Blender is installed (into the cache), used by the GUI
 doraware drive town                  # drive among its traffic (spawn points: avenue, downtown, side_street, parking_lot)
 doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.pedestrians=600
 ```
@@ -259,6 +259,16 @@ lamps off. The town parking scenarios place their own instead.
   shop fronts, patches and manholes stay procedural on top). Without them it draws its procedural
   surfaces. The camera sensor renders the same. Hedges are covered in small leaf cards (about 6 cm leaves,
   `hedge_leaf.gdshader`, at random tilts) over a dark leafy core (`hedge.gdshader`).
+* **Realistic vehicle models** (optional, `doraware world assets` with Blender): CC-BY 4.0 models
+  listed in `data/vehicles.yaml` (a Japanese sedan '86 and an 80s midsize sedan for the taxis, a van,
+  a light box truck, a city bus, and a compact, a minivan and an SUV from a pack; Sketchfab via its
+  Objaverse mirror) are downloaded into the cache and adapted by `tools/blender/adapt_vehicles.py` to
+  the generated models' contract (facing +X, scaled to the traffic's sizes, the wheels under
+  `wheel_*` spinning about their own centres, the lamps as `lamp_head` / `lamp_brake` / `ind_*`, the
+  paint `paint_plain` that the GUI paints each vehicle's colour, badges removed); the GUI prefers
+  them to the generated ones (the kei truck stays generated). Credits: `THIRD_PARTY_NOTICES.md`, the
+  cache's `models/vehicles_cc/CREDITS.txt`. The pack's three keep their own colours (their lamps
+  and grilles are painted in the colour texture).
 * **Car models** (optional, built by `doraware world assets` when Blender is installed): the
   in-house script `tools/blender/make_vehicles.py` builds the sedan, taxi, kei car and minivan
   (body smoothed from a cage of sections, windows set in behind frames with blacked-out B pillars,

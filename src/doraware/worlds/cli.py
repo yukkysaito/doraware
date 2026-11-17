@@ -71,8 +71,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if a.cmd == "assets":
         from doraware.worlds.textures import (PROP_KINDS, available, build_facades, build_props, build_vehicles,
-                                              definition, fetch, fetch_models, models)
-        n = fetch() + fetch_models() + build_vehicles() + build_facades() + build_props()
+                                              definition, fetch, fetch_models, fetch_vehicle_models, models)
+        n = fetch() + fetch_models() + build_vehicles() + fetch_vehicle_models() + build_facades() + build_props()
         d = definition()
         m = models()
         cars = [k for k in m if k.startswith("car_")]

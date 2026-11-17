@@ -80,6 +80,43 @@ def test_car_models_are_built_with_blender_once_per_script_version(tmp_path, mon
     assert textures.build_vehicles(tmp_path, log=log.append, run=run) == len(textures.VEHICLE_KINDS)  # rebuilt
 
 
+def test_downloaded_vehicle_models_are_adapted_once_and_preferred_with_their_credits(tmp_path, monkeypatch):
+    """data/vehicles.yaml: CC-BY models downloaded once, adapted by tools/blender/adapt_vehicles.py with
+    the traffic's sizes, credited in CREDITS.txt, and offered before the generated models."""
+    import yaml
+    from doraware.simulation.traffic.model import VEHICLE_TYPES
+    spec = yaml.safe_load(textures.VEHICLE_MODELS.read_text())
+    assert spec["licence"] == "CC-BY-4.0" and spec["source"].startswith("https://")
+    urls, runs = [], []
+
+    def get(url):
+        urls.append(url)
+        return b"glTF"
+
+    def run(cmd, **kw):
+        runs.append(cmd)
+        jobs = json.loads(Path(cmd[cmd.index("--") + 1]).read_text())
+        for kind in jobs:
+            (Path(cmd[cmd.index("--") + 2]) / f"{kind}.glb").write_bytes(b"glb")
+    monkeypatch.setattr("shutil.which", lambda exe: None)
+    assert textures.fetch_vehicle_models(tmp_path, log=[].append, run=run, get=get) == 0 and not urls
+    monkeypatch.setattr("shutil.which", lambda exe: "/usr/bin/blender")
+    assert textures.fetch_vehicle_models(tmp_path, log=[].append, run=run, get=get) == len(spec["models"])
+    assert len(urls) == len({m["uid"] for m in spec["models"].values()})        # a pack downloaded once
+    assert runs[0][3] == str(textures.ADAPT_SCRIPT)
+    jobs = json.loads((textures.vehicles_cc_dir(tmp_path) / "spec.json").read_text())
+    dims = {t[0]: (t[2], t[3]) for t in VEHICLE_TYPES}
+    assert all((j["length"], j["width"]) == dims[k] and Path(j["file"]).is_file() for k, j in jobs.items())
+    credits = (textures.vehicles_cc_dir(tmp_path) / "CREDITS.txt").read_text()
+    assert all(m["author"] in credits for m in spec["models"].values()) and "CC-BY-4.0" in credits
+    assert textures.fetch_vehicle_models(tmp_path, log=[].append, run=run, get=get) == 0 and len(runs) == 1
+    cars = textures.models(tmp_path)
+    assert all("vehicles_cc" in cars[f"car_{k}"]["path"] for k in spec["models"])   # preferred
+    (textures.vehicles_dir(tmp_path)).mkdir(parents=True)
+    (textures.vehicles_dir(tmp_path) / "kei_truck.glb").write_bytes(b"glb")
+    assert "vehicles_cc" not in textures.models(tmp_path)["car_kei_truck"]["path"]   # the generated one
+
+
 def test_facade_trims_are_built_with_blender_like_the_cars(tmp_path, monkeypatch):
     runs = []
 

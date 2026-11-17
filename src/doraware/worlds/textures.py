@@ -154,6 +154,63 @@ def build_vehicles(root: Optional[Path] = None, log: Callable[[str], None] = pri
                           "the GUI keeps its generated car bodies", log, blender, run)
 
 
+VEHICLE_MODELS = REPO_ROOT / "data" / "vehicles.yaml"
+ADAPT_SCRIPT = REPO_ROOT / "tools" / "blender" / "adapt_vehicles.py"
+
+
+def vehicles_cc_dir(root: Optional[Path] = None) -> Path:
+    return Path(root or cache_dir()) / "models" / "vehicles_cc"
+
+
+def fetch_vehicle_models(root: Optional[Path] = None, log: Callable[[str], None] = print, blender: str = "blender",
+                         run=None, get: Callable[[str], bytes] = None) -> int:
+    """Download the realistic vehicle models of ``data/vehicles.yaml`` (CC-BY) into the cache and
+    adapt them to the GUI's car model contract (tools/blender/adapt_vehicles.py, in Blender,
+    headless) into ``models/vehicles_cc/<kind>.glb``, with a CREDITS.txt; again only when they are
+    missing or the script or the list changed. Returns how many were built (0 without Blender:
+    the GUI keeps the generated models)."""
+    import hashlib
+    import shutil
+    import subprocess
+    from doraware.simulation.traffic.model import VEHICLE_TYPES
+    spec = yaml.safe_load(VEHICLE_MODELS.read_text(encoding="utf-8"))
+    out = vehicles_cc_dir(root)
+    digest = hashlib.sha256(ADAPT_SCRIPT.read_bytes() + VEHICLE_MODELS.read_bytes()).hexdigest()[:16]
+    stamp = out / "script.sha"
+    kinds = list(spec["models"])
+    if stamp.is_file() and stamp.read_text().strip() == digest and all((out / f"{k}.glb").is_file() for k in kinds):
+        return 0
+    exe = shutil.which(blender)
+    if exe is None:
+        log("  vehicle models: Blender not found, the GUI keeps its generated cars")
+        return 0
+    dl = Path(root or cache_dir()) / "downloads" / "vehicles"
+    dl.mkdir(parents=True, exist_ok=True)
+    dims = {t[0]: (t[2], t[3]) for t in VEHICLE_TYPES}
+    jobs, credits = {}, []
+    for kind, m in spec["models"].items():
+        f = dl / (m["uid"].split("/")[-1] + ".glb")
+        if not f.is_file():
+            tmp = f.with_suffix(".part")
+            tmp.write_bytes((get or _get)(f"{spec['source']}/{m['uid']}.glb"))
+            tmp.rename(f)
+        jobs[kind] = {**{k: v for k, v in m.items() if k not in ("uid", "title", "author")}, "file": str(f),
+                      "length": dims[kind][0], "width": dims[kind][1]}
+        sid = m["uid"].split("/")[-1]
+        credits.append(f'{kind}: This work is based on "{m["title"]}" (https://sketchfab.com/3d-models/{sid}) by '
+                       f'{m["author"]} (https://sketchfab.com/{m["author"]}) licensed under CC-BY-4.0 '
+                       f'(http://creativecommons.org/licenses/by/4.0/); adapted (scaled, re-centred, wheels and '
+                       f'lamps regrouped, badges removed) by doraware.')
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "spec.json").write_text(json.dumps(jobs, indent=1), encoding="utf-8")
+    (run or subprocess.run)([exe, "--background", "--python", str(ADAPT_SCRIPT), "--", str(out / "spec.json"),
+                             str(out)], check=True, capture_output=True)
+    (out / "CREDITS.txt").write_text("\n".join(credits) + "\n", encoding="utf-8")
+    stamp.write_text(digest + "\n")
+    log(f"  vehicle models: {', '.join(kinds)} downloaded and adapted (CC-BY 4.0, see CREDITS.txt)")
+    return len(kinds)
+
+
 def build_facades(root: Optional[Path] = None, log: Callable[[str], None] = print, blender: str = "blender",
                   run=None) -> int:
     """Build the facade trims of the generated town (tools/blender/make_facades.py) as
@@ -180,8 +237,10 @@ def models(root: Optional[Path] = None) -> Dict[str, dict]:
         if (d / "info.json").is_file() and (d / "model.gltf").is_file():
             out[role] = {"path": str((d / "model.gltf").resolve()), "centre": str(spec.get("centre", "")),
                          "exclude": [str(x) for x in spec.get("exclude", [])]}
-    for kind in VEHICLE_KINDS:                         # the passenger cars built with Blender
-        p = vehicles_dir(root) / f"{kind}.glb"
+    for kind in VEHICLE_KINDS:                         # the downloaded models, else the ones built with Blender
+        p = vehicles_cc_dir(root) / f"{kind}.glb"
+        if not p.is_file():
+            p = vehicles_dir(root) / f"{kind}.glb"
         if p.is_file():
             out[f"car_{kind}"] = {"path": str(p.resolve()), "centre": "", "exclude": []}
     for kind in FACADE_KINDS:                          # the facade trims built with Blender
