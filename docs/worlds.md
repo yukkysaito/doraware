@@ -213,7 +213,10 @@ lamps off. The town parking scenarios place their own instead.
   streets, one per lane, 30 m past its start and 35 m before its end (room to stop well back and to
   pass before the junction), 40 m apart, also across the street, 30 m clear of the ego's start and
   of its goal (TR-002 once had its goal inside one); only a few fit the town's short streets (0-1
-  per route with 40 asked, the 31 random routes with 10: one parked car on a route); the traffic, buses and cyclists too, passes them in the oncoming lane, and no
+  per route with 40 asked, the 31 random routes with 10: one parked car on a route; trying the
+  route's lanes first placed none on them either: a spot needs a two-lane street of at least 65 m,
+  20 m clear of the moving traffic, 30 m from the ego and its goal, so `lane_follow`'s passing
+  through the oncoming lane is checked by the road scenario R9); the traffic, buses and cyclists too, passes them in the oncoming lane, and no
   taxi or delivery stops on their lane.
 * **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
   BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
