@@ -120,12 +120,13 @@ void fragment() {
 		float row = fract(iq.y / 0.42);
 		vec2 item = floor(vec2(iq.x / 0.22, iq.y / 0.42));
 		vec3 goods = vec3(hash(item + 1.3), hash(item + 7.1), hash(item + 3.7));
-		goods = mix(vec3(0.55), goods, 0.6) * step(0.15, row) * step(0.3, hash(item + 0.7));
+		goods = mix(room, mix(vec3(0.45), goods, 0.35), 0.75) * step(0.15, row) * step(0.3, hash(item + 0.7));
+		goods *= 0.8 + 0.2 * step(0.5, fract(iq.x / 0.11));                  // (packages, not flat blocks)
 		float shelves = step(0.3, iq.y) * step(iq.y, 2.2);
 		room = mix(room, goods, shelves * 0.85);
 		room = mix(room, vec3(0.2), shelves * (1.0 - step(0.08, row)));          // the shelf boards
 		room += vec3(0.9, 0.88, 0.8) * band(iq.y, 2.75, 2.9, 0.02);           // a light strip under the ceiling
-		glass = mix(room, glass, 0.25);                                       // (some reflection on it)
+		glass = mix(room * 0.8, glass, 0.45);   // (dimmer than the street in daylight, the glass reflecting it)
 	}
 	float recess = 1.0 - 0.45 * band(f.y, top - 0.06, top, 0.01);       // the lintel's shadow on the glass
 
