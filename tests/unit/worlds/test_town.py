@@ -523,6 +523,9 @@ def test_the_outskirts_surround_the_town_out_of_reach():
     for r in rows:
         fp = shapely.Polygon(r["points"])
         assert not fp.intersects(town) and town.distance(fp) < COLLIDE
+    fps = [shapely.Polygon(r["points"]) for r in rows]                 # no two in each other (coplanar walls
+    tree = shapely.STRtree(fps)                                         # and roofs flickered: z-fighting)
+    assert not any(fps[i].intersection(fps[j]).area > 0.5 for i in range(len(fps)) for j in tree.query(fps[i]) if j > i)
     pts = np.concatenate([p for parts in houses.parts.values() for p, *_ in parts])
     assert np.all(np.maximum(np.abs(pts[:, 0]), np.abs(pts[:, 1])) > 258.0 - 1e-6)        # all out of the town
     assert np.all(np.maximum(np.abs(pts[:, 0]), np.abs(pts[:, 1])) < 258.0 + REACH + 1e-6)

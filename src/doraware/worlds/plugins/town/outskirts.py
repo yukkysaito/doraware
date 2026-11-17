@@ -59,15 +59,22 @@ def outskirts(bounds: Tuple[float, float, float, float], seed: int, mesh: Builde
         d = town.distance(blk)
         urban = d < 120.0 or rng.random() < 0.25
         depth, width = ((14.0, 20.0), (12.0, 26.0)) if urban else ((9.0, 12.0), (8.0, 12.0))
+        placed: List[shapely.Polygon] = []
         for fp in _rows(blk, rng, depth, width, 1.5, 2.0):
             if urban:
                 floors = rng.randint(3, 9) if rng.random() > 0.08 else rng.randint(12, 24)
                 height = floors * 3.3
-                wall = facade_material(rng.choice(URBAN), rng.randrange(WINDOWS - 1))
-                houses.prism(wall, "roof_flat", fp, 0.0, height, grid=BAY)
+                wall, roof = facade_material(rng.choice(URBAN), rng.randrange(WINDOWS - 1)), "roof_flat"
             else:
                 height = rng.choice([5.8, 6.0, 8.6])
-                houses.prism(f"wall_{rng.choice(HOUSES)}", rng.choice(["roof_tile_roof", "roof_flat"]), fp, 0.0, height)
+                wall, roof = f"wall_{rng.choice(HOUSES)}", rng.choice(["roof_tile_roof", "roof_flat"])
+            if any(fp.intersection(q).area > 0.5 for q in placed):
+                continue                          # (rows along a small block's sides meet at its corners:
+            placed.append(fp)                     # one building there, not two in each other, flickering)
+            if urban:
+                houses.prism(wall, roof, fp, 0.0, height, grid=BAY)
+            else:
+                houses.prism(wall, roof, fp, 0.0, height)
             if town.distance(fp) < COLLIDE:
                 footprints.append({"id": f"outskirts_{len(footprints)}", "kind": "building",
                                    "points": [list(c) for c in fp.exterior.coords[:-1]], "base": 0.0, "top": height})

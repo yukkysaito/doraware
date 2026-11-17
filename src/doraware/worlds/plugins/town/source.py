@@ -110,9 +110,10 @@ class TownSource:
         parking = [b.lot for b in layout.blocks if b.kind == "parking"]
         lot = parking[0] if parking else None
         roads = Builder()
-        roads.flat("road_carriageway", unary_union([layout.carriageway, layout.driveways]), 0.0)
-        if lot is not None:
-            roads.flat("road_parking", lot, 0.0)
+        carriageway = unary_union([layout.carriageway, layout.driveways])
+        roads.flat("road_carriageway", carriageway, 0.0)
+        if lot is not None:                               # (not under the driveway: one surface each)
+            roads.flat("road_parking", lot.difference(carriageway), 0.0)
         drivable = unary_union([layout.carriageway, layout.driveways] + parking)
         paint = markings(net, lot)
         roads.flat("marking_white", paint["white"].intersection(drivable), MARK_Z)

@@ -745,6 +745,7 @@ const FACADE_BAY := 3.0        # [m] buildings.BAY (facade.gdshader's bay)
 const FACADE_STOREY := 3.2     # [m] buildings.STOREY
 const FACADE_RANGE := 180.0    # [m]
 const FACADE_CHUNK := 60.0     # [m]
+const FACADE_LIFT := 0.004     # [m] off the wall: a trim's faces in the wall's plane flickered against it
 
 
 func _build_facades(rows: Array, models: Dictionary) -> void:
@@ -788,7 +789,8 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 			if y + e.x < bottom - 0.2 or y + e.y > top + 0.02:
 				continue                     # the trim would stand off the wall
 			for k in int(r[8]):
-				var o := a + d * (float(r[7]) + (k + 0.5) * FACADE_BAY) + Vector3(0.0, y, 0.0)
+				var o := a + d * (float(r[7]) + (k + 0.5) * FACADE_BAY) + Vector3(0.0, y, 0.0) \
+					+ basis.z * FACADE_LIFT
 				var key := "%s/%d/%d" % [kind, int(floor(o.x / FACADE_CHUNK)), int(floor(o.z / FACADE_CHUNK))]
 				if not chunks.has(key):
 					chunks[key] = [kind, [], []]
