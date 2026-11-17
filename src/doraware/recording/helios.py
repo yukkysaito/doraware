@@ -10,7 +10,7 @@ writes ``<out>/<run name>/lidar_helios/<t>.npz`` per revolution (one per 0.1 s):
 in the sensor frame (x forward, y left, z up; each return in the sensor's pose when it was
 fired: a real rotating LiDAR's motion distortion), ``ring`` uint8 (the channel, 0 = lowest),
 ``label`` uint8 (``PointLabel``), ``object_id`` int64 (the ground truth object hit, 0: the
-world), ``intensity`` float32, ``return_number`` / ``returns`` uint8, ``t`` float32 (its time
+world, -1: the ego's own body), ``intensity`` float32, ``return_number`` / ``returns`` uint8, ``t`` float32 (its time
 from the scan's start [s]) and ``sensor_pose`` (x, y, z, yaw in the map frame at the start), and
 ``lidar_helios.json`` (scanner, mount, frames, the HELIOS++ version's terms).
 
@@ -22,7 +22,8 @@ crown size, so beams pass through the gaps; STATIC) and, per revolution, the rec
 revolution's middle (each revolution is a HELIOS++ survey of its own, with the ego's recorded
 trajectory: exact object poses without HELIOS++'s dynamic motions). The sensor sits at the run's
 ``simulation.sensors.lidar.mount``. The poles stand at their real heights with the street lights'
-arms and lamps and the signal heads (boxes). Not in the scene: the ego's own body, sign boards. HELIOS++ is GPL-3.0-or-later / LGPL-3.0-or-later and not part of
+arms and lamps and the signal heads (boxes), and the ego's own body (a box of its size: it hides
+what lies under the sensor's lower beams, as on a real car). Not in the scene: sign boards. HELIOS++ is GPL-3.0-or-later / LGPL-3.0-or-later and not part of
 doraware: install it in an environment of its own (``conda create -n helios -c conda-forge
 helios``) and pass its Python; it runs ``recording/helios_runner.py`` there as a separate process.
 """
@@ -45,6 +46,7 @@ from doraware.interfaces.sensing import PointLabel
 from doraware.recording.replay import read_topics
 
 FRAME = 0.1                 # [s] one revolution (10 Hz)
+EGO_PART = 999              # the ego body's part id (its returns: object id -1)
 REACH = 120.0               # [m] objects further from the ego than this are left out of a revolution's scene
 SCANNERS = {"vlp16": "vlp16", "hdl64": "velodyne_hdl-64e"}      # name -> pyhelios data/scanners_tls.xml id
 PULSE_HZ = {"vlp16": 18750, "hdl64": 20833}                     # per channel (the sensors' firing rates)
@@ -216,13 +218,20 @@ class Track:
         self.y = p[:, 1] + mx * np.sin(yaw) + my * np.cos(yaw)
         self.z = zs + mz
         self.yaw = yaw
+        self.mount = (mx, my, mz)
+
+    def base_at(self, t):
+        """base_link (map x, y, ground z, yaw) at ``t``."""
+        x, y, z, yaw = self.at(t)
+        mx, my, mz = self.mount
+        return x - mx * math.cos(yaw) + my * math.sin(yaw), y - mx * math.sin(yaw) - my * math.cos(yaw), z - mz, yaw
 
     def at(self, t):
         return tuple(np.interp(t, self.t, a) for a in (self.x, self.y, self.z, self.yaw))
 
 
 def write_inputs(work: Path, track: Track, objects: Sequence[PerceivedObjects], statics: List[Tuple[Path, int]],
-                 scanner: str, t0: float, t1: float, data: str = "data") -> List[Dict]:
+                 scanner: str, t0: float, t1: float, data: str = "data", ego: Optional[Dict] = None) -> List[Dict]:
     """Per revolution from t0: a scene (the world and the objects' boxes at its middle), a survey
     (the scanner along the ego's trajectory for FRAME, its head going on from the last one) and
     what each part id is. Returns the frames: start time, part id -> (label, object id)."""
@@ -257,6 +266,14 @@ def write_inputs(work: Path, track: Track, objects: Sequence[PerceivedObjects], 
                 lab = PointLabel.PEDESTRIAN if cls == ObjectClass.PEDESTRIAN else \
                     PointLabel.VEHICLE if cls in VEHICLES else PointLabel.OBSTACLE
                 ids[pid] = (int(lab), int(o.object_id[k]))
+        if ego is not None:                                # the ego's own body (it hides what is under
+            bx, by, bz, byaw = track.base_at(a + FRAME / 2)   # the sensor's lower beams: object id -1)
+            cx, cy = ego["centre"]
+            obj = work / f"f{f:05d}_ego.obj"
+            box_obj(obj, bx + cx * math.cos(byaw) - cy * math.sin(byaw), by + cx * math.sin(byaw) + cy * math.cos(byaw),
+                    bz + ego["height"] / 2.0, byaw, ego["length"], ego["width"], ego["height"])
+            parts.append(_part(EGO_PART, obj))
+            ids[EGO_PART] = (int(PointLabel.VEHICLE), -1)
         (work / f"scene_{f:05d}.xml").write_text(
             f'<?xml version="1.0" encoding="UTF-8"?>\n<document><scene id="s" name="s">\n{static_parts}\n'
             + "\n".join(parts) + "\n</scene></document>\n")
@@ -326,12 +343,18 @@ def export_helios(run_dir: Path, out: Path, python: str, scanner: str = "vlp16",
     t0 = track.t[0] if start is None else float(start)
     t1 = track.t[-1] if end is None else min(float(end), track.t[-1])
     statics = world_objs(world_dir, manifest, cache_dir() / "helios" / world)
+    import dataclasses
+    from doraware.interfaces import VehicleParameters
+    names = {f.name for f in dataclasses.fields(VehicleParameters)}
+    vp = dataclasses.replace(VehicleParameters(), **{k: v for k, v in (cfg.get("vehicle") or {}).items() if k in names})
+    ego = {"centre": vp.footprint_center, "length": vp.vehicle_length, "width": vp.vehicle_width,
+           "height": vp.vehicle_height}
     dest = (out / run_dir.name).resolve()
     work = dest / "helios_work"
     runner = Path(__file__).with_name("helios_runner.py")
     data = subprocess.run([python, str(runner), "--data-dir"], check=True, capture_output=True,
                           text=True).stdout.strip()
-    frames = write_inputs(work, track, objects, statics, scanner, t0, t1, data)
+    frames = write_inputs(work, track, objects, statics, scanner, t0, t1, data, ego)
     elevations = channel_elevations(Path(data, "scanners_tls.xml").read_text(encoding="utf-8"), SCANNERS[scanner])
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)

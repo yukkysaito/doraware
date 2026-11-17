@@ -978,7 +978,7 @@ returns per revolution, 95 % of the points on moving and standing vehicles, cycl
 within 5 cm of their ground truth box (the rest: the scanner's 3 cm range noise); 1 s of driving in
 about 11 s on 4 workers. HELIOS++'s own moving objects (`dmotion`) were tried and not used: their
 motion started about 2 s ahead of the scan, and that scene was ten times slower. Not in its scene yet:
-sign boards, the ego's body.
+sign boards (the ego's own body is there, a box of its size: its returns have object id -1).
 
 All four reach their goal among 100 vehicles and 500 pedestrians without a collision, never crossing a
 stop line on red (T1 waited about 50 s at red lights, T4 25 s; `tests/e2e` runs T2 and T4 and checks

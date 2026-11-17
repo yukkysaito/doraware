@@ -185,3 +185,16 @@ def test_poles_stand_at_their_heights_and_carry_lamps_and_signal_heads():
     head = p[16:24]
     assert head[:, 2].min() == pytest.approx(5.2) and head[:, 1].max() - head[:, 1].min() == pytest.approx(1.25)
     assert p[32:40, 2].min() == pytest.approx(2.4)                              # the pedestrian head
+
+
+def test_the_ego_body_stands_in_each_revolution_where_the_car_is(tmp_path):
+    states = [_state(t, 2.0 * t, 0.0, 0.0) for t in np.arange(0.0, 1.01, 0.02)]
+    track = H.Track(states, [1.4, 0.0, 1.9])
+    assert track.base_at(0.5) == pytest.approx((1.0, 0.0, 0.0, 0.0))
+    ego = {"centre": (1.35, 0.0), "length": 4.7, "width": 1.8, "height": 1.5}
+    frames = H.write_inputs(tmp_path / "w", track, [], [], "vlp16", 0.2, 0.3, "/d", ego)
+    assert frames[0]["ids"][H.EGO_PART] == (int(PointLabel.VEHICLE), -1)
+    v = np.array([list(map(float, ln.split()[1:])) for ln in (tmp_path / "w" / "f00000_ego.obj").read_text().splitlines()
+                  if ln.startswith("v ")])
+    assert v.mean(axis=0) == pytest.approx([2.0 * 0.25 + 1.35, 0.0, 0.75], abs=1e-6)          # at 0.25 s
+    assert v[:, 2].max() == pytest.approx(1.5) and "f00000_ego.obj" in (tmp_path / "w" / "scene_00000.xml").read_text()
