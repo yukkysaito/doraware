@@ -202,6 +202,7 @@ def adapt(kind, spec, out):
         piv.rotation_euler = (math.pi / 2, 0.0, 0.0)          # its local Z (glTF Y) along the axle
         bpy.context.view_layer.update()
         for o in group:                                         # its origin at the wheel's centre (it
+            o.name = "part_" + o.name                           # (only the pivots' names start wheel_)
             o.data.transform(Matrix.Translation(-piv.location))  # spins about it, not about the car's)
             o.location = piv.location
             bpy.context.view_layer.update()

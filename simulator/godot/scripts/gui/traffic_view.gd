@@ -555,7 +555,7 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 				out.ind_l.append(mi)
 			elif name.begins_with("ind_right"):
 				out.ind_r.append(mi)
-		if name.begins_with("wheel_") and n is Node3D:
+		if name.begins_with("wheel_") and n is Node3D and (n as Node3D).position.y > 0.1:   # (a wheel's pivot)
 			out.wheels.append(n)
 			out.bases.append((n as Node3D).basis)        # (the axle is the node's local Y: a glTF cylinder)
 			out.r = (n as Node3D).position.y
