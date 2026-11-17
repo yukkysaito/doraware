@@ -31,7 +31,7 @@ def matches(o, rx):
     if not rx:
         return False
     names = [o.name] + [s.material.name for s in o.material_slots if s.material]
-    return any(re.search(rx, n, re.I) for n in names)
+    return any(n and re.search(rx, n, re.I) for n in names)        # ("" never matches: none)
 
 
 def world_bbox(objs):
@@ -112,13 +112,24 @@ def adapt(kind, spec, out):
     if spec.get("split"):
         split_by_material(spec["split"])
     if spec.get("keep"):                                        # one car of a pack: its body and the
-        body = [o for o in objects() if re.search(spec["keep"], o.name, re.I)]     # wheels under it
-        lo, hi = world_bbox(body)
+        import numpy as np                                      # wheels under it (in the body's own
+        body = [o for o in objects() if re.search(spec["keep"], o.name, re.I)]   # frame: the pack's cars
+        pts = []                                                # stand at angles, close together)
+        for o in body:
+            co = np.empty(len(o.data.vertices) * 3)
+            o.data.vertices.foreach_get("co", co)
+            pts.append(co.reshape(-1, 3)[:, :2])
+        xy = np.concatenate(pts)
+        mid = xy.mean(axis=0)
+        w, vecs = np.linalg.eigh(np.cov((xy - mid).T))
+        uv = (xy - mid) @ vecs                                  # (columns: minor, major axis)
+        half = np.abs(uv).max(axis=0)
         for o in objects():
             if o in body:
                 continue
             c = centre(o)
-            inside = lo.x - 0.3 < c.x < hi.x + 0.3 and lo.y - 0.3 < c.y < hi.y + 0.3
+            q = (np.array([c.x, c.y]) - mid) @ vecs
+            inside = abs(q[0]) <= half[0] * 1.05 and abs(q[1]) <= half[1] * 1.02
             if not (inside and matches(o, spec["wheels"])):
                 bpy.data.objects.remove(o, do_unlink=True)
     for o in objects():
@@ -147,7 +158,7 @@ def adapt(kind, spec, out):
     for o in objects():
         o.data.transform(rot_back)
     c = sum((rot @ centre(o) for o in heads), Vector()) / max(len(heads), 1)
-    if (heads and c.x < mid) != bool(spec.get("reverse")):
+    if bool(heads and c.x < mid) != bool(spec.get("reverse")):    # (bool: [] != False is True)
         rot = Matrix.Rotation(turn + math.pi, 4, "Z")
     for o in objects():
         o.data.transform(rot)

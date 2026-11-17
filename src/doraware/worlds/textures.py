@@ -211,6 +211,80 @@ def fetch_vehicle_models(root: Optional[Path] = None, log: Callable[[str], None]
     return len(kinds)
 
 
+PEOPLE = REPO_ROOT / "data" / "people.yaml"
+PEOPLE_SCRIPT = REPO_ROOT / "tools" / "blender" / "adapt_people.py"
+
+
+def people_dir(root: Optional[Path] = None) -> Path:
+    return Path(root or cache_dir()) / "models" / "people"
+
+
+def person_name(avatar: str) -> str:
+    """``Adults/Female_Adult_01`` -> ``female_adult_01``."""
+    return avatar.split("/")[-1].lower()
+
+
+def fetch_people(root: Optional[Path] = None, log: Callable[[str], None] = print, blender: str = "blender",
+                 run=None, get: Callable[[str], bytes] = None) -> int:
+    """Download the people of ``data/people.yaml`` (Microsoft Rocketbox avatars and clips, MIT) and
+    adapt them for the GUI (tools/blender/adapt_people.py, in Blender, headless) into
+    ``models/people/<name>.glb``; the large source textures are deleted afterwards. Again only when
+    one is missing or the script or the list changed. Returns how many were built (0 without
+    Blender: the GUI keeps its generated people)."""
+    import hashlib
+    import shutil
+    import subprocess
+    spec = yaml.safe_load(PEOPLE.read_text(encoding="utf-8"))
+    out = people_dir(root)
+    digest = hashlib.sha256(PEOPLE_SCRIPT.read_bytes() + PEOPLE.read_bytes()).hexdigest()[:16]
+    stamp = out / "script.sha"
+    names = {a: person_name(a) for a in spec["avatars"]}
+    if stamp.is_file() and stamp.read_text().strip() == digest and all((out / f"{n}.glb").is_file()
+                                                                       for n in names.values()):
+        return 0
+    exe = shutil.which(blender)
+    if exe is None:
+        log("  people: Blender not found, the GUI keeps its generated people")
+        return 0
+    fetch_ = get or _get
+    files = [x["path"] for x in json.loads(fetch_(spec["tree"]))["tree"]]
+    dl = Path(root or cache_dir()) / "downloads" / "rocketbox"
+
+    def download(path: str) -> Path:
+        f = dl / path
+        if not f.is_file():
+            f.parent.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(f.suffix + ".part")
+            tmp.write_bytes(fetch_(f"{spec['repo']}/{path}"))
+            tmp.rename(f)
+        return f
+    anims = {sex: {role: str(download(f"Assets/Animations/{clip}.max.fbx")) for role, clip in clips.items()}
+             for sex, clips in spec["animations"].items()}
+    jobs = {}
+    for avatar, sex in spec["avatars"].items():
+        base = f"Assets/Avatars/{avatar}"
+        fbx = download(f"{base}/Export/{avatar.split('/')[-1]}.fbx")
+        for path in files:
+            if path.startswith(f"{base}/Textures/") and path.endswith("_color.tga"):
+                download(path)
+        jobs[names[avatar]] = {"fbx": str(fbx), "textures": str(dl / base / "Textures"), "anims": anims[sex]}
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "spec.json").write_text(json.dumps(jobs, indent=1), encoding="utf-8")
+    (run or subprocess.run)([exe, "--background", "--python", str(PEOPLE_SCRIPT), "--", str(out / "spec.json"),
+                             str(out)], check=True, capture_output=True)
+    for avatar in spec["avatars"]:                     # the 12 MB source textures are not needed any more
+        shutil.rmtree(dl / f"Assets/Avatars/{avatar}/Textures", ignore_errors=True)
+    meta = {names[a]: {"sex": sex, "child": a.startswith("Children/")} for a, sex in spec["avatars"].items()}
+    (out / "people.json").write_text(json.dumps(meta, indent=1), encoding="utf-8")
+    (out / "CREDITS.txt").write_text(
+        "Microsoft Rocketbox avatars and animations (https://github.com/microsoft/Microsoft-Rocketbox), "
+        "MIT License, Copyright (c) 2020 Microsoft; adapted (animations baked on, textures scaled) by doraware.\n",
+        encoding="utf-8")
+    stamp.write_text(digest + "\n")
+    log(f"  people: {len(jobs)} Rocketbox avatars downloaded and adapted (MIT, see CREDITS.txt)")
+    return len(jobs)
+
+
 def build_facades(root: Optional[Path] = None, log: Callable[[str], None] = print, blender: str = "blender",
                   run=None) -> int:
     """Build the facade trims of the generated town (tools/blender/make_facades.py) as
@@ -243,6 +317,13 @@ def models(root: Optional[Path] = None) -> Dict[str, dict]:
             p = vehicles_dir(root) / f"{kind}.glb"
         if p.is_file():
             out[f"car_{kind}"] = {"path": str(p.resolve()), "centre": "", "exclude": []}
+    meta = people_dir(root) / "people.json"            # the downloaded people (Rocketbox)
+    if meta.is_file():
+        for name, m in json.loads(meta.read_text(encoding="utf-8")).items():
+            p = people_dir(root) / f"{name}.glb"
+            if p.is_file():
+                out[f"person_{name}"] = {"path": str(p.resolve()), "centre": "", "exclude": [],
+                                         "sex": m["sex"], "child": bool(m["child"])}
     for kind in FACADE_KINDS:                          # the facade trims built with Blender
         p = facades_dir(root) / f"{kind}.glb"
         if p.is_file():

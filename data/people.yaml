@@ -1,0 +1,40 @@
+# People for the GUI's pedestrians (`doraware world assets`, with Blender): Microsoft Rocketbox
+# avatars (https://github.com/microsoft/Microsoft-Rocketbox, MIT licence, (c) 2020 Microsoft),
+# downloaded into $DORAWARE_CACHE_DIR/downloads/rocketbox and adapted (tools/blender/adapt_people.py:
+# the animations below baked onto each avatar, textures at 1024 px) into
+# $DORAWARE_CACHE_DIR/models/people; never into the repository. Without them the GUI draws its
+# generated people (gui/human.gd). MIT allowed for these by the maintainer (2026-11-17).
+repo: https://raw.githubusercontent.com/microsoft/Microsoft-Rocketbox/master
+tree: https://api.github.com/repos/microsoft/Microsoft-Rocketbox/git/trees/master?recursive=1
+licence: MIT
+# everyday clothes (a Japanese street): sex f / m, child
+avatars:
+  Adults/Female_Adult_01: f
+  Adults/Female_Adult_02: f
+  Adults/Female_Adult_03: f
+  Adults/Female_Adult_04: f
+  Adults/Female_Adult_05: f
+  Adults/Female_Adult_07: f
+  Adults/Female_Adult_08: f
+  Adults/Female_Adult_09: f
+  Adults/Female_Adult_11: f
+  Adults/Female_Adult_12: f
+  Adults/Male_Adult_02: m
+  Adults/Male_Adult_03: m
+  Adults/Male_Adult_04: m
+  Adults/Male_Adult_05: m
+  Adults/Male_Adult_06: m
+  Adults/Male_Adult_07: m
+  Adults/Male_Adult_08: m
+  Adults/Male_Adult_09: m
+  Adults/Male_Adult_10: m
+  Adults/Male_Adult_11: m
+  Children/Female_Child_01: f
+  Children/Male_Child_01: m
+  Children/Male_Child_02: m
+# the clips per sex (Assets/Animations; walking with the motion extracted: in place)
+animations:
+  f: {walk: all_animations_max_motextr_xy/f_walk_neutral_01, idle: all_animations_max_motextr_static/f_idle_neutral_01,
+      phone: all_animations_max_motextr_static/f_cell_phone_textmessage}
+  m: {walk: all_animations_max_motextr_xy/m_walk_neutral_01, idle: all_animations_max_motextr_static/m_idle_neutral_01,
+      phone: all_animations_max_motextr_static/m_cell_phone_textmessage}

@@ -24,16 +24,16 @@ models:
         paint: [Body], glass: [UCB_GLASS_CLEAN], head: Headlight_glass, brake: Stoplights, ind: Turnsignal,
         wheels: "^Wheel_", drop: adges}
   truck: {uid: 000-149/3be03b6a43aa41898c9ca806b8787052, title: "Light Commercial Truck '07", author: DanielZhabotinsky,
-          paint: [], glass: [GLASS], head: "^LIGHTS_LIGHTS_GLASS", brake: "^$", ind: "", wheels: "^wheel_", drop: ""}
+          paint: [], glass: [GLASS], head: "^LIGHTS_LIGHTS_GLASS", brake: "", ind: "", wheels: "^wheel_", drop: ""}
   bus: {uid: 000-090/4ef3179268ee4de8bf12e9f4905bbde9, title: "Public Bus Transportation Vehicle", author: skeban,
         paint: [], glass: [], split: wheel, head: mat0_headlights, brake: mat0_backlights, ind: "", wheels: mat0_wheel,
         drop: ""}
   kei: {uid: 000-102/20f9af9b8a404d5cb022ac6fe87f21f5, title: "Generic passenger car pack", author: comrade1280,
-        keep: "^Compact Body", reverse: true, paint: [], glass: [Glass], head: "^$", brake: "^$", ind: "",
+        keep: "^Compact Body", paint: [], glass: [Glass], head: "", brake: "", ind: "",
         wheels: "^Wheel_", drop: ""}
   minivan: {uid: 000-102/20f9af9b8a404d5cb022ac6fe87f21f5, title: "Generic passenger car pack", author: comrade1280,
-            keep: "^minivan body", reverse: true, paint: [], glass: [Glass], head: "^$", brake: "^$", ind: "",
+            keep: "^minivan body", paint: [], glass: [Glass], head: "", brake: "", ind: "",
             wheels: "^Wheel_", drop: ""}
   suv: {uid: 000-102/20f9af9b8a404d5cb022ac6fe87f21f5, title: "Generic passenger car pack", author: comrade1280,
-        keep: "^SUV Body", reverse: true, paint: [], glass: [Glass], head: "^$", brake: "^$", ind: "",
+        keep: "^SUV Body", reverse: true, paint: [], glass: [Glass], head: "", brake: "", ind: "",
         wheels: "^Wheel_", drop: ""}

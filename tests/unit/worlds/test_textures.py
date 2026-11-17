@@ -117,6 +117,41 @@ def test_downloaded_vehicle_models_are_adapted_once_and_preferred_with_their_cre
     assert "vehicles_cc" not in textures.models(tmp_path)["car_kei_truck"]["path"]   # the generated one
 
 
+def test_people_are_downloaded_adapted_and_offered_with_sex_and_age(tmp_path, monkeypatch):
+    """data/people.yaml: Rocketbox avatars (MIT) and their clips downloaded, adapted by
+    tools/blender/adapt_people.py, the big source textures removed, offered as person_<name>."""
+    import yaml
+    spec = yaml.safe_load(textures.PEOPLE.read_text())
+    assert spec["licence"] == "MIT"
+    tree = [f"Assets/Avatars/{a}/Textures/x_{k}_color.tga" for a in spec["avatars"] for k in ("body", "head")]
+    urls, runs = [], []
+
+    def get(url):
+        urls.append(url)
+        return json.dumps({"tree": [{"path": p} for p in tree]}).encode() if url == spec["tree"] else b"bin"
+
+    def run(cmd, **kw):
+        runs.append(cmd)
+        jobs = json.loads(Path(cmd[cmd.index("--") + 1]).read_text())
+        for name, job in jobs.items():
+            assert set(job["anims"]) == {"walk", "idle", "phone"} and Path(job["fbx"]).is_file()
+            (Path(cmd[cmd.index("--") + 2]) / f"{name}.glb").write_bytes(b"glb")
+    monkeypatch.setattr("shutil.which", lambda exe: "/usr/bin/blender")
+    assert textures.fetch_people(tmp_path, log=[].append, run=run, get=get) == len(spec["avatars"])
+    assert runs[0][3] == str(textures.PEOPLE_SCRIPT)
+    tex = [u for u in urls if u.endswith("_color.tga")]
+    assert len(tex) == 2 * len(spec["avatars"])                                   # the colour maps only
+    assert not any((tmp_path / "downloads" / "rocketbox" / f"Assets/Avatars/{a}/Textures").exists()
+                   for a in spec["avatars"])                                     # removed after the build
+    people = {r: m for r, m in textures.models(tmp_path).items() if r.startswith("person_")}
+    assert len(people) == len(spec["avatars"])
+    kids = {r for r, m in people.items() if m["child"]}
+    assert kids == {f"person_{textures.person_name(a)}" for a in spec["avatars"] if a.startswith("Children/")}
+    assert all(m["sex"] in ("f", "m") for m in people.values())
+    assert textures.fetch_people(tmp_path, log=[].append, run=run, get=get) == 0 and len(runs) == 1   # cached
+    assert "MIT" in (textures.people_dir(tmp_path) / "CREDITS.txt").read_text()
+
+
 def test_facade_trims_are_built_with_blender_like_the_cars(tmp_path, monkeypatch):
     runs = []
 

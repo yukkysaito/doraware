@@ -269,6 +269,18 @@ lamps off. The town parking scenarios place their own instead.
   them to the generated ones (the kei truck stays generated). Credits: `THIRD_PARTY_NOTICES.md`, the
   cache's `models/vehicles_cc/CREDITS.txt`. The pack's three keep their own colours (their lamps
   and grilles are painted in the colour texture).
+* **Realistic people** (optional, `doraware world assets` with Blender): 20 adults and 3 children of
+  Microsoft's Rocketbox avatars (MIT, everyday clothes; `data/people.yaml`) with their in-place
+  walking, idle and texting animations baked onto each (`tools/blender/adapt_people.py`, the clips'
+  rig rests in another pose, so each bone follows the clip's world rotation) into
+  `$DORAWARE_CACHE_DIR/models/people` (about 120 MB; the 12 MB source textures are deleted after the
+  build). The GUI draws every walking pedestrian as one of them (by its look, a child by its
+  height), scaled to its height: the walk clip at the person's speed (`WALK_CLIP_SPEED`), idle when
+  standing, texting when it looks at its phone, frozen beyond `ANIMATE_DIST`; school satchels,
+  umbrellas and couriers' parcels on its bones. Not with them yet: walking hand in hand (pairs walk
+  side by side) and a courier's carrying pose; without the download the GUI draws its generated
+  people (gui/human.gd), which have both. Credits:
+  `THIRD_PARTY_NOTICES.md`.
 * **Car models** (optional, built by `doraware world assets` when Blender is installed): the
   in-house script `tools/blender/make_vehicles.py` builds the sedan, taxi, kei car and minivan
   (body smoothed from a cage of sections, windows set in behind frames with blacked-out B pillars,

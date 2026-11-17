@@ -36,6 +36,7 @@ var _mats := {}
 var _blink := 0.0
 var night := false                 # brighter headlights
 var rain := false                  # most pedestrians under an umbrella
+const WALK_CLIP_SPEED := 1.25      # [m/s] the downloaded people's walking clip at its own pace (scale 1)
 const ANIMATE_DIST := 50.0         # [m] pedestrians farther from the viewing camera are not re-posed
 
 
@@ -117,6 +118,18 @@ func _process(delta: float) -> void:
 		if not p.body.visible:
 			continue
 		var speed := float(prow[j][3])
+		if p.has("anim"):                                   # a downloaded person: its clips
+			var ap: AnimationPlayer = p.anim
+			var act := int(prow[j][5]) if prow[j].size() > 5 else 0
+			var want := "phone" if act == 1 else ("idle" if speed < 0.05 else "walk")
+			if ap.current_animation != want:
+				ap.play(want, 0.3)
+			var near := cam == null or cam.global_position.distance_squared_to(p.body.global_position) \
+				< ANIMATE_DIST * ANIMATE_DIST
+			ap.speed_scale = 0.0 if not near else (speed / (WALK_CLIP_SPEED * float(p.scale)) if want == "walk" else 1.0)
+			p.phone.visible = act == 1
+			p.parcel.visible = act == 3
+			continue
 		var amp := clampf(speed / 1.3, 0.0, 1.0)
 		p.amp = lerpf(p.amp, amp, clampf(delta * 6.0, 0.0, 1.0))
 		if p.get("bike", false):                          # pedal (a crank turn per 4.5 m) and roll the wheels
@@ -656,6 +669,9 @@ func _mi(parent: Node3D, mesh: Mesh, mat: Material, xf := Transform3D()) -> Mesh
 func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 	if bool(spec.get("bike", false)):
 		return _cyclist(body, spec)
+	var downloaded := _person_model(body, spec)
+	if not downloaded.is_empty():
+		return downloaded
 	var look := int(spec.get("look", 0))
 	var h := float(spec.get("height", 1.7))
 	var s := h / 1.72
@@ -720,6 +736,88 @@ func _person(body: Node3D, spec: Dictionary) -> Dictionary:
 		Transform3D(Basis(), Vector3(0.3, -0.12, 0.0)))
 	parcel.visible = false
 	return {"skeleton": sk, "body": root, "phone": phone, "parcel": parcel, "phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 0.75 * s,
+		"lift": 0.0, "scale": s}
+
+
+## A pedestrian as a downloaded person (a Rocketbox avatar, `doraware world assets`: people_dir; its
+## clips walk / idle / phone, tools/blender/adapt_people.py), chosen by its look among the adults or
+## the children, scaled to its height, turned to face +X; {} without such models.
+func _person_model(body: Node3D, spec: Dictionary) -> Dictionary:
+	var h := float(spec.get("height", 1.7))
+	var child := h < CHILD_HEIGHT
+	var roles := []
+	for role in _models:
+		if str(role).begins_with("person_") and bool(_models[role].get("child", false)) == child:
+			roles.append(str(role))
+	if roles.is_empty():
+		return {}
+	roles.sort()
+	var look := int(spec.get("look", 0))
+	var role: String = roles[look % roles.size()]
+	if not _scenes.has(role):
+		var doc := GLTFDocument.new()
+		var state := GLTFState.new()
+		if doc.append_from_file(str(_models[role].get("path", "")), state) != OK:
+			push_error("traffic: cannot load the person model %s" % role)
+			_scenes[role] = null
+		else:
+			var scene := doc.generate_scene(state)
+			for ap in scene.find_children("*", "AnimationPlayer", true, false):
+				for name in (ap as AnimationPlayer).get_animation_list():
+					(ap as AnimationPlayer).get_animation(name).loop_mode = Animation.LOOP_LINEAR
+			var top := 0.0                                 # its height (the rest pose's meshes)
+			for n in scene.find_children("*", "MeshInstance3D", true, false):
+				top = maxf(top, ((n as MeshInstance3D).get_aabb()).end.y)
+			scene.set_meta("height", top if top > 0.5 else 1.7)
+			_scenes[role] = scene
+	var proto: Node3D = _scenes[role]
+	if proto == null:
+		return {}
+	var root := proto.duplicate() as Node3D
+	var s := h / float(proto.get_meta("height", 1.7))
+	root.transform = Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3(s, s, s)), Vector3.ZERO)   # +Z -> +X
+	body.add_child(root)
+	var aps := root.find_children("*", "AnimationPlayer", true, false)
+	var sks := root.find_children("*", "Skeleton3D", true, false)
+	if aps.is_empty() or sks.is_empty():
+		root.queue_free()
+		return {}
+	var ap := aps[0] as AnimationPlayer
+	ap.play("walk")
+	ap.seek(float(look % 97) * 0.013, true)                   # (not all in step)
+	var sk := sks[0] as Skeleton3D
+	var at := func(bone: String) -> Node3D:
+		if sk.find_bone(bone) < 0:
+			return root
+		var ba := BoneAttachment3D.new()
+		ba.bone_name = bone
+		sk.add_child(ba)
+		return ba
+	var chest: Node3D = at.call("Bip01 Spine2")
+	if child:                                           # a school satchel (ランドセル)
+		var bag := BoxMesh.new()
+		bag.size = Vector3(0.24, 0.3, 0.16)
+		var col: Color = [Color(0.5, 0.05, 0.06), Color(0.05, 0.05, 0.06), Color(0.32, 0.12, 0.08),
+			Color(0.08, 0.12, 0.3)][(look >> 4) % 4]
+		_mi(chest, bag, _mat("randoseru_%d" % ((look >> 4) % 4), col, 0.35, 0.0, true),
+			Transform3D(Basis(), Vector3(0.0, 0.0, -0.17) / s))
+	if rain and look % 10 < UMBRELLA_SHARE:
+		_umbrella(chest, look)
+	if not _meshes.has("phone"):
+		var ph := BoxMesh.new()
+		ph.size = Vector3(0.075, 0.15, 0.012)
+		_meshes["phone"] = ph
+	var phone := _mi(at.call("Bip01 R Hand"), _meshes["phone"], _mat("phone", Color(0.04, 0.04, 0.05), 0.2, 0.3),
+		Transform3D(Basis(), Vector3(0.08, 0.0, 0.0) / s))
+	phone.visible = false
+	if not _meshes.has("parcel"):
+		var bx := BoxMesh.new()
+		bx.size = Vector3(0.32, 0.24, 0.36)
+		_meshes["parcel"] = bx
+	var parcel := _mi(chest, _meshes["parcel"], _mat("parcel", Color(0.62, 0.45, 0.27), 0.9),
+		Transform3D(Basis(), Vector3(0.0, -0.1, 0.3) / s))
+	parcel.visible = false
+	return {"anim": ap, "body": root, "phone": phone, "parcel": parcel, "phase": 0.0, "amp": 0.0, "stride": 0.75,
 		"lift": 0.0, "scale": s}
 
 
