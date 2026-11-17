@@ -537,6 +537,17 @@ func _car_model(body: Node3D, spec: Dictionary) -> Dictionary:
 			out.wheels.append(n)
 			out.bases.append((n as Node3D).basis)        # (the axle is the node's local Y: a glTF cylinder)
 			out.r = (n as Node3D).position.y
+	if kind == "taxi" and root.find_child("taxi_sign", true, false) == null:
+		# a downloaded model has no roof sign (行灯): one on the roof, a little behind the middle
+		var top := 0.0
+		for n in root.find_children("body*", "MeshInstance3D", true, false):
+			var mi := n as MeshInstance3D
+			var box: AABB = mi.transform * mi.get_aabb()
+			top = maxf(top, box.end.y)
+		var sign := BoxMesh.new()
+		sign.size = Vector3(0.2, 0.18, 0.45)
+		_mi(root, sign, _mat("taxi_sign", Color(0.95, 0.92, 0.80), 0.4),
+			Transform3D(Basis(), Vector3(-0.25, top + 0.07, 0)))
 	return out
 
 
