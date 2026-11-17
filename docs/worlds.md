@@ -277,9 +277,9 @@ lamps off. The town parking scenarios place their own instead.
   build). The GUI draws every walking pedestrian as one of them (by its look, a child by its
   height), scaled to its height: the walk clip at the person's speed (`WALK_CLIP_SPEED`), idle when
   standing, texting when it looks at its phone, frozen beyond `ANIMATE_DIST`; school satchels,
-  umbrellas and couriers' parcels on its bones. Not with them yet: walking hand in hand (pairs walk
-  side by side) and a courier's carrying pose; without the download the GUI draws its generated
-  people (gui/human.gd), which have both. Credits:
+  umbrellas on its bones. A child and a grown-up walking hand in hand stay generated people
+  (gui/human.gd, which have that pose), and a courier becomes one when it takes its parcel (carried in
+  both arms); without the download every pedestrian is a generated person. Credits:
   `THIRD_PARTY_NOTICES.md`.
 * **Car models** (optional, built by `doraware world assets` when Blender is installed): the
   in-house script `tools/blender/make_vehicles.py` builds the sedan, taxi, kei car and minivan

@@ -60,8 +60,12 @@ func build(t: Node, at_night := false, models: Dictionary = {}, raining := false
 		var spec: Dictionary = t.vehicle_specs[i]
 		if night and str(spec.get("kind", "")) != "bicycle":   # its beam on the road ahead
 			headlight(t.vehicles[i], Vector3(float(spec.length) / 2.0 + 0.1, 0.7, 0.0), 40.0, 14.0, false)
-	for j in t.pedestrians.size():
-		_peds.append(_person(t.pedestrians[j], t.pedestrian_specs[j]))
+	for j in t.pedestrians.size():                       # (a child and a grown-up hand in hand: generated
+		var sp: Dictionary = t.pedestrian_specs[j]       # people, who have that pose)
+		var k := int(sp.get("beside", -1))
+		var pair: bool = k >= 0 and k < t.pedestrian_specs.size() and \
+			(float(sp.get("height", 1.7)) < CHILD_HEIGHT) != (float(t.pedestrian_specs[k].get("height", 1.7)) < CHILD_HEIGHT)
+		_peds.append(_person(t.pedestrians[j], sp, pair))
 	for j in _peds.size():                               # a child and a grown-up side by side: hand in hand
 		var sp: Dictionary = t.pedestrian_specs[j]
 		var k := int(sp.get("beside", -1))
@@ -121,6 +125,11 @@ func _process(delta: float) -> void:
 		if p.has("anim"):                                   # a downloaded person: its clips
 			var ap: AnimationPlayer = p.anim
 			var act := int(prow[j][5]) if prow[j].size() > 5 else 0
+			if act == 3:                                    # a courier from now on: a generated person,
+				p.body.visible = false                      # who carries the parcel in both arms
+				p.body.queue_free()
+				_peds[j] = _person(p.node, p.spec, true)
+				continue
 			var want := "phone" if act == 1 else ("idle" if speed < 0.05 else "walk")
 			if ap.current_animation != want:
 				ap.play(want, 0.3)
@@ -666,12 +675,15 @@ func _mi(parent: Node3D, mesh: Mesh, mat: Material, xf := Transform3D()) -> Mesh
 
 
 ## ------------------------------------------------------------------ pedestrians
-func _person(body: Node3D, spec: Dictionary) -> Dictionary:
+func _person(body: Node3D, spec: Dictionary, generated := false) -> Dictionary:
 	if bool(spec.get("bike", false)):
 		return _cyclist(body, spec)
-	var downloaded := _person_model(body, spec)
-	if not downloaded.is_empty():
-		return downloaded
+	if not generated:
+		var downloaded := _person_model(body, spec)
+		if not downloaded.is_empty():
+			downloaded["node"] = body
+			downloaded["spec"] = spec
+			return downloaded
 	var look := int(spec.get("look", 0))
 	var h := float(spec.get("height", 1.7))
 	var s := h / 1.72
