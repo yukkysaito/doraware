@@ -40,6 +40,7 @@ CLASSIC_SHARE = 0.15                    # share of the mixed and outer buildings
 URBAN = ("tile", "white", "concrete", "brick", "dark", "cream", "red_brick", "sand", "slate", "terracotta", "sage")
 HOUSES = ("house_white", "house_beige", "house_grey", "house_brown")
 ROOFS = {"flat": (0.42, 0.43, 0.44), "tile_roof": (0.24, 0.26, 0.30), "rooftop": (0.66, 0.67, 0.68),
+         "unit": (0.62, 0.61, 0.56), "tank": (0.36, 0.44, 0.48), "steel": (0.22, 0.23, 0.24),
          "tile_roof_1": (0.33, 0.22, 0.17), "tile_roof_2": (0.22, 0.28, 0.36), "tile_roof_3": (0.15, 0.15, 0.16)}
 TILE_ROOFS = ("roof_tile_roof", "roof_tile_roof_1", "roof_tile_roof_2", "roof_tile_roof_3")   # 瓦: grey, brown, blue, black
 EAVE = 0.45                      # [m] a gable roof's eaves out past the long walls
@@ -333,15 +334,17 @@ def _roof_units(mesh: Builder, roof: shapely.Polygon, top: float, rng: random.Ra
         side = -side                                             # (towards the roof's inside)
     for i in range(n):
         c = a + u * (s0 + i * (ROOF_UNIT[0] + 0.25) + ROOF_UNIT[0] / 2) + side * ROOF_UNIT[1] / 2
-        mesh.box("roof_rooftop", float(c[0]), float(c[1]), yaw, ROOF_UNIT[0], ROOF_UNIT[1], top,
+        mesh.box("roof_unit", float(c[0]), float(c[1]), yaw, ROOF_UNIT[0], ROOF_UNIT[1], top,
                  top + ROOF_UNIT[2])
     if inner.area > 150.0 and rng.random() < 0.4:                 # a water tank on its stand
         c = inner.centroid
         r = rng.uniform(1.0, 1.6)
         tank = shapely.Point(c.x, c.y).buffer(r, quad_segs=4)
         if inner.contains(tank):
-            mesh.box("roof_rooftop", c.x, c.y, 0.0, 2 * r, 2 * r, top, top + 1.2)       # its stand
-            mesh.prism("roof_rooftop", "roof_rooftop", tank, top + 1.2, top + 1.2 + rng.uniform(1.6, 2.6))
+            for dx, dy in ((-0.7, -0.7), (-0.7, 0.7), (0.7, -0.7), (0.7, 0.7)):        # its steel stand
+                mesh.box("roof_steel", c.x + dx * r, c.y + dy * r, 0.0, 0.15, 0.15, top, top + 1.2)
+            mesh.box("roof_steel", c.x, c.y, 0.0, 1.6 * r, 1.6 * r, top + 1.1, top + 1.2)
+            mesh.prism("roof_tank", "roof_tank", tank, top + 1.2, top + 1.2 + rng.uniform(1.6, 2.6))
 
 
 def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], ...]:
