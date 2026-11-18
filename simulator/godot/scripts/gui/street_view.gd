@@ -225,7 +225,8 @@ func _build_trees(trees: Array) -> void:
 			by_kind[key] = []
 		by_kind[key].append(t)
 	var bark := _mat(Color(0.28, 0.24, 0.20), 0.95)
-	var pit := _mat(Color(0.16, 0.13, 0.10), 1.0)
+	var pit := ShaderMaterial.new()                       # a tree grate over the soil
+	pit.shader = load("res://scripts/gui/tree_grate.gdshader")
 	var crown_mat := ShaderMaterial.new()
 	var sh := Shader.new()
 	sh.code = TREE_SHADER
