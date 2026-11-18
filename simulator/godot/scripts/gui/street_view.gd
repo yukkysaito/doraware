@@ -820,7 +820,7 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 				var o := a + d * (float(r[7]) + (k + 0.5) * FACADE_BAY) + Vector3(0.0, y, 0.0) \
 					+ basis.z * FACADE_LIFT
 				var bk := kind                 # a shop closed for the day (its shutter down) now and then
-				if kind == "shop" and parts.has("shop_shutter") and fposmod(sin(o.x * 12.9898 + o.z * 78.233) * 43758.5453, 1.0) < SHUTTER_SHARE:
+				if kind == "shop" and parts.has("shop_shutter") and (r.size() < 14 or int(r[13]) == 1) and fposmod(sin(o.x * 12.9898 + o.z * 78.233) * 43758.5453, 1.0) < SHUTTER_SHARE:
 					bk = "shop_shutter"
 				var key := "%s/%d/%d" % [bk, int(floor(o.x / FACADE_CHUNK)), int(floor(o.z / FACADE_CHUNK))]
 				if not chunks.has(key):

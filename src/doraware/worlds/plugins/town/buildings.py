@@ -227,11 +227,13 @@ def facade_variant(poly: shapely.Polygon, windows: int) -> int:
     return int(abs(c.x * 2.3 + c.y * 4.1)) % len(FACADE_VARIANTS[windows])
 
 
-def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: str, variant: int = 0) -> List[list]:
+def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: str, variant: int = 0,
+             street: Optional[np.ndarray] = None) -> List[list]:
     """The rows of window bays of a prism's walls (as ``Builder.wall`` with ``grid=BAY`` lays
-    them out): [x0, y0, x1, y1, z0, z1, window type, margin, bays, r, g, b, variant] per wall with a
-    bay (map frame, the wall from its start to its end, facing right of that; the wall colour; the
-    trims' variant: FACADE_VARIANTS)."""
+    them out): [x0, y0, x1, y1, z0, z1, window type, margin, bays, r, g, b, variant, street] per wall
+    with a bay (map frame, the wall from its start to its end, facing right of that; the wall colour;
+    the trims' variant: FACADE_VARIANTS; street 1: the wall faces the street, ``street`` the
+    building's street side's outward normal, None: all do)."""
     out = []
     poly = shapely.geometry.polygon.orient(poly, 1.0)
     for ring in [poly.exterior, *poly.interiors]:
@@ -240,8 +242,10 @@ def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: s
             ln = float(np.hypot(*(b - a)))
             _, n, margin = facade_u(ln, BAY)
             if n:
+                normal = np.array([(b - a)[1], -(b - a)[0]]) / ln
+                front = 1 if street is None or float(normal @ street) > 0.7 else 0
                 out.append([float(a[0]), float(a[1]), float(b[0]), float(b[1]), z0, z1, windows, margin, n,
-                            *STYLES[style], variant])
+                            *STYLES[style], variant, front])
     return out
 
 
@@ -491,12 +495,16 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 windows, bd.style = CLASSIC, wrng.choice(CLASSIC_STYLES)   # a classic stone facade
             wall, grid = facade_material(bd.style, windows), BAY
             variant = facade_variant(bd.footprint, windows)
+            street_n = None
+            if bd.street is not None:                  # (its shop fronts: on the street side)
+                sa, sb = (np.asarray(q, float)[:2] for q in bd.street)
+                street_n = np.array([(sb - sa)[1], -(sb - sa)[0]]) / max(float(np.hypot(*(sb - sa))), 1e-9)
         top = z + bd.height
         if bd.podium is not None:
             pod, ph = bd.podium
             mesh.prism(wall, "roof_flat", pod, z, z + ph, grid=grid)
             if grid:
-                facades += _facades(pod, z, z + ph, windows, bd.style, variant)
+                facades += _facades(pod, z, z + ph, windows, bd.style, variant, street_n)
             base = z + ph
         else:
             base = z
@@ -513,7 +521,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 cut = BASE_STOREY * (1 + h % 2)          # (on a storey line of the facade shader)
                 base_style = BASE_STYLES[h % len(BASE_STYLES)]
                 mesh.prism(facade_material(base_style, windows), None, poly, t0, cut, grid=grid)
-                facades += _facades(poly, t0, cut, windows, base_style, variant)
+                facades += _facades(poly, t0, cut, windows, base_style, variant, street_n)
                 tiers = [(poly, cut, t1)]
         if bd.style.startswith("glass") and form != "twist":
             c = bd.footprint.centroid                    # some curtain walls: a slab edge band out of
@@ -528,7 +536,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         for poly, t0, t1 in tiers:
             mesh.prism(wall, "roof_flat", poly, t0, t1, grid=grid)
             if grid:
-                facades += _facades(poly, t0, t1, windows, bd.style, variant)
+                facades += _facades(poly, t0, t1, windows, bd.style, variant, street_n)
             if form == "twist":
                 edge = poly.buffer(0.6, join_style="mitre")      # each floor's slab edge, standing out
                 mesh.prism("cornice", "cornice", edge, t1 - 0.45, t1)
