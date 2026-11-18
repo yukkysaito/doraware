@@ -366,6 +366,38 @@ def _roof_units(mesh: Builder, roof: shapely.Polygon, top: float, rng: random.Ra
             mesh.prism("roof_tank", "roof_tank", tank, top + 1.2, top + 1.2 + rng.uniform(1.6, 2.6))
 
 
+def _roof_billboard(mesh: Builder, bd: Building, roof: shapely.Polygon, top: float) -> None:
+    """A billboard (屋上看板) on a quarter of the mid-rise urban roofs (by their place): a lettered
+    board facing the street on a steel frame, set back from the parapet."""
+    if bd.street is None or bd.kind not in ("mixed", "outer") or bd.style.startswith("glass") \
+            or bd.height > 40.0:
+        return
+    c = bd.footprint.centroid
+    h = int(abs(c.x * 6.1 + c.y * 2.7))
+    if h % 4:
+        return
+    a, b = (np.asarray(p, float)[:2] for p in bd.street)
+    edge = float(np.hypot(*(b - a)))
+    if edge < 8.0:
+        return
+    u = (b - a) / edge
+    n = np.array([u[1], -u[0]])                          # out of the footprint (ccw: right of the edge)
+    w = min(10.0, edge * 0.6)
+    hb = 2.5 + (h // 4) % 3 * 0.5
+    m = (a + b) / 2.0 - n * 1.6
+    if not roof.contains(shapely.Point(*(m - n * 0.6))):
+        return
+    yaw = math.atan2(u[1], u[0])
+    z0 = top + 1.2
+    mesh.box(f"sign_{(h // 12) % 6}", float(m[0]), float(m[1]), yaw, w, 0.15, z0, z0 + hb)   # the board
+    for s in np.linspace(-w / 2 + 0.3, w / 2 - 0.3, max(2, int(w // 2.5) + 1)):   # the frame's legs
+        p = m + u * s - n * 0.5
+        mesh.box("roof_steel", float(p[0]), float(p[1]), yaw, 0.12, 1.1, top, z0 + hb - 0.2)
+    q = m - n * 0.5
+    for z in (z0 + 0.1, z0 + hb - 0.3):                  # and its rails behind the board
+        mesh.box("roof_steel", float(q[0]), float(q[1]), yaw, w - 0.4, 0.08, z, z + 0.08)
+
+
 def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], ...]:
     """The buildings' meshes; returns the parked bicycles in front of them, the air
     conditioner units on their walls, the urban facades' rows of window bays, the doors on
@@ -473,6 +505,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
         _roof_units(mesh, roof, top, qrng)
+        _roof_billboard(mesh, bd, roof, top)
     return bikes, aircons, facades, doors, walls
 
 
