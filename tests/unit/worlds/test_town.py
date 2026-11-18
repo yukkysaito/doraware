@@ -269,6 +269,31 @@ def test_buildings_stand_on_their_lots_apart_and_furniture_off_the_road(town):
     assert len([s for s in f["signals"] if s["kind"] == "pedestrian"]) == 2 * len(net.crosswalks)
 
 
+def test_residential_blocks_fill_with_back_rows_along_paved_alleys():
+    # houses behind the street's row (rings inwards), apart from each other; the alleys stay off
+    # the houses and on the blocks (the built-in town: it has residential blocks)
+    from doraware.worlds.plugins.town.buildings import alleys
+    p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
+    lay = build_layout(build_network(p))
+    assert any(b.kind == "residential" for b in lay.blocks)
+    bs = plan_buildings(lay.blocks, p.seed)
+    for b in lay.blocks:
+        if b.kind != "residential":
+            continue
+        houses = [bd for bd in bs if bd.kind == "residential" and bd.footprint.intersects(b.lot)]
+        back = [bd for bd in houses if bd.footprint.distance(b.lot.exterior) > 12.0]
+        assert back, b.id
+        for i, h in enumerate(houses):
+            for g in houses[i + 1:]:
+                assert h.footprint.distance(g.footprint) > 1.9
+    paved = alleys(lay.blocks, bs)
+    assert paved
+    built = unary_union([bd.footprint for bd in bs])
+    lots = unary_union([b.lot for b in lay.blocks if b.kind == "residential"])
+    for g in paved:
+        assert g.intersection(built).area < 1e-6 and lots.buffer(0.01).contains(g)
+
+
 def test_urban_facades_lay_out_whole_bays_per_wall(town):
     # each urban wall's u encodes its row of bays (centred, whole bays only) for the facade
     # shader, and the GUI gets the same rows for the trims

@@ -23,6 +23,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 import shapely
 import shapely.affinity
+from shapely.ops import unary_union
 
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, Block
 from doraware.worlds.plugins.town.meshkit import Builder, facade_u, polygons
@@ -180,6 +181,7 @@ def _carport(bd: Building, edge_of_lot, rng: random.Random) -> None:
 def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
     out: List[Building] = []
     carports = random.Random(seed * 7349 + 11)          # (its own: the buildings stay as they were)
+    back: List[Building] = []                           # the residential blocks' back rows
     for b in blocks:
         first = len(out)
         rng = random.Random(seed * 7919 + b.id * 104729)
@@ -210,6 +212,21 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
         elif b.kind == "residential":
             for fp in _rows(b.lot, rng, (10.0, 13.0), (8.0, 12.0), 2.0, 2.0):
                 out.append(Building(fp, rng.choice([5.8, 6.0, 8.6]), rng.choice(HOUSES), gable=rng.random() < 0.75))
+            built = [bd.footprint for bd in out[first:]]
+            irng = random.Random(seed * 7919 + b.id * 104729 + 17)   # (its own: the front row stays)
+            for ring in range(2):                    # back rows along alleys behind it, rings inwards
+                inner = b.lot.buffer(-BACK_ROW[0] - ring * sum(BACK_ROW[1:]), join_style="mitre")
+                if inner.geom_type != "Polygon" or _short_side(inner) < BACK_ROW[1]:
+                    break
+                behind = unary_union(built).buffer(BACK_ROW[2] - 0.01, join_style="mitre")   # (the alley)
+                for fp in _rows(inner, irng, (BACK_ROW[1] - 2.0, BACK_ROW[1]), (8.0, 11.0), 0.0, 2.0):
+                    if not fp.intersects(behind) and all(fp.distance(g) > 1.9 for g in built):
+                        built.append(fp)
+                        bd = Building(fp, irng.choice([5.8, 6.0, 8.6]), irng.choice(HOUSES),
+                                      gable=irng.random() < 0.75, kind=b.kind)
+                        bd.street = _street_edge(fp, b.lot.exterior)
+                        bd.fronts = _fronts(fp, b.lot.exterior)
+                        back.append(bd)
         elif b.kind == "outer":
             hole = shapely.Polygon(b.lot.interiors[0])
             hx0, hy0, hx1, hy1 = hole.bounds
@@ -226,6 +243,21 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
             bd.fronts = _fronts(bd.podium[0] if bd.podium else bd.footprint, edge_of_lot)
             if bd.kind == "residential":
                 _carport(bd, edge_of_lot, carports)
+    return out + back                  # (after the rest: their details' random draws stay as they were)
+
+
+def alleys(blocks: List[Block], buildings: List[Building]) -> List[shapely.Polygon]:
+    """The paved alleys of the residential blocks (BACK_ROW[2] wide, in front of each ring of
+    back rows; not under a house)."""
+    out = []
+    for b in blocks:
+        if b.kind != "residential":
+            continue
+        houses = unary_union([bd.footprint for bd in buildings if bd.kind == b.kind and bd.footprint.intersects(b.lot)])
+        for ring in range(2):
+            d = BACK_ROW[0] + ring * sum(BACK_ROW[1:])
+            band = b.lot.buffer(-(d - BACK_ROW[2]), join_style="mitre").difference(b.lot.buffer(-d, join_style="mitre"))
+            out += [g for g in polygons(band.difference(houses)) if g.area > 2.0]
     return out
 
 
@@ -347,6 +379,8 @@ def tower_form(bd: Building, base: float, top: float, rng: random.Random) -> Tup
     return "box", [(fp, base, top)]
 
 
+BACK_ROW = (20.0, 11.0, 3.0)      # [m] residential blocks' back rows: from the lot's edge, deepest
+                                 # house, the alley to the front row (houses with no street of their own)
 CARPORT = (3.0, 4.8)             # [m] a house's parking space: width along the street, depth
 CARPORT_SHARE = 0.5              # share of the houses with one ...
 CARPORT_MIN = 8.0                # [m] ... of those this wide along the street (5 m of house left)

@@ -31,7 +31,7 @@ from shapely.ops import unary_union
 
 from doraware.worlds.gltf import Material
 from doraware.worlds.manifest import WorldManifest
-from doraware.worlds.plugins.town.buildings import (DETAILS, REAR, ROOFS, STYLES, WINDOWS, building_meshes, facade_material,
+from doraware.worlds.plugins.town.buildings import (DETAILS, alleys, REAR, ROOFS, STYLES, WINDOWS, building_meshes, facade_material,
                                                     plan_buildings)
 from doraware.worlds.plugins.town.furniture import furniture_footprints, furniture_meshes, park_paths, plan_furniture
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_layout
@@ -187,6 +187,8 @@ class TownSource:
         furniture["facades"] = facades            # rows of window bays: trims by the GUI
         furniture["doors"] = doors                # entrances and house doors (drawn by the GUI)
         furniture["house_walls"] = house_walls    # block walls in front of the houses (collision)
+        for g in alleys(layout.blocks, buildings):
+            ground.flat("ground_paving", g, KERB_HEIGHT + 0.02)
         lawns, court_trees = courtyards(layout.blocks, buildings, p.seed)
         for g in lawns:
             ground.flat("ground_grass", g, KERB_HEIGHT + 0.02)
