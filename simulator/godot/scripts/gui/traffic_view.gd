@@ -805,7 +805,8 @@ func _person_model(body: Node3D, spec: Dictionary) -> Dictionary:
 		ba.bone_name = bone
 		sk.add_child(ba)
 		return ba
-	var chest: Node3D = at.call("Bip01 Spine2")
+	var bip := sk.get_bone_name(0).left(5) if sk.get_bone_count() > 0 else "Bip01"   # (children: Bip02)
+	var chest: Node3D = at.call(bip + " Spine2")
 	if child:                                           # a school satchel (ランドセル)
 		var bag := BoxMesh.new()
 		bag.size = Vector3(0.24, 0.3, 0.16)
@@ -819,7 +820,7 @@ func _person_model(body: Node3D, spec: Dictionary) -> Dictionary:
 		var ph := BoxMesh.new()
 		ph.size = Vector3(0.075, 0.15, 0.012)
 		_meshes["phone"] = ph
-	var phone := _mi(at.call("Bip01 R Hand"), _meshes["phone"], _mat("phone", Color(0.04, 0.04, 0.05), 0.2, 0.3),
+	var phone := _mi(at.call(bip + " R Hand"), _meshes["phone"], _mat("phone", Color(0.04, 0.04, 0.05), 0.2, 0.3),
 		Transform3D(Basis(), Vector3(0.08, 0.0, 0.0) / s))
 	phone.visible = false
 	if not _meshes.has("parcel"):

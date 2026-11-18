@@ -4,14 +4,15 @@ pedestrians, in Blender, headless:
     blender --background --python tools/blender/adapt_people.py -- SPEC.json OUT_DIR
 
 SPEC.json: {name: {"fbx": the avatar's FBX, "textures": its texture folder, "anims": {"walk": FBX,
-"idle": FBX, "phone": FBX}}}. Each avatar (the shared 3ds Max biped rig, Bip01) gets the
-animations of its FBX files (the same rig: in-place walking with the motion extracted, standing,
-texting) as actions ``walk``, ``idle`` and ``phone``; its colour textures are scaled down to 1024 px
+"idle": FBX, "phone": FBX}}}. Each avatar (the shared 3ds Max biped rig: Bip01, the children's
+Bip02) gets the animations of its FBX files (the same rig: in-place walking with the motion
+extracted, standing, texting; a child only the clip's hip motion, not its height) as actions ``walk``, ``idle`` and ``phone``; its colour textures are scaled down to 1024 px
 (JPEG, PNG where the alpha cuts out hair and lashes); written to OUT_DIR/<name>.glb (+Y up, metres,
 facing +Z as Rocketbox does).
 """
 import json
 import os
+import re
 import sys
 
 import bpy
@@ -46,14 +47,20 @@ def adapt(name, spec, out):
         bpy.context.view_layer.objects.active = arm
         arm.select_set(True)
         bpy.ops.object.mode_set(mode="POSE")
+        prefix = next(m.group(0) for b in src.pose.bones if (m := re.match(r"Bip\d\d", b.name)))
+        other = not any(b.name.startswith(prefix) for b in arm.pose.bones)   # (the children's rig is
+                                                                            # Bip02, the clips' Bip01)
         for pb in arm.pose.bones:
-            if pb.name not in src.pose.bones:
+            bone = re.sub(r"^Bip\d\d", prefix, pb.name)
+            if bone not in src.pose.bones:
                 continue
             c = pb.constraints.new("COPY_ROTATION")
-            c.target, c.subtarget = src, pb.name
+            c.target, c.subtarget = src, bone
             if pb.parent is None or pb.name.endswith("Pelvis"):
                 c2 = pb.constraints.new("COPY_LOCATION")
-                c2.target, c2.subtarget = src, pb.name
+                c2.target, c2.subtarget = src, bone
+                if other:                                  # another body (a child): only the clip's motion
+                    c2.target_space = c2.owner_space = "LOCAL"   # (its hips bob), not its hips' height
         bpy.ops.nla.bake(frame_start=f0, frame_end=f1, only_selected=False, visual_keying=True,
                          clear_constraints=True, use_current_action=False, bake_types={"POSE"})
         bpy.ops.object.mode_set(mode="OBJECT")
