@@ -92,6 +92,20 @@ def test_the_free_distance_rate_tells_a_standing_obstacle_from_one_clearing_the_
     assert standing.update(5.0, 10.0) == 0.0                           # after a gap: starts over
 
 
+def test_a_long_wait_for_something_unseen_is_one_sample_not_hundreds():
+    """Standing on with the same features (an expert yielding to what the features do not show,
+    e.g. inside a junction): one sample for the wait, so it does not outvote the starts from rest
+    (T2-T4 never moved off with 300 such samples of one run)."""
+    empty = np.zeros((0, 3), np.float32)
+    go = np.stack([np.arange(1, 11) * 0.3, np.zeros(10)], 1)
+    stand = np.zeros((10, 2))
+    samples = [(_obs(0.0, empty, t=0.1 * k), stand) for k in range(300)]           # the wait
+    samples += [(_obs(0.0, empty, t=40.0 + 0.1 * k), go) for k in range(20)]        # moving off
+    pol = KnnPolicy.train(samples)
+    assert len(pol.X) == 21
+    assert pol.predict(_obs(0.0, empty))[-1, 0] > 1.0
+
+
 def test_knn_policy_imitates_its_samples_and_round_trips(tmp_path):
     rng = np.random.default_rng(0)
     samples = []

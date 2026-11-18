@@ -101,16 +101,19 @@ list, no motion beside the route), so it relies on crossing traffic yielding to 
 
 ## Reference result
 
-Training: lane_follow on the 20 random town routes TR-000..TR-019 (all reach the goal;
-35,464 samples with LiDAR). Evaluation: the fixed routes T1-T4 (not in the training
-set), 100 NPC vehicles and 500 pedestrians:
+Training (2026-11-18, the town with 120 m north-south blocks): lane_follow on the 20 random town
+routes TR-000..TR-019 (all reach the goal; 37,035 samples with LiDAR, 32,864 in the model: a
+stretch of standing on with the same features, the expert yielding to something the features do
+not show, e.g. a far turn waiting inside a junction for 30 s, counts as one sample; as 300 it
+outvoted every start from rest and the policy never moved off on T2-T4). Evaluation: the fixed
+routes T1-T4 (not in the training set), 100 NPC vehicles and 500 pedestrians:
 
 | route | knn (e2e) | time [s] | final position error [m] | max deceleration [m/s²] | lane_follow (expert) time [s] |
 |---|---|---|---|---|---|
-| T1 | goal_reached | 190.0 | 0.013 | 1.22 | 189.6 |
-| T2 | goal_reached | 57.4 | 0.010 | 1.05 | 47.6 |
-| T3 | goal_reached | 63.1 | 0.011 | 1.22 | 83.3 |
-| T4 | goal_reached | 125.5 | 0.013 | 1.49 | 126.9 |
+| T1 | goal_reached | 192.9 | 0.011 | 1.08 | 189.5 |
+| T2 | goal_reached | 54.9 | 0.010 | 1.05 | 61.6 |
+| T3 | goal_reached | 61.3 | 0.010 | 1.05 | 66.5 |
+| T4 | goal_reached | 133.0 | 0.013 | 1.84 | 128.6 |
 
 ```bash
 doraware run --config configs/town.yaml --suite random --random 20 --workers 5 \
@@ -124,6 +127,14 @@ Four routes are a smoke test of the workflow, not a measure of the policy: T2 (a
 turn across pedestrians) failed before the trajectory conversion took the heading only
 from pieces of at least 0.25 m (a route point 0.1 m beside the standing vehicle turned
 its yaw by 80 degrees; the controller crept into a pedestrian).
+
+On the 31 random routes (TR-000..TR-030, 2026-11-18, without the safety guard) the model above
+reached the goal on 28 with no collision; it stood for good on three, each a state its samples do
+not cover: TR-003 and TR-001 half way through a turn inside a junction (people waiting on the
+crosswalk beside it; a car standing beside it), TR-026 behind a car standing 6.7 m ahead partly
+in its lane (the expert would pass or wait for it to go; the policy only follows).
+
+The numbers below are from the earlier town (100 m blocks, 2026-11-12/13, a model trained there).
 
 On the 31 random routes (TR-000..TR-030, `--suite random --random 31`, 2026-11-12, with the
 traffic of that day: road cyclists, taxis at the kerb, bus passengers, people entering the
@@ -162,8 +173,9 @@ the same kind).
 
 | | goal reached | collisions | other |
 |---|---|---|---|
-| knn | 25 / 31 | 4 | TR-021 timeout, TR-017 lockstep |
-| knn + safety guard | 29 / 31 (with the reruns of TR-017 and TR-030 above) | 0 | TR-012 timeout (the policy waits), TR-017 lockstep in the first run |
+| knn (2026-11-18, 120 m blocks) | 28 / 31 | 0 | TR-001, TR-003, TR-026: stood for good (above) |
+| knn (2026-11-12, 100 m blocks) | 25 / 31 | 4 | TR-021 timeout, TR-017 lockstep |
+| knn + safety guard (2026-11-12/13, 100 m blocks) | 29 / 31 (with the reruns of TR-017 and TR-030 above) | 0 | TR-012 timeout (the policy waits), TR-017 lockstep in the first run |
 
 ## DAgger: the expert labels the policy's states
 

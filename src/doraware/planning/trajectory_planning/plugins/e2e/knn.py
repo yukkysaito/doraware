@@ -40,6 +40,7 @@ CLAMP_MARGIN = 0.3       # [m] the clamp's corridor: the vehicle's half width pl
 MOVING = 1.0             # [m/s] a return slower than this along the route counts as standing (the clamp)
 RATE_WINDOW = 0.5        # [s] the free distance's rate of change is taken over this
 RATE_CAP = 10.0          # [m/s]
+STILL = 0.05             # [m] training: a sample not moving more than this in the N_STEPS (standing on)
 #: feature units: speed [m/s], free distance [m], its rate [m/s], light / goal / stop line distance [m]
 SCALE = np.array([0.5, 2.0, 1.0, 2.0, 2.0, 2.0])
 LAYOUT = 3               # model file layout (features, outputs)
@@ -147,8 +148,13 @@ class KnnPolicy:
         for obs, future in samples:
             if obs.lidar is None:
                 continue                      # a sample without a scan teaches nothing about obstacles
-            X.append(features(obs, rate))
-            Y.append(progress(future))
+            f, y = features(obs, rate), progress(future)
+            if X and y[-1] < STILL and Y[-1][-1] < STILL and np.allclose(f, X[-1], atol=1e-3):
+                continue                      # standing on with nothing changed: one sample for the
+                                              # whole wait (else a long wait for something the features
+                                              # do not show outvotes every start from rest)
+            X.append(f)
+            Y.append(y)
             G.append(obs.goal)
         return cls(np.array(X).reshape(-1, len(SCALE)), np.array(Y).reshape(-1, N_STEPS), np.array(G),
                    int((params or {}).get("k", 8)))
