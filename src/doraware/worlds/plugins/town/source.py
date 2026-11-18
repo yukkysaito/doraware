@@ -22,6 +22,7 @@ like the kerbs of every world (the vehicle's ground is the road level).
 from __future__ import annotations
 
 import json
+import random
 from pathlib import Path
 from typing import Any, Callable, Dict
 
@@ -72,6 +73,43 @@ MATERIALS = {
     **{f"roof_{k}": Material(f"roof_{k}", (*v, 1.0), 0.9) for k, v in ROOFS.items()},
     **{k: Material(k, (*v, 1.0), 0.6 if k.startswith("sign") else 0.85) for k, v in DETAILS.items()},
 }
+
+
+COURT_EDGE = 3.0      # [m] a courtyard's lawn keeps this far from the buildings round it
+COURT_TREES = 8.0     # [m] trees in a courtyard about this far apart
+
+
+def courtyards(blocks, buildings, seed: int):
+    """The open ground of the urban blocks (courtyards, the lot left behind and between the
+    buildings, COURT_EDGE in from the lot's edge): a lawn and a few trees on each (their own
+    random stream: the rest of the town is as before).
+    Returns the lawns and the trees ([x, y, kind, scale, yaw], as furniture's)."""
+    rng = random.Random(seed * 66617)
+    lawns, trees = [], []
+    for b in blocks:
+        if b.kind not in ("mixed", "outer", "downtown"):
+            continue
+        built = unary_union([g for bd in buildings if bd.footprint.intersects(b.lot)
+                             for g in [bd.footprint] + ([bd.podium[0]] if bd.podium else [])])
+        open_ground = b.lot.buffer(-COURT_EDGE, join_style="mitre").difference(
+            built.buffer(COURT_EDGE, join_style="mitre"))
+        for court in polygons(open_ground):
+            if court.area < 150.0:
+                continue
+            lawn = court.buffer(-0.5, join_style="mitre")
+            if lawn.is_empty:
+                continue
+            lawns.append(lawn)
+            x0, y0, x1, y1 = lawn.bounds
+            inner = lawn.buffer(-2.5)
+            for gx in range(int((x1 - x0) // COURT_TREES)):
+                for gy in range(int((y1 - y0) // COURT_TREES)):
+                    x = x0 + (gx + 0.5 + rng.uniform(-0.25, 0.25)) * COURT_TREES
+                    y = y0 + (gy + 0.5 + rng.uniform(-0.25, 0.25)) * COURT_TREES
+                    if rng.random() < 0.6 and inner.contains(shapely.Point(x, y)):
+                        trees.append([round(x, 3), round(y, 3), rng.choice(["zelkova", "ginkgo", "cherry"]),
+                                      round(rng.uniform(0.8, 1.1), 3), round(rng.uniform(0.0, 6.28), 3)])
+    return lawns, trees
 
 
 def walkway_doors(doors) -> list:
@@ -145,6 +183,10 @@ class TownSource:
         furniture["facades"] = facades            # rows of window bays: trims by the GUI
         furniture["doors"] = doors                # entrances and house doors (drawn by the GUI)
         furniture["house_walls"] = house_walls    # block walls in front of the houses (collision)
+        lawns, court_trees = courtyards(layout.blocks, buildings, p.seed)
+        for g in lawns:
+            ground.flat("ground_grass", g, KERB_HEIGHT + 0.02)
+        furniture["trees"] += court_trees
         furniture_meshes(furniture, roads)
         log(f"  {len(buildings)} buildings, {len(furniture['trees'])} trees, {len(furniture['lights'])} street "
             f"lights, {len(furniture['signals'])} signal heads, {len(furniture['fences'])} guard fence runs, "
