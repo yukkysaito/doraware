@@ -292,6 +292,13 @@ def test_residential_blocks_fill_with_back_rows_along_paved_alleys():
     lots = unary_union([b.lot for b in lay.blocks if b.kind == "residential"])
     for g in paved:
         assert g.intersection(built).area < 1e-6 and lots.buffer(0.01).contains(g)
+    from doraware.worlds.plugins.town.source import garden_trees
+    trees = garden_trees(lay.blocks, bs, p.seed)                 # garden trees: on the lots, off the
+    assert len(trees) > 50                                       # houses and the alleys
+    lanes = unary_union(paved)
+    for t in trees:
+        pt = shapely.Point(t[0], t[1])
+        assert lots.contains(pt) and pt.distance(built) > 1.2 and pt.distance(lanes) > 0.7 and t[5] == 1
 
 
 def test_urban_facades_lay_out_whole_bays_per_wall(town):

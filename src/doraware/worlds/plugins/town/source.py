@@ -80,6 +80,32 @@ COURT_EDGE = 3.0      # [m] a courtyard's lawn keeps this far from the buildings
 COURT_TREES = 8.0     # [m] trees in a courtyard about this far apart
 
 
+GARDEN = (4.0, 0.55, 3.5)   # [m] garden trees of the residential blocks: grid, share of its points, clear of the street
+
+
+def garden_trees(blocks, buildings, seed: int):
+    """Small trees in the houses' gardens (pine or cherry, about two thirds of a street tree):
+    behind the front walls (GARDEN[2] in from the lot's edge), clear of the houses and the
+    alleys (their own random stream). Returns [x, y, kind, scale, yaw, 1] (on a lawn)."""
+    rng = random.Random(seed * 52529)
+    out = []
+    for b in blocks:
+        if b.kind != "residential":
+            continue
+        houses = unary_union([bd.footprint for bd in buildings if bd.kind == b.kind and bd.footprint.intersects(b.lot)])
+        ground = b.lot.buffer(-GARDEN[2], join_style="mitre").difference(houses.buffer(1.3)).difference(
+            unary_union(alleys([b], buildings)).buffer(0.8))
+        x0, y0, x1, y1 = b.lot.bounds
+        for gx in range(int((x1 - x0) // GARDEN[0])):
+            for gy in range(int((y1 - y0) // GARDEN[0])):
+                x = x0 + (gx + 0.5 + rng.uniform(-0.3, 0.3)) * GARDEN[0]
+                y = y0 + (gy + 0.5 + rng.uniform(-0.3, 0.3)) * GARDEN[0]
+                if rng.random() < GARDEN[1] and ground.contains(shapely.Point(x, y)):
+                    out.append([round(x, 3), round(y, 3), rng.choice(["pine", "cherry"]),
+                                round(rng.uniform(0.55, 0.8), 3), round(rng.uniform(0.0, 6.28), 3), 1])
+    return out
+
+
 def courtyards(blocks, buildings, seed: int):
     """The open ground of the urban blocks (courtyards, the lot left behind and between the
     buildings, COURT_EDGE in from the lot's edge): a lawn and a few trees on each (their own
@@ -190,6 +216,7 @@ class TownSource:
         for g in alleys(layout.blocks, buildings):
             ground.flat("ground_paving", g, KERB_HEIGHT + 0.02)
         lawns, court_trees = courtyards(layout.blocks, buildings, p.seed)
+        court_trees += garden_trees(layout.blocks, buildings, p.seed)
         for g in lawns:
             ground.flat("ground_grass", g, KERB_HEIGHT + 0.02)
         furniture["trees"] += court_trees
