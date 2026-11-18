@@ -366,6 +366,61 @@ def _roof_units(mesh: Builder, roof: shapely.Polygon, top: float, rng: random.Ra
             mesh.prism("roof_tank", "roof_tank", tank, top + 1.2, top + 1.2 + rng.uniform(1.6, 2.6))
 
 
+STAIR = (2.6, 1.3, 3.2)    # [m] an outside stair's width along the wall, depth out of it, storey
+
+
+def _rear_stairs(mesh: Builder, bd: Building, z: float, top: float) -> None:
+    """A steel outside stair (外階段) on the rear wall of a third of the mid-rise urban buildings
+    (by their place): a landing at each storey with its railing, flights of steps between them
+    and the corner posts."""
+    if bd.street is None or bd.kind not in ("mixed", "outer") or bd.style.startswith("glass") \
+            or bd.podium is not None or bd.height > 36.0:
+        return
+    c = bd.footprint.centroid
+    if int(abs(c.x * 4.3 + c.y * 1.9)) % 3:
+        return
+    a, b = (np.asarray(p, float)[:2] for p in bd.street)
+    sn = np.array([(b - a)[1], -(b - a)[0]]) / float(np.hypot(*(b - a)))    # out of the street side
+    ring = np.asarray(shapely.geometry.polygon.orient(bd.footprint, 1.0).exterior.coords)[:, :2]
+    best = None
+    for p0, p1 in zip(ring[:-1], ring[1:]):
+        ln = float(np.hypot(*(p1 - p0)))
+        if ln < STAIR[0] + 1.0:
+            continue
+        u = (p1 - p0) / ln
+        n = np.array([u[1], -u[0]])
+        if float(n @ sn) < -0.9 and (best is None or ln > best[2]):
+            best = (p0, u, ln, n)
+    if best is None:
+        return
+    p0, u, ln, n = best
+    w, d, st = STAIR
+    centre = p0 + u * (0.4 + w / 2.0) + n * d / 2.0          # at the wall's start, out of it
+    yaw = math.atan2(u[1], u[0])
+    floors = int((top - z) // st)
+    for k in range(1, floors + 1):                           # landings with their railings
+        y = z + k * st
+        mesh.box("roof_steel", float(centre[0]), float(centre[1]), yaw, w, d, y - 0.12, y)
+        out = centre + n * (d / 2.0 - 0.03)
+        mesh.box("roof_steel", float(out[0]), float(out[1]), yaw, w, 0.05, y + 0.95, y + 1.0)
+        for s in (-w / 2.0 + 0.03, w / 2.0 - 0.03):
+            q = centre + u * s
+            mesh.box("roof_steel", float(q[0]), float(q[1]), yaw, 0.05, d, y + 0.95, y + 1.0)
+    steps = 12
+    for k in range(floors):                                  # a flight up to each landing (zigzag)
+        y0 = z + k * st
+        sgn = 1.0 if k % 2 == 0 else -1.0
+        for i in range(steps):
+            f = (i + 0.5) / steps
+            q = centre + u * (sgn * (f - 0.5) * (w - 0.5)) - n * d * 0.2       # (on the wall's half)
+            mesh.box("roof_steel", float(q[0]), float(q[1]), yaw, (w - 0.5) / steps + 0.02, d * 0.45,
+                     y0 + f * st - 0.05, y0 + f * st)
+    for s in (-w / 2.0, w / 2.0):                             # the corner posts
+        for t in (-d / 2.0 + 0.05, d / 2.0 - 0.05):
+            q = centre + u * s + n * t
+            mesh.box("roof_steel", float(q[0]), float(q[1]), yaw, 0.08, 0.08, z, z + floors * st + 1.0)
+
+
 def _roof_billboard(mesh: Builder, bd: Building, roof: shapely.Polygon, top: float) -> None:
     """A billboard (屋上看板) on a quarter of the mid-rise urban roofs (by their place): a lettered
     board facing the street on a steel frame, set back from the parapet."""
@@ -506,6 +561,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                              top + rng.uniform(1.2, 3.0))
         _roof_units(mesh, roof, top, qrng)
         _roof_billboard(mesh, bd, roof, top)
+        _rear_stairs(mesh, bd, z, top)
     return bikes, aircons, facades, doors, walls
 
 
