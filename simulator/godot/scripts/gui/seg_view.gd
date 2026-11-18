@@ -241,7 +241,7 @@ func _class_of(g: Node, cls: String, mat_name: String) -> String:
 		return "wall"
 	if m in ["road_sidewalk", "kerb", "tactile", "ground_paving", "deck_sidewalk", "deck_median", "road_median"]:
 		return "sidewalk"
-	if m in ["ground_grass", "ground_garden"] or m.begins_with("terrain"):
+	if m in ["ground_grass", "ground_garden", "ground_path"] or m.begins_with("terrain"):
 		return "terrain"
 	if m in ["ground_hedge", "hedge"]:
 		return "vegetation"

@@ -53,6 +53,7 @@ from typing import Dict, List
 
 import numpy as np
 import shapely
+from shapely.ops import unary_union
 
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, Layout
 from doraware.worlds.plugins.town.network import ARMS, CROSSWALK, OPPOSITE, Network, axis_of
@@ -77,6 +78,24 @@ HYDRANT_SPACING = 60.0    # [m] fire hydrants along a street
 HYDRANT_KERB = 0.6        # [m] a hydrant from the carriageway edge
 HEDGE_GAP = 1.0           # [m] a hedge between street trees ends this far from each trunk
 HEDGE = (0.7, 0.65)       # [m] width, height above the sidewalk
+
+
+PARK_PATH = 2.4          # [m] the park's footpaths' width
+PARK_PLAZA = 7.0         # [m] the radius of the round plaza in its middle
+
+
+def park_paths(lot: shapely.Polygon) -> shapely.Polygon:
+    """A park's footpaths (gravel, display only): from the middle of each side of its lot to
+    a round plaza in the middle, and the plaza."""
+    c = lot.centroid
+    ring = np.asarray(lot.exterior.coords)
+    paths = [shapely.Point(c.x, c.y).buffer(PARK_PLAZA, quad_segs=8)]
+    for a, b in zip(ring[:-1], ring[1:]):
+        if np.hypot(*(b - a)) < 20.0:
+            continue                                      # (a corner's short side)
+        m = (a + b) / 2.0
+        paths.append(shapely.LineString([(m[0], m[1]), (c.x, c.y)]).buffer(PARK_PATH / 2.0, cap_style="flat"))
+    return unary_union(paths).intersection(lot)
 
 
 def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
@@ -161,7 +180,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     for b in layout.blocks:                                  # the park: scattered trees
         if b.kind != "park":
             continue
-        area = b.lot.buffer(-3.0)
+        area = b.lot.buffer(-3.0).difference(park_paths(b.lot).buffer(2.0))     # (not on its paths)
         x0, y0, x1, y1 = area.bounds
         placed: List[np.ndarray] = []
         for _ in range(600):

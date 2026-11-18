@@ -33,7 +33,7 @@ from doraware.worlds.gltf import Material
 from doraware.worlds.manifest import WorldManifest
 from doraware.worlds.plugins.town.buildings import (DETAILS, ROOFS, STYLES, WINDOWS, building_meshes, facade_material,
                                                     plan_buildings)
-from doraware.worlds.plugins.town.furniture import furniture_footprints, furniture_meshes, plan_furniture
+from doraware.worlds.plugins.town.furniture import furniture_footprints, furniture_meshes, park_paths, plan_furniture
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_layout
 from doraware.worlds.plugins.town.markings import markings
 from doraware.worlds.plugins.town.meshkit import Builder, polygons, ring_points
@@ -64,6 +64,7 @@ MATERIALS = {
     "ground_paving": Material("ground_paving", (0.30, 0.29, 0.27, 1.0), 0.9),
     "ground_grass": Material("ground_grass", (0.10, 0.20, 0.05, 1.0), 0.95),
     "ground_garden": Material("ground_garden", (0.14, 0.20, 0.08, 1.0), 0.95),
+    "ground_path": Material("ground_path", (0.36, 0.32, 0.26, 1.0), 0.95),     # a park's gravel paths
     "ground_hedge": Material("ground_hedge", (0.06, 0.16, 0.04, 1.0), 0.95),
     "ground_hill": Material("ground_hill", (0.07, 0.13, 0.05, 1.0), 0.95),     # the distant hills (outskirts.py)
     **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
@@ -174,6 +175,9 @@ class TownSource:
             ground.flat(mat, b.lot, KERB_HEIGHT)
         for island in layout.islands:
             ground.flat("ground_grass", island, KERB_HEIGHT)
+        for b in layout.blocks:
+            if b.kind == "park":
+                ground.flat("ground_path", park_paths(b.lot), KERB_HEIGHT + 0.02)
         buildings = plan_buildings(layout.blocks, p.seed)
         bmesh = Builder()
         bicycles, aircons, facades, doors, house_walls = building_meshes(buildings, bmesh, p.seed)
