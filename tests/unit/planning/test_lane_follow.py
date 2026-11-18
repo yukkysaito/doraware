@@ -109,6 +109,16 @@ def test_lane_follow_stops_before_an_object_and_continues_when_clear():
     assert lf.trajectory_at(_state(x_stop, 0.0, 0.0, 10.1), to_ns(10.1)).longitudinal_velocity.max() > 1.0
 
 
+def test_an_object_far_behind_on_the_path_line_does_not_stop_the_vehicle():
+    """One standing on the path's line far behind the vehicle (people walking the street behind it)
+    projects onto the corridor search's first point: it is behind, not ahead (TR-010 stood for ever)."""
+    lf, vp = _planner()
+    lf.on_input("objects", _obj(-40.0, 0.3))
+    lf.trajectory_at(_state(25.0, 0.0, 0.0, 5.0, 2.0), to_ns(5.0))
+    s0 = float(lf.path.s[lf.i_now]) - 0.3              # (the plan's continued position: a little behind
+    assert lf._corridor_objects(s0, 2.0) == []         # the search's first point, as in TR-010)
+
+
 def test_lane_follow_follows_a_lead_vehicle():
     lf, vp = _planner()
     # the lead's rear is at the desired gap (stop_margin + time_gap * v = 3.8 m) ahead of our front

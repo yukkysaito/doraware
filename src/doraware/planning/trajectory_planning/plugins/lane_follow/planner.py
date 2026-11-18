@@ -912,6 +912,9 @@ class LaneFollow:
                     s_obj += max(lon, 0.0)
                 elif i == hi - 1 and lon > along:
                     continue                 # beyond the look-ahead (not clamped to its end)
+                if i == lo and lon < -along:
+                    continue                 # behind the search's start (not clamped to it: TR-010 stood
+                                             # for ever for people walking 70 m behind on its street)
                 s_back = s_obj - along
                 if s_back < s0:                                  # behind the rear axle: not ahead
                     continue
