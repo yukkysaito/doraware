@@ -46,7 +46,9 @@ snapshot, then all moves (so the vehicles' order does not matter).
   before it got level); while it is out there the oncoming traffic treats it as an obstacle (as the ego)
   as far as where it goes back in (room left to finish); until it is level with the one passed it minds
   the oncoming traffic too, and oncoming traffic turning up within ``OVERTAKE_ABORT`` sends it back in
-  behind it (once level it goes on: the oncoming traffic waits);
+  behind it (once level it goes on: the oncoming traffic waits); an ego vehicle out in a lane against
+  its traffic (passing one at the kerb) is left ``EGO_PASS_ROOM`` ahead of it to go back in (only one out
+  in that lane: not one coming the other way in its own lane, nor across a junction);
 * taxis drop off and pick up at the kerb: on entering a kerb lane long enough (no bus stops),
   ``TAXI_STOP_P`` of the time a taxi stops mid-block for ``TAXI_DWELL``, pulled over to the kerb
   with its hazard lights on (its kerb-side indicator on the way in); the traffic behind waits or
@@ -208,6 +210,7 @@ OVERTAKE_WAIT = 4.0       # [s] standing behind a standing taxi or bus this long
 OVERTAKE_ABORT = 30.0     # [m] oncoming traffic this close ahead after all while not yet level with the one passed:
                           # back in behind it
 OVERTAKE_SLOPE = 0.25     # sideways at most this times its speed (its heading off the lane by atan of it at most)
+EGO_PASS_ROOM = 25.0      # [m] ahead of an ego facing it in its lane (passing one at the kerb): left free to go back in
 OVERTAKE_RATE = 1.2       # [m/s] lateral speed out into the oncoming lane and back
 OVERTAKE_ONCOMING = 10.0  # [m/s] the oncoming traffic's speed the clear stretch allows for
 TAXI_STOP_P = 0.2         # a taxi stops at the kerb on this share of the kerb lanes it can
@@ -230,8 +233,8 @@ COURIER_LATE = 240.0      # [s] ... the vehicle waiting this much longer than it
 PARKED_KINDS = (("sedan", 0.35), ("kei", 0.3), ("minivan", 0.15), ("suv", 0.1), ("van", 0.1))
 PARKED_FROM = 30.0        # [m] a street-parked car stands this far past its lane's start at least (room to stop
                           # behind it well back, for one coming off the junction) ...
-PARKED_ROOM = 35.0        # [m] a street-parked car stands this far before its lane's end at least (room to pass it:
-                          # back in the own lane 15 m before the junction, a bus too)
+PARKED_ROOM = 45.0        # [m] a street-parked car stands this far before its lane's end at least (room to pass it:
+                          # back in the own lane 15 m before the junction, a bus too, and the way back in)
 PARKED_APART = 40.0       # [m] street-parked cars (two-lane streets, one per lane) stand this far from each other
                           # at least (also across the street: the traffic passes one in the oncoming lane)
 DELIVERY_KINDS = ("truck", "kei_truck", "van")
@@ -338,6 +341,7 @@ class Vehicle:
     parked: bool = False           # parked at the kerb for good (street parking): never moves
     over: float = 0.0              # [m] out towards the oncoming lane (>= 0)
     over_goal: float = 0.0
+    sharp: bool = False            # out round one it stood close behind: steering more sharply (slowly)
     stuck: float = 0.0             # [s] standing behind a standing taxi or bus
     stop_since: Optional[float] = None   # standing at a stop sign since
     accel: float = ACCEL           # [m/s^2] its driver's (DRIVER_ACCEL)
@@ -898,10 +902,12 @@ class TrafficModel:
         obstacles: List[Tuple[float, float, float]] = []      # gap from the front, its speed, standstill gap
         conflict_wait = False
         held = False
-        # vehicles ahead on the route, and vehicles on connectors leaving the same lane whose
-        # body is still in this vehicle's corridor (long vehicles sweep wide on turns)
+        # vehicles ahead on the route, and vehicles on connectors leaving the same lane (or on the
+        # other lane where a road splits: a right-turn pocket) whose body is still in this vehicle's
+        # corridor (long vehicles sweep wide on turns; the split lanes start side by side)
         for lid, off in path:
-            if lanes[lid].kind == "connector" and -BESIDE < off < APPROACH:
+            split = lanes[lid].kind == "connector" or any(len(lanes[q].successors) > 1 for q in lanes[lid].predecessors)
+            if split and -BESIDE < off < APPROACH:
                 for pred in lanes[lid].predecessors:
                     for sib in lanes[pred].successors:
                         for w in occ.get(sib, []) if sib != lid else ():
@@ -916,7 +922,8 @@ class TrafficModel:
                 w = ahead[0]
                 at_kerb = w.kerb_wait > 0.0 or w.pull > 0.0 or (w.kind == "bus" and w.at_stop is not None)
                 # behind one standing at the kerb (or a bus at its stop): room to pull out round it
-                obstacles.append((off + w.s - w.length / 2 - front, w.v, LC_ROOM + 2.5 if at_kerb else MIN_GAP))
+                room = self._pass_room(v, w) + 1.0 if at_kerb else MIN_GAP
+                obstacles.append((off + w.s - w.length / 2 - front, w.v, room))
                 break
         if v.kerb_stop is not None:                   # a taxi or delivery: its stop at the kerb (its middle there)
             obstacles.append((v.kerb_stop - v.s, 0.0, BUS_STOP_GAP))
@@ -1057,7 +1064,19 @@ class TrafficModel:
                     conflict_wait = True
                 break
         if ego is not None:
-            ob = self._box_obstacle(v, path, front, ego)
+            box = ego
+            hx, hy = math.cos(v.pose[2]), math.sin(v.pose[2])
+            own = self.net.lanes[v.lane]
+            if (own.kind != "connector" and hx * math.cos(ego.yaw) + hy * math.sin(ego.yaw) < -0.7
+                    and min(math.hypot(px - ego.x, py - ego.y) for px, py, _ in
+                            (own.pose(min(own.length, v.s + k)) for k in range(0, 61, 2))) < 0.75 * own.width):
+                # facing it, out in this lane (to pass one at the kerb, as the overtakers; not one coming
+                # the other way in its own lane, nor across a junction): its box stretched ahead by the way
+                # it has to go to be back in its lane, which this traffic leaves it
+                c, sn = math.cos(ego.yaw), math.sin(ego.yaw)
+                box = Ego(ego.x + c * EGO_PASS_ROOM / 2, ego.y + sn * EGO_PASS_ROOM / 2, ego.yaw,
+                          ego.length + EGO_PASS_ROOM, ego.width, ego.speed)
+            ob = self._box_obstacle(v, path, front, box)
             if ob is not None:
                 obstacles.append(ob)
         for w in self._overtakers:                     # out in the oncoming lane: in that traffic's way, as far as
@@ -1364,6 +1383,24 @@ class TrafficModel:
                 best = gap if best is None else min(best, gap)
         return best
 
+    def _pass_room(self, v: Vehicle, lead: Vehicle) -> float:
+        """The room ahead to one standing at the kerb that it needs to swing out past its side by the
+        time it gets there (sideways at most its slope times its speed; a cyclist rides near the kerb,
+        so it has further to go): at least LC_ROOM."""
+        def to_kerb(w):                                     # its centre's offset towards the kerb (of its lane;
+            ln = self.net.lanes[w.lane]                     # a connector's: none)
+            if ln.kind != "road":
+                return 0.0
+            cx, cy, cyaw = ln.pose(min(max(w.s, 0.0), ln.length))
+            return ((w.pose[0] - cx) * -math.sin(cyaw) + (w.pose[1] - cy) * math.cos(cyaw)) * self._kerb_side
+        out = to_kerb(v) - to_kerb(lead) + (lead.width + v.width) / 2.0 + 0.2
+        return max(LC_ROOM, out / self._slope(v))
+
+    @staticmethod
+    def _slope(v: Vehicle) -> float:
+        """How far sideways per metre ahead it moves out to overtake: a cyclist steers more sharply."""
+        return 2.0 * OVERTAKE_SLOPE if v.kind == "bicycle" else OVERTAKE_SLOPE
+
     @staticmethod
     def _turns_back(p, q) -> bool:
         """Lane ``q`` goes back the way lane ``p`` came: a lane of the same road the other way (a dead
@@ -1531,7 +1568,8 @@ class TrafficModel:
         v.cooldown = max(v.cooldown - dt, 0.0)
         lat_rate = 0.0
         if v.over != v.over_goal and (v.v > 0.3 or v.over_goal < v.over):   # out to overtake, or back
-            rate = min(OVERTAKE_RATE, OVERTAKE_SLOPE * max(v.v, 0.5))    # (sideways no faster than it can steer:
+            rate = min(OVERTAKE_RATE, self._slope(v) * (2.0 if v.sharp else 1.0) * max(v.v, 0.5))   # (sideways no
+            # faster than it can steer:
             step = max(min(v.over_goal - v.over, rate * dt), -rate * dt)  # a long body's rear swings out else)
             v.over += step
             lat_rate -= self._kerb_side * step / dt
@@ -1593,7 +1631,7 @@ class TrafficModel:
             if coming:
                 v.passing = -1                              # (it is in the way again: stop behind it)
             if v.over_goal == 0.0 and v.over < 0.02:
-                v.passing, v.over = -1, 0.0
+                v.passing, v.over, v.sharp = -1, 0.0, False
             return
         if v.over > 0.0:                                    # still on its way back in
             return
@@ -1614,11 +1652,16 @@ class TrafficModel:
         v.stuck += dt
         if v.stuck < OVERTAKE_WAIT:
             return
-        if lead.s - lead.length / 2 - (v.s + v.length / 2) < LC_ROOM:
+        gap = lead.s - lead.length / 2 - (v.s + v.length / 2)
+        room = self._pass_room(v, lead)
+        if gap < max(LC_ROOM, room / 2.0) - 0.5:
             return                                                  # too close to swing out round it
+        v.sharp = gap < room - 0.5                                  # (from close behind: a sharper turn out,
+                                                                    # at a crawl; one that left room needs none)
         end = lead.s + lead.length / 2 + v.length + 6.0           # back in the own lane by here
-        if ln.length - end < 15.0:
-            return                                                  # too near the junction
+        if ln.length - end < 15.0 + ln.width / OVERTAKE_SLOPE:
+            return                                                  # too near the junction (with the way back in:
+                                                                    # one coming out of it would meet it there)
         span = end - v.s + ln.width / OVERTAKE_SLOPE / 2.0       # (moving back in takes a little further)
         needs = span / 4.0 + 2.0 * ln.width / OVERTAKE_RATE      # [s] out, past it and back in
         left = (lead.kerb_dwell - lead.kerb_wait) if lead.kerb_wait > 0.0 else BUS_DWELL - lead.dwell

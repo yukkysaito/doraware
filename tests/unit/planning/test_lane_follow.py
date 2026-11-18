@@ -622,3 +622,25 @@ def test_lane_follow_keeps_the_junction_clear():
     assert reach <= line_x
     reach, line_x = furthest_front(60.0)                        # well past it
     assert reach > line_x + 1.0
+
+
+def test_lane_follow_leaves_room_to_one_coming_the_other_way_in_its_lane():
+    """A car facing it in its own lane (passing one parked on the other side): the vehicle stops
+    ONCOMING_ROOM further back than behind a car going its way, so that one can go back into its lane
+    (stopping close in front of it, each waited for the other: TR-023)."""
+    from doraware.planning.trajectory_planning.plugins.lane_follow import planner as P
+    lf, req, first, line = _town_planner(start_y=-118.4)
+    y, x0 = float(line[1]), float(req.start.x)
+    ahead = _cars([x0 + 18.0], [y], [0.0])
+    facing = _cars([x0 + 18.0], [y], [-0.0])
+    facing.yaw[0] = math.pi
+    lf.on_input("objects", ahead)
+    lf.trajectory_at(_state(x0, y, 0.0, 1.0, 0.0), to_ns(1.0))
+    same = {round(s_, 6) for s_, _ in lf._blockers(0.0, 0.0, 1.0)}
+    assert not lf._corridor_objects(0.0, 0.0)[0]["against"]
+    lf.on_input("objects", facing)
+    assert lf._corridor_objects(0.0, 0.0)[0]["against"]
+    other = {round(s_, 6) for s_, _ in lf._blockers(0.0, 0.0, 1.0)}
+    moved = same - other, other - same                                     # the car's stop point only
+    assert len(moved[0]) == len(moved[1]) == 1
+    assert next(iter(moved[0])) - next(iter(moved[1])) == pytest.approx(P.ONCOMING_ROOM, abs=1e-5)

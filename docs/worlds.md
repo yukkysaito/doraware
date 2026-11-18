@@ -52,8 +52,9 @@ doraware drive town                  # drive among its traffic (spawn points: av
 doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.pedestrians=600
 ```
 
-* **Streets** (`network.py`, `layout.py`): a 5 x 5 grid of junctions 100 m apart (a 514 m square
-  with an outer belt), a four-lane arterial avenue and street through the centre with a lane-wide
+* **Streets** (`network.py`, `layout.py`): a 5 x 5 grid of junctions 100 m apart east-west and 120 m
+  north-south (a 516 m x 596 m town with an outer belt; the longer north-south blocks leave room for
+  cars parked at the kerb of their local streets, and to pass them), a four-lane arterial avenue and street through the centre with a lane-wide
   median, two-lane local streets elsewhere; Japanese rules (`drive_side: left`; `right` mirrors everything). Kerbs, 3 to
   4.5 m paved sidewalks, rounded kerb corners. 21 of the 25 junctions are signalised (three or four
   arms); the four corners are curves (`corner_radius`, 30 m on the centre line; 0: square bends):
@@ -210,14 +211,19 @@ lamps off. The town parking scenarios place their own instead.
 * **Street parking** (free drives: `simulation.traffic.street_parked`, the town's default 10, as many
   as fit; the autonomous town scenarios only with `simulation.traffic.street_parked` set, and
   `lane_follow` passes them through the oncoming lane): cars parked for good at the kerb of two-lane
-  streets, one per lane, 30 m past its start and 35 m before its end (room to stop well back and to
-  pass before the junction), 40 m apart, also across the street, 30 m clear of the ego's start and
-  of its goal (TR-002 once had its goal inside one); only a few fit the town's short streets (0-1
-  per route with 40 asked, the 31 random routes with 10: one parked car on a route; trying the
-  route's lanes first placed none on them either: a spot needs a two-lane street of at least 65 m,
-  20 m clear of the moving traffic, 30 m from the ego and its goal, so `lane_follow`'s passing
-  through the oncoming lane is checked by the road scenario R9); the traffic, buses and cyclists too, passes them in the oncoming lane, and no
-  taxi or delivery stops on their lane.
+  streets, one per lane, 30 m past its start and 45 m before its end (room to stop well back and to
+  pass and be back in before the junction, a bus too), 40 m apart, also across the street, 30 m clear
+  of the ego's start and of its goal (TR-002 once had its goal inside one). The north-south local
+  streets (about 90 m between junctions) have room for them: about 7 per route with 10 asked (the
+  old 100 m grid's 55-70 m streets fitted 0-1). The traffic, buses and cyclists too, passes them in
+  the oncoming lane: it stops far enough behind to swing out past the parked car's side by the time it
+  gets there (sideways at most 0.25 times its speed, a cyclist 0.5; a cyclist rides near the kerb, so
+  further to go), from close behind (left there by one that passed first) at a crawl with a sharper
+  turn, and only where it is back in its lane, with the way back in, 15 m before the junction. An ego
+  out in a lane against its traffic (passing one there) is left 25 m ahead of it to go back in (only
+  one out in that lane: a car turning across a junction in front of an ego in its own lane once stood
+  still for it, T4), and `lane_follow` stops 12 m further back from a vehicle coming the other way in
+  its lane (TR-023: the two stood face to face). No taxi or delivery stops on their lane.
 * **Road cyclists** (6 % of the vehicles, placed from their own random stream; ground truth class
   BICYCLE with a 1.8 x 0.6 m box; the GUI draws the sidewalk cyclists' bicycle and pedalling rider)
   ride at 4 to 5.5 m/s on the kerb lanes of the four-lane roads, 0.5 m from the lane's kerb edge

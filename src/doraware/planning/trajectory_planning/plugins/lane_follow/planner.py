@@ -107,10 +107,12 @@ RETURN_DELAY = 3.0        # [m] and moving back put off this much at a time whil
 PARKED_TIME = 5.0         # [s] passed through the oncoming lane only once it has stood this long
 ONCOMING_SLACK = 3.0      # [s] oncoming traffic must arrive this much later than the pass would end
 ONCOMING_REACH = 200.0    # [m] how far beyond the pass oncoming traffic is looked for
+ONCOMING_ROOM = 12.0      # [m] more room left to a vehicle coming the other way in its lane (to go back in)
 
 PARAMS = ("stop_margin", "corridor_margin", "prediction_time", "clear_time", "comfort_deceleration", "lookahead",
           "time_gap", "lead_min_speed", "curvature_smoothing", "lane_change_length", "lane_change_margin")
 PASSABLE = {ObjectClass.UNKNOWN, ObjectClass.CAR, ObjectClass.TRUCK, ObjectClass.BUS, ObjectClass.STATIC_OBSTACLE}
+VEHICLE_CLASSES = {ObjectClass.CAR, ObjectClass.TRUCK, ObjectClass.BUS, ObjectClass.MOTORCYCLE, ObjectClass.BICYCLE}
 
 
 @dataclass
@@ -152,6 +154,7 @@ class LaneFollow:
         self._geo_cache: Optional[tuple] = None      # every lane's centreline points (stacked), see _lane_geometry
         self._standing: Dict[int, float] = {}           # object id -> time since when it stands
         self.pass_wait: Optional[float] = None           # base arc length (rear axle): wait there to pass
+        self.pass_for: Optional[int] = None              # ... the object it waits to pass
 
     # ---------------------------------------------------------------- inputs
     def on_input(self, name: str, msg: Any) -> None:
@@ -177,7 +180,7 @@ class LaneFollow:
         self.neighbors = {side: neighbor_offset(request.lanes, request.route, self.base, side)
                           for side in (LaneRelation.LEFT_NEIGHBOR, LaneRelation.RIGHT_NEIGHBOR,
                                        LaneRelation.OPPOSITE)}
-        self._standing, self.pass_wait = {}, None
+        self._standing, self.pass_wait, self.pass_for = {}, None, None
         vp = request.vehicle
         self.v_max = min(float(self.lim["max_forward_speed"]), self.path.speed_limit)
         self.a_acc = min(float(self.lim["max_acceleration"]), vp.max_acceleration)
@@ -277,6 +280,7 @@ class LaneFollow:
         path was replaced."""
         base = self.base
         sb_now = base.project_s(x, y)
+        held, held_for = self.pass_wait, self.pass_for
         self.pass_wait = None
         if self.lane_change_end is not None:
             if sb_now < self.lane_change_end:
@@ -309,9 +313,13 @@ class LaneFollow:
                            for n in (LaneRelation.LEFT_NEIGHBOR, LaneRelation.RIGHT_NEIGHBOR)):
                         continue                            # a road with lanes beside: not against traffic
                     ok = self._oncoming_ok(ob, width, sb_now, s_back + L, v, t)
-                    if ok is None or (ok and not free):     # not yet: wait where it can still move out
+                    oid = int(self.objects.object_id[ob["k"]])
+                    if ok is None or (ok and not free) or (held is not None and held_for == oid):
+                        # not yet: wait where it can still move out (and keep waiting there for that one:
+                        # a moment's doubt let it roll on, too close to ever pass)
                         hold = ob["s_back"] - front - L - 3.0      # (1 m short of the latest start)
                         self.pass_wait = hold if self.pass_wait is None else min(self.pass_wait, hold)
+                        self.pass_for = oid
                     if not ok:
                         continue
                 if not free:
@@ -335,7 +343,10 @@ class LaneFollow:
         o = self.objects
         vp = self.request.vehicle
         if not self._lane_free(0.0, ob["s_front"], s_end + vp.vehicle_length + 5.0):
-            return False
+            # no room to go back in after it: a queue standing there (to a junction) is waited behind,
+            # one moving on there will leave room (wait where it can still move out: up close behind
+            # the parked one, it could never pass)
+            return None if self._moving_in(ob["s_front"], s_end + vp.vehicle_length + 5.0) else False
         since = self._standing.get(int(o.object_id[ob["k"]]))
         if since is None or t - since < PARKED_TIME:
             return None
@@ -360,6 +371,21 @@ class LaneFollow:
             if gap < self.p["stop_margin"] + max(closing, 0.0) * (t_pass + ONCOMING_SLACK):
                 return None
         return True
+
+    def _moving_in(self, s_lo: float, s_hi: float) -> bool:
+        """An object moving along the base path in its lane between arc lengths s_lo and s_hi."""
+        o, base = self.objects, self.base
+        half = self.request.vehicle.vehicle_width / 2.0
+        for k in range(len(o)):
+            i = base.project(float(o.x[k]), float(o.y[k]))
+            if not s_lo <= base.s[i] <= s_hi:
+                continue
+            nx, ny = -math.sin(base.yaw[i]), math.cos(base.yaw[i])
+            if abs((o.x[k] - base.x[i]) * nx + (o.y[k] - base.y[i]) * ny) > half + o.width[k] / 2:
+                continue
+            if math.hypot(float(o.velocity_x[k]), float(o.velocity_y[k])) >= self.p["lead_min_speed"]:
+                return True
+        return False
 
     def _hold_return(self, sb_now: float, v: float) -> bool:
         """Just before moving back into its own lane after passing: if a vehicle closes in
@@ -481,6 +507,9 @@ class LaneFollow:
             moving = v_along >= self.p["lead_min_speed"] and s_back - s0 - front >= self.p["stop_margin"]
             v_lead = v_along if moving else 0.0
             gap = self.p["stop_margin"] + (self.p["time_gap"] * v_lead if moving else 0.0)
+            if ob.get("against") and ob["cls"] in VEHICLE_CLASSES:
+                gap += ONCOMING_ROOM                    # one coming the other way in this lane (passing one
+                                                        # parked on its side): room to go back into its own
             out.append((s_back - front - gap, v_lead))
         out += self._box_stops(s0, v0)
         out += self._light_stops(s0, v0)
@@ -890,7 +919,7 @@ class LaneFollow:
                 if best is None or s_back < best["s_back"]:
                     best = {"s_back": s_back, "s_front": s_obj + along,
                             "v_along": max(float(v_along), 0.0), "cls": ObjectClass(int(o.classification[k])),
-                            "k": k}
+                            "k": k, "against": math.cos(rel) < -0.7}
             if best is not None:
                 out.append(best)
         return out

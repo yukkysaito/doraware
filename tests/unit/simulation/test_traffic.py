@@ -26,6 +26,13 @@ def _net(**kw):
 
 
 @pytest.fixture(scope="module")
+def long_net():
+    """Longer blocks: two-lane streets long enough to pass one at the kerb and be back in, with the
+    way back in, 15 m before the junction."""
+    return _net(grid_x=[-130, 0, 130], grid_y=[-130, 0, 130])
+
+
+@pytest.fixture(scope="module")
 def net():
     return _net()
 
@@ -623,14 +630,15 @@ def test_a_vehicle_on_a_new_green_waits_for_a_stopped_ego_still_clearing_the_jun
     assert m._ego_crossing(v, ln, off, front, ego, max(t, since + 0.5)) is None
 
 
-def test_vehicles_overtake_a_standing_taxi_in_the_oncoming_lane_when_it_is_clear(net):
+def test_vehicles_overtake_a_standing_taxi_in_the_oncoming_lane_when_it_is_clear(long_net):
     """A car coming up behind a taxi standing at the kerb of a two-lane road stops with room to
     pull out (LC_ROOM), waits OVERTAKE_WAIT, passes it in the oncoming lane (clear) without
     touching it and comes back into its own lane ahead of it."""
     import random as _random
     from doraware.simulation.traffic.model import LC_ROOM, OVERTAKE_WAIT, TAXI_PULL, Vehicle
+    net = long_net
     m = TrafficModel(net, 0, 0, 0)
-    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 50.0)
+    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 70.0)
     ln = net.lanes[lid]
     taxi = Vehicle(1, "taxi", int(ObjectClass.CAR), 4.4, 1.70, 1.55, 0, lid, 26.0, 0.0, 1.0, _random.Random(1))
     taxi.kerb_stop, taxi.kerb_dwell, taxi.kerb_wait = 26.0, 120.0, 0.01
@@ -968,13 +976,14 @@ def test_a_courier_takes_a_parcel_to_a_door_and_comes_back_to_the_standing_vehic
     assert cycles, seen
 
 
-def test_a_vehicle_at_the_kerb_does_not_pull_out_while_one_passes_it(net):
+def test_a_vehicle_at_the_kerb_does_not_pull_out_while_one_passes_it(long_net):
     """A taxi whose dwell ends (e.g. its passenger got in early) while a car is out passing it
     stands until the car is back in its lane ahead of it; nothing overlaps."""
     import random as _random
     from doraware.simulation.traffic.model import TAXI_PULL, Vehicle
+    net = long_net
     m = TrafficModel(net, 0, 0, 0)
-    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 50.0)
+    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 70.0)
     ln = net.lanes[lid]
     taxi = Vehicle(1, "taxi", int(ObjectClass.CAR), 4.4, 1.70, 1.55, 0, lid, 26.0, 0.0, 1.0, _random.Random(1))
     taxi.kerb_stop, taxi.kerb_dwell, taxi.kerb_wait = 26.0, 120.0, 0.01
@@ -1008,14 +1017,15 @@ def test_in_rain_and_fog_the_drivers_take_more_care_and_people_hurry_in_the_rain
     assert speed < 1.0 and headway > 0.0 and WEATHER_CARE["fog"][0] < 1.0
 
 
-def test_one_passing_goes_back_in_behind_when_oncoming_traffic_comes_after_all(net):
+def test_one_passing_goes_back_in_behind_when_oncoming_traffic_comes_after_all(long_net):
     """Out in the oncoming lane but not yet level with the taxi it passes, a car whose oncoming
     traffic turns up close ahead (OVERTAKE_ABORT) goes back in behind the taxi and stops there; the
     oncoming car and it never overlap."""
     import random as _random
     from doraware.simulation.traffic.model import TAXI_PULL, Vehicle
+    net = long_net
     m = TrafficModel(net, 0, 0, 0)
-    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 50.0)
+    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 70.0)
     ln, opp = net.lanes[lid], net.lanes[m._opposite[lid]]
     taxi = Vehicle(1, "taxi", int(ObjectClass.CAR), 4.4, 1.70, 1.55, 0, lid, 26.0, 0.0, 1.0, _random.Random(1))
     taxi.kerb_stop, taxi.kerb_dwell, taxi.kerb_wait = 26.0, 120.0, 0.01
@@ -1265,3 +1275,30 @@ def test_a_narrow_dead_end_with_a_turning_loop_takes_one_vehicle_at_a_time():
         m.vehicles = [v for v in m.vehicles if v.id not in out]   # (off the end of the street)
     assert waited >= {2, 3}                                    # the later ones held before the narrow part
     assert out == {1, 2, 3}                                    # and all came back out of it
+
+
+def test_traffic_leaves_an_ego_facing_it_in_its_lane_room_to_go_back_in(long_net):
+    """An ego out in a lane against its traffic (passing one at the kerb): a car coming in that lane
+    stops EGO_PASS_ROOM short of it, leaving it the way back into its own lane (TR-023: the oncoming
+    queue stood in front of it, each waiting for the other)."""
+    import random as _random
+    from doraware.simulation.traffic.model import EGO_PASS_ROOM, Vehicle
+    net = long_net
+    m = TrafficModel(net, 0, 0, 0)
+    lid = next(k for k in sorted(m._opposite) if net.lanes[k].length > 70.0)
+    x, y, yaw = net.lanes[lid].pose(60.0)
+    ego = Ego(x, y, yaw + math.pi, 4.9, 1.9, 0.0)                    # facing the lane's traffic
+    car = Vehicle(2, "sedan", int(ObjectClass.CAR), 4.5, 1.76, 1.45, 0, lid, 3.0, 8.0, 1.0, _random.Random(2))
+    car.pose = m._vehicle_pose(car)
+    m.vehicles = [car]
+    for _ in range(int(20 / DT)):
+        m.step(DT, ego)
+    assert car.v < 0.05 and car.lane == lid
+    gap = 60.0 - ego.length / 2 - (car.s + car.length / 2)
+    assert gap > EGO_PASS_ROOM - 1.0, gap
+    ego_along = Ego(x, y, yaw, 4.9, 1.9, 0.0)                          # one going its way: the usual gap
+    car.s, car.v = 3.0, 8.0
+    car.pose = m._vehicle_pose(car)
+    for _ in range(int(20 / DT)):
+        m.step(DT, ego_along)
+    assert 60.0 - ego.length / 2 - (car.s + car.length / 2) < 8.0

@@ -136,16 +136,22 @@ def _carport(bd: Building, edge_of_lot, rng: random.Random) -> None:
         rng.random()
         return
     u = e / length
-    out = np.array([u[1], -u[0]])                       # (to the street)
+    out = np.array([u[1], -u[0]])                       # (to the street: away from the house, whichever way
+    centre = np.asarray(bd.footprint.centroid.coords[0])  # its outline runs)
+    if float(np.dot(out, centre - (a + b) / 2)) > 0.0:
+        out = -out
     at_end = rng.random() < 0.5
     o = b - u * CARPORT[0] if at_end else a
     strip = shapely.Polygon([o - out * 40.0, o + u * CARPORT[0] - out * 40.0, o + u * CARPORT[0] + out, o + out])
+    c = o + u * CARPORT[0] / 2 + out * (HOUSE_WALL[0] - 0.2 - CARPORT[1] / 2)   # its rear by the wall's line
+    rear, nose = c + out * CARPORT[1] / 2, c - out * CARPORT[1] / 2
+    if edge_of_lot.distance(shapely.Point(rear)) >= edge_of_lot.distance(shapely.Point(nose)):
+        return                                          # (a corner: that side is not the street's)
     rest = bd.footprint.difference(strip)
     if rest.geom_type != "Polygon" or rest.area < 40.0:
         return
     bd.footprint = rest
     bd.street = _street_edge(rest, edge_of_lot)
-    c = o + u * CARPORT[0] / 2 + out * (HOUSE_WALL[0] - 0.2 - CARPORT[1] / 2)   # its rear by the wall's line
     bd.carport = (float(c[0]), float(c[1]), float(math.atan2(-out[1], -out[0])))
 
 
