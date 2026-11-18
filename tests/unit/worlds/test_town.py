@@ -336,6 +336,32 @@ def test_downtown_towers_take_varied_forms_within_their_footprints():
     assert seen == set(FORMS)
 
 
+def test_a_podium_terrace_has_a_parapet_and_beds_clear_of_the_tower():
+    # the parapet runs only where the terrace is open; the roof garden's beds keep back from the
+    # parapet and the tower's walls and stand on the terrace
+    import shapely
+
+    from doraware.worlds.plugins.town.buildings import TERRACE_EDGE, _terrace
+    from doraware.worlds.plugins.town.meshkit import Builder
+    lower, upper = shapely.box(0, 0, 40, 30), shapely.box(10, 8, 30, 22)
+    mesh = Builder()
+    _terrace(mesh, lower, upper, 10.0, "wall_x", True)
+    for mat in ("wall_x", "planter", "ground_grass", "ground_hedge"):
+        assert mat in mesh.parts
+    for pos, *_ in mesh.parts["wall_x"]:
+        xy = shapely.MultiPoint(pos[:, :2])
+        assert lower.buffer(1e-6).contains(xy) and not upper.buffer(-1e-6).intersects(xy)
+    zs = np.concatenate([pos[:, 2] for pos, *_ in mesh.parts["wall_x"]])
+    assert zs.min() == pytest.approx(10.0) and zs.max() == pytest.approx(11.0)
+    for pos, *_ in mesh.parts["planter"]:
+        xy = shapely.MultiPoint(pos[:, :2])
+        assert lower.buffer(-TERRACE_EDGE + 1e-6).contains(xy)
+        assert xy.distance(upper) >= TERRACE_EDGE - 1e-6
+    bare = Builder()
+    _terrace(bare, lower, upper, 10.0, "wall_x", False)
+    assert set(bare.parts) == {"wall_x"}
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints

@@ -25,7 +25,7 @@ import shapely
 import shapely.affinity
 
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, Block
-from doraware.worlds.plugins.town.meshkit import Builder, facade_u
+from doraware.worlds.plugins.town.meshkit import Builder, facade_u, polygons
 
 # wall styles: linear base colours (the GUI draws storeys and windows: facade.gdshader)
 STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (0.58, 0.59, 0.60),
@@ -57,7 +57,7 @@ DETAILS = {"balcony": (0.80, 0.80, 0.78), "awning_0": (0.45, 0.06, 0.05), "awnin
            "sign_3": (0.92, 0.92, 0.90), "sign_4": (0.10, 0.55, 0.30), "sign_5": (0.95, 0.45, 0.10),
            "vending_0": (0.85, 0.85, 0.83), "vending_1": (0.60, 0.05, 0.04), "vending_2": (0.06, 0.18, 0.50),
            "sign_vending": (0.80, 0.84, 0.86), "recycle_bin": (0.20, 0.32, 0.62),
-           "cornice": (0.80, 0.79, 0.75)}
+           "cornice": (0.80, 0.79, 0.75), "planter": (0.52, 0.50, 0.47)}
 CORNICE = (0.35, 0.55)         # [m] how far a cornice stands out, its height (under the roof line)
 VENDING = (0.95, 0.72, 1.83)   # [m] width, depth, height of a vending machine
 VENDING_SHARE = 0.2            # share of the buildings with some (in front of their street side)
@@ -416,6 +416,45 @@ def _roof_units(mesh: Builder, roof: shapely.Polygon, top: float, rng: random.Ra
             mesh.prism("roof_tank", "roof_tank", tank, top + 1.2, top + 1.2 + rng.uniform(1.6, 2.6))
 
 
+TERRACE_EDGE = 1.5        # [m] a roof garden's beds: back from the terrace's parapet and the wall above
+TERRACE_BED = (4.0, 1.2)  # [m] ... laid out in squares of this side, paths of this width between them
+TERRACE_SHARE = 0.6       # share of the podium roofs planted
+
+
+def _terrace(mesh: Builder, lower: shapely.Polygon, upper: shapely.Polygon, top: float, wall: str,
+             garden: bool) -> None:
+    """A lower roof with a tier or tower standing on it (a podium, a setback): its parapet where
+    it is open and, when ``garden``, planted beds between paved paths (a roof garden)."""
+    rim = lower.difference(lower.buffer(-0.35, join_style="mitre")).difference(upper)
+    for g in polygons(rim):
+        if g.area > 0.05:
+            mesh.prism(wall, wall, g, top, top + 1.0)
+    if not garden:
+        return
+    free = lower.buffer(-TERRACE_EDGE, join_style="mitre").difference(upper.buffer(TERRACE_EDGE, join_style="mitre"))
+    if free.is_empty:
+        return
+    x0, y0, x1, y1 = free.bounds
+    step = sum(TERRACE_BED)
+    k = 0
+    for i in range(int((x1 - x0) // step) + 1):
+        for j in range(int((y1 - y0) // step) + 1):
+            cell = shapely.box(x0 + i * step, y0 + j * step, x0 + i * step + TERRACE_BED[0],
+                               y0 + j * step + TERRACE_BED[0])
+            for bed in polygons(free.intersection(cell)):
+                if bed.area < 4.0:
+                    continue
+                k += 1
+                mesh.prism("planter", None, bed, top, top + 0.45)            # its kerb
+                soil = bed.buffer(-0.15, join_style="mitre")
+                if soil.is_empty:
+                    continue
+                if k % 3 == 0:                                                # shrubs, or a lawn
+                    mesh.prism("ground_hedge", "ground_hedge", soil, top + 0.45, top + 1.1)
+                else:
+                    mesh.flat("ground_grass", soil, top + 0.4)
+
+
 STAIR = (2.6, 1.3, 3.2)    # [m] an outside stair's width along the wall, depth out of it, storey
 
 
@@ -559,6 +598,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
     wrng = random.Random(seed * 91541)
     frng = random.Random(seed * 60811)                 # the towers' forms
     qrng = random.Random(seed * 47123)                 # the rooftop units and tanks
+    trng = random.Random(seed * 38261)                 # the roof gardens
     bikes: List[list] = []
     aircons: List[list] = []
     facades: List[list] = []
@@ -629,6 +669,12 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 edge = poly.buffer(0.6, join_style="mitre")      # each floor's slab edge, standing out
                 mesh.prism("cornice", "cornice", edge, t1 - 0.45, t1)
         roof, top = tiers[-1][0], tiers[-1][2]
+        if bd.podium is not None:                       # the podium's roof: a terrace round the tower
+            _terrace(mesh, bd.podium[0], tiers[0][0], z + bd.podium[1], wall,
+                     trng.random() < TERRACE_SHARE)
+        for (low, _, t1), (up, _, _) in zip(tiers, tiers[1:]):
+            if form != "twist":                         # a setback's terraces
+                _terrace(mesh, low, up, t1, wall, False)
         _street_details(mesh, bd, z, rng)
         _entrance_canopy(mesh, bd, z)
         if form == "twist":
