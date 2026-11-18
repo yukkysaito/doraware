@@ -18,6 +18,7 @@ const GOAL := Color(0.30, 0.95, 0.55)
 const PAINT := Color(0.93, 0.94, 0.95)
 
 const CITY_GROUND := Color(0.29, 0.30, 0.27)
+const CLEAR_HAZE := 0.0012                 # [1/m] clear days' haze (contrast 89 % at 100 m, 55 % at 500 m)
 const FOG_DENSITY := 0.028                # [1/m] the fog's (contrast exp(-d x): half in 25 m, 6 % at 100 m)
 const OVERLAY := 2                      # visual layer of overlays (markers, grid): the sensor camera skips it
 const FACADE = preload("res://scripts/gui/facade.gdshader")
@@ -185,6 +186,8 @@ func _apply_environment() -> void:
 		e.glow_intensity = 0.9
 		e.glow_hdr_threshold = 0.9
 		e.fog_light_color = Color(0.06, 0.07, 0.10)
+	if weather == "clear" and tod != "night":           # a light haze: the far blocks take the sky's colour
+		e.fog_density = CLEAR_HAZE
 	if weather in ["cloudy", "rain", "fog"]:
 		_city_sky.set_shader_parameter("cloud_cover", 1.0)
 		sun.light_energy *= 0.4
