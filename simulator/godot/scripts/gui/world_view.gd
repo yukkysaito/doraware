@@ -25,6 +25,7 @@ const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
 const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
 const PAINT_SHADER = preload("res://scripts/gui/paint.gdshader")
+const ROOF_SHADER = preload("res://scripts/gui/roof.gdshader")
 const HEDGE = preload("res://scripts/gui/hedge.gdshader")
 const HEDGE_LEAF = preload("res://scripts/gui/hedge_leaf.gdshader")
 const SIGN = preload("res://scripts/gui/sign.gdshader")
@@ -212,7 +213,7 @@ func _apply_environment() -> void:
 			if m is ShaderMaterial and (n.begins_with("wall_") or n.begins_with("urban_")):
 				(m as ShaderMaterial).set_shader_parameter("lit", night)
 			elif m is ShaderMaterial and (n == "road_sidewalk" or n == "ground_paving" or n == "road_carriageway"
-					or n == "road_parking" or n.begins_with("marking_")):
+					or n == "road_parking" or n.begins_with("marking_") or n == "roof_flat"):
 				(m as ShaderMaterial).set_shader_parameter("wet", wet)
 			elif m is BaseMaterial3D and wet > 0.0 and (n.begins_with("road_") or n.begins_with("marking_")
 					or n == "kerb" or n == "tactile"):
@@ -320,6 +321,8 @@ static func _load_gltf(path: String) -> Node3D:
 					done[m] = _facade(m)
 				elif mn.begins_with("marking_"):
 					done[m] = _paint(m)
+				elif mn == "roof_flat":
+					done[m] = _roof(m)
 				elif mn == "road_sidewalk" or mn == "ground_paving":
 					done[m] = _paving(m)
 				elif mn == "road_carriageway" or mn == "road_parking":
@@ -522,6 +525,15 @@ static func _facade(m: BaseMaterial3D) -> Material:
 static func _paint(m: BaseMaterial3D) -> Material:
 	var sm := ShaderMaterial.new()                  # worn in patches (paint.gdshader)
 	sm.shader = PAINT_SHADER
+	sm.set_shader_parameter("base_color", m.albedo_color)
+	sm.resource_name = m.resource_name
+	return sm
+
+
+## Flat roofs: weathered concrete pavers with grime and water stains (roof.gdshader).
+static func _roof(m: BaseMaterial3D) -> Material:
+	var sm := ShaderMaterial.new()
+	sm.shader = ROOF_SHADER
 	sm.set_shader_parameter("base_color", m.albedo_color)
 	sm.resource_name = m.resource_name
 	return sm
