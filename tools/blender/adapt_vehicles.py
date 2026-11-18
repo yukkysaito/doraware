@@ -84,6 +84,31 @@ def separate_loose(o):
     return [x for x in bpy.context.selected_objects]
 
 
+def split_rear(o):
+    """The faces of ``o`` behind the middle (x <= 0) as their own object (``o`` itself when all are),
+    None when there are none."""
+    world = o.matrix_world
+    rear = [p.index for p in o.data.polygons if (world @ p.center).x <= 0.0]
+    if not rear:
+        return None
+    if len(rear) == len(o.data.polygons):
+        return o
+    for p in o.data.polygons:
+        p.select = p.index in set(rear)
+    bpy.ops.object.select_all(action="DESELECT")
+    o.select_set(True)
+    bpy.context.view_layer.objects.active = o
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="FACE")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for p in o.data.polygons:
+        p.select = p.index in set(rear)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.separate(type="SELECTED")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return next(x for x in bpy.context.selected_objects if x is not o)
+
+
 def join(objs, name):
     objs = [o for o in objs if o.name in bpy.context.scene.objects]
     if not objs:
@@ -179,8 +204,17 @@ def adapt(kind, spec, out):
             elif mat.name in spec.get("glass", []):
                 mat.name = "glass"
     # lamps
-    for role, rx in (("lamp_head", spec["head"]), ("lamp_brake", spec["brake"])):
-        join([o for o in objects() if matches(o, rx) and not matches(o, spec["wheels"])], role)
+    heads = [o for o in objects() if matches(o, spec["head"]) and not matches(o, spec["wheels"])]
+    brakes = [o for o in objects() if matches(o, spec["brake"]) and not matches(o, spec["wheels"])
+              and o not in heads]
+    for o in list(heads):                                       # (a lamp glass may hold the rear lamps
+        rear = split_rear(o)                                    # too: those are brake lamps)
+        if rear is o:
+            heads.remove(o)
+        if rear is not None:
+            brakes.append(rear)
+    join(heads, "lamp_head")
+    join(brakes, "lamp_brake")
     inds = [o for o in objects() if matches(o, spec.get("ind", "")) and not o.name.startswith("lamp_")]
     parts = []
     for o in inds:
