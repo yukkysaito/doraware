@@ -525,6 +525,8 @@ static func _facade(m: BaseMaterial3D) -> Material:
 		sm.set_shader_parameter("storey", 2.9)
 		sm.set_shader_parameter("bay", 3.4)
 		sm.set_shader_parameter("shopfront", 0.0)
+		if m.resource_name.hash() % 3 != 0:      # most houses: siding (the rest: their plaster)
+			sm.set_shader_parameter("siding", 1.0)
 	sm.resource_name = m.resource_name
 	_apply_texture(sm, _wall_role(m.resource_name))
 	return sm

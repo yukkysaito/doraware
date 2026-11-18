@@ -16,7 +16,8 @@ uniform vec3 wall_color : source_color = vec3(0.8);
 uniform float storey = 3.2;      // [m]
 uniform float bay = 3.0;         // [m]
 uniform float glazing = 0.0;     // 0: punched windows, 1: a glass curtain wall with mullions
-uniform vec3 glass_tint = vec3(1.0);   // the glass' tint (curtain walls: bronze, green, silver)
+uniform vec3 glass_tint = vec3(1.0);
+uniform float siding = 0.0;      // 1: a house's siding (サイディング): boards with shadowed laps, per wall a panel width   // the glass' tint (curtain walls: bronze, green, silver)
 uniform float lit = 0.0;         // night: share of the windows lit from inside
 uniform float shopfront = 1.0;   // 1: the ground floor is a shop front (houses: 0)
 uniform float grid = 0.0;        // 1: bays from UV.x: FACADE_ROW * n + bay + (position - margin)
@@ -146,6 +147,13 @@ void fragment() {
 		wall_tint = wall_color * texture(tex_albedo, q).rgb / max(tex_mean, vec3(0.02));
 		wall_rough = texture(tex_rough, q).r;
 		joint = 0.0;                        // its own joints
+	}
+	if (siding > 0.5) {                     // lap boards 0.2 m high (a shadow under each lap), panel joints
+		float lap = fract(h / 0.2);
+		float shade = mix(0.82, 1.0, smoothstep(0.0, 0.18, lap)) * (1.0 - 0.06 * smoothstep(0.85, 1.0, lap));
+		float pj = 1.0 - band(fract(u / 3.03), 0.0, 0.996, 0.002) * 0.12;
+		wall_tint *= mix(1.0, shade * pj, vertical);
+		joint = 0.0;
 	}
 	vec3 wall = wall_tint * slab * (0.96 + 0.06 * hash(cell * 0.37)) * (1.0 - 0.10 * joint * vertical);
 	wall = mix(wall, wall_color * 1.18 + 0.05, sill);
