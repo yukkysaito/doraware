@@ -243,6 +243,9 @@ func _set_rain(on: bool) -> void:
 	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	sm.albedo_color = Color(0.75, 0.8, 0.9, 0.35)
 	sm.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	sm.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA   # (right in front of the lens a
+	sm.distance_fade_min_distance = 1.5                                # streak would be a thick white rod:
+	sm.distance_fade_max_distance = 6.0                                # faded in from 1.5 to 6 m)
 	streak.material = sm
 	_rain.draw_pass_1 = streak
 	_rain.layers = 1
