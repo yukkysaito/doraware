@@ -166,6 +166,8 @@ def window_variant(kind, trim, metal):
     if extra in ("balcony", "parapet"):
         depth, h = 1.05, 1.1
         trim.box(-BAY / 2.0, BAY / 2.0, -0.18, 0.0, depth, bevel=0.01)             # the slab
+        trim.box(-BAY / 2.0, -BAY / 2.0 + 0.04, 0.0, 2.3, depth - 0.12, bevel=0.005)   # the partition
+        #                                     (隔て板) between this bay's balcony and the next
         if extra == "parapet":                                                      # a solid parapet
             trim.front_box(-BAY / 2.0, BAY / 2.0, 0.0, h - 0.06, depth - 0.10, depth)
             metal.front_box(-BAY / 2.0, BAY / 2.0, h - 0.06, h, depth - 0.12, depth + 0.02)

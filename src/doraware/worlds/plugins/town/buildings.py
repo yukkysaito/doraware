@@ -39,6 +39,7 @@ STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (
 GLASS_STYLES = ("glass", "glass_bronze", "glass_green", "glass_silver")   # curtain walls: glass tints
 CLASSIC_STYLES = ("stone", "granite")
 BASE_STYLES = ("granite", "dark", "slate", "stone")   # two-tone facades: the lowest storeys' walls
+GLASS_STOREY = 3.8                      # [m] a curtain wall's storey (world_view.gd: wall_glass storey)
 BASE_STOREY = 3.2                       # [m] the facade shader's storey (a two-tone base: one or two)   # the classic facades' walls (window type 3)
 CLASSIC_SHARE = 0.15                    # share of the mixed and outer buildings with a classic facade
 URBAN = ("tile", "white", "concrete", "brick", "dark", "cream", "red_brick", "sand", "slate", "terracotta", "sage")
@@ -427,6 +428,16 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 mesh.prism(facade_material(base_style, windows), None, poly, t0, cut, grid=grid)
                 facades += _facades(poly, t0, cut, windows, base_style, variant)
                 tiers = [(poly, cut, t1)]
+        if bd.style.startswith("glass") and form != "twist":
+            c = bd.footprint.centroid                    # some curtain walls: a slab edge band out of
+            if int(abs(c.x * 1.7 + c.y * 3.3)) % 3 == 0:  # the glass every other storey (by its place)
+                for poly, t0, t1 in tiers:
+                    edge = poly.buffer(0.45, join_style="mitre").difference(poly)
+                    y = (math.floor(t0 / (2 * GLASS_STOREY)) + 1) * 2 * GLASS_STOREY     # (on its storey lines)
+                    while y < t1 - 1.0:
+                        for g in getattr(edge, "geoms", [edge]):
+                            mesh.prism("cornice", "cornice", g, y - 0.35, y)
+                        y += GLASS_STOREY * 2
         for poly, t0, t1 in tiers:
             mesh.prism(wall, "roof_flat", poly, t0, t1, grid=grid)
             if grid:
