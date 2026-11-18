@@ -748,6 +748,7 @@ const FACADE_BAY := 3.0        # [m] buildings.BAY (facade.gdshader's bay)
 const FACADE_STOREY := 3.2     # [m] buildings.STOREY
 const FACADE_RANGE := 180.0    # [m]
 const FACADE_CHUNK := 60.0     # [m]
+const FACADE_VARIANTS := {0: ["balcony", "parapet", "box"], 1: ["louver"], 2: ["fins"]}   # buildings.FACADE_VARIANTS (after "")
 const FACADE_LIFT := 0.004     # [m] off the wall: a trim's faces in the wall's plane flickered against it
 
 
@@ -770,6 +771,23 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 			lo = minf(lo, box.position.y)
 			hi = maxf(hi, box.end.y)
 		extent[kind] = Vector2(lo, hi)
+	for t in FACADE_VARIANTS:                     # the variants (optional: else the type's own trims)
+		for v in FACADE_VARIANTS[t]:
+			var vk := "window_%d_%s" % [t, v]
+			var vs: Dictionary = models.get("facade_" + vk, {})
+			if vs.is_empty():
+				continue
+			var vp := _model_parts(str(vs.get("path", "")))
+			if vp.is_empty():
+				continue
+			parts[vk] = vp
+			var vlo := INF
+			var vhi := -INF
+			for p in vp:
+				var vb: AABB = (p[1] as Transform3D) * (p[0] as Mesh).get_aabb()
+				vlo = minf(vlo, vb.position.y)
+				vhi = maxf(vhi, vb.end.y)
+			extent[vk] = Vector2(vlo, vhi)
 	var trim_mat := StandardMaterial3D.new()
 	trim_mat.vertex_color_use_as_albedo = true
 	trim_mat.roughness = 0.72
@@ -785,6 +803,10 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 		var tint := wall.lerp(Color(0.70, 0.68, 0.64), 0.55)   # linear, as the wall colours
 		for j in range(int(floor(bottom / FACADE_STOREY)), int(ceil(top / FACADE_STOREY)) + 1):
 			var kind := "window_%d" % int(r[6])
+			var variant := int(r[12]) if r.size() > 12 else 0
+			var names: Array = FACADE_VARIANTS.get(int(r[6]), [])
+			if variant > 0 and variant <= names.size() and parts.has("%s_%s" % [kind, names[variant - 1]]):
+				kind = "%s_%s" % [kind, names[variant - 1]]
 			if j == 0:                       # the ground floor: a shop front (classic facades: an arcade)
 				kind = "shop_classic" if int(r[6]) == 3 else "shop"
 			var y := j * FACADE_STOREY

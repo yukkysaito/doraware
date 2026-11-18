@@ -216,10 +216,21 @@ def facade_material(style: str, windows: int) -> str:
     return f"urban_{style}_{windows}"
 
 
-def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: str) -> List[list]:
+# the trims' variants per window type (tools/blender/make_facades.py: window_<type>_<variant>; 0: plain)
+FACADE_VARIANTS = {0: ("", "balcony", "parapet", "box"), 1: ("", "louver"), 2: ("", "fins"), 3: ("",)}
+
+
+def facade_variant(poly: shapely.Polygon, windows: int) -> int:
+    """A building's trim variant for its window type, by its place (no random draw)."""
+    c = poly.centroid
+    return int(abs(c.x * 2.3 + c.y * 4.1)) % len(FACADE_VARIANTS[windows])
+
+
+def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: str, variant: int = 0) -> List[list]:
     """The rows of window bays of a prism's walls (as ``Builder.wall`` with ``grid=BAY`` lays
-    them out): [x0, y0, x1, y1, z0, z1, window type, margin, bays, r, g, b] per wall with a bay
-    (map frame, the wall from its start to its end, facing right of that; the wall colour)."""
+    them out): [x0, y0, x1, y1, z0, z1, window type, margin, bays, r, g, b, variant] per wall with a
+    bay (map frame, the wall from its start to its end, facing right of that; the wall colour; the
+    trims' variant: FACADE_VARIANTS)."""
     out = []
     poly = shapely.geometry.polygon.orient(poly, 1.0)
     for ring in [poly.exterior, *poly.interiors]:
@@ -229,7 +240,7 @@ def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: s
             _, n, margin = facade_u(ln, BAY)
             if n:
                 out.append([float(a[0]), float(a[1]), float(b[0]), float(b[1]), z0, z1, windows, margin, n,
-                            *STYLES[style]])
+                            *STYLES[style], variant])
     return out
 
 
@@ -391,12 +402,13 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
             if bd.kind in ("mixed", "outer") and wrng.random() < CLASSIC_SHARE:
                 windows, bd.style = CLASSIC, wrng.choice(CLASSIC_STYLES)   # a classic stone facade
             wall, grid = facade_material(bd.style, windows), BAY
+            variant = facade_variant(bd.footprint, windows)
         top = z + bd.height
         if bd.podium is not None:
             pod, ph = bd.podium
             mesh.prism(wall, "roof_flat", pod, z, z + ph, grid=grid)
             if grid:
-                facades += _facades(pod, z, z + ph, windows, bd.style)
+                facades += _facades(pod, z, z + ph, windows, bd.style, variant)
             base = z + ph
         else:
             base = z
@@ -413,12 +425,12 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 cut = BASE_STOREY * (1 + h % 2)          # (on a storey line of the facade shader)
                 base_style = BASE_STYLES[h % len(BASE_STYLES)]
                 mesh.prism(facade_material(base_style, windows), None, poly, t0, cut, grid=grid)
-                facades += _facades(poly, t0, cut, windows, base_style)
+                facades += _facades(poly, t0, cut, windows, base_style, variant)
                 tiers = [(poly, cut, t1)]
         for poly, t0, t1 in tiers:
             mesh.prism(wall, "roof_flat", poly, t0, t1, grid=grid)
             if grid:
-                facades += _facades(poly, t0, t1, windows, bd.style)
+                facades += _facades(poly, t0, t1, windows, bd.style, variant)
             if form == "twist":
                 edge = poly.buffer(0.6, join_style="mitre")      # each floor's slab edge, standing out
                 mesh.prism("cornice", "cornice", edge, t1 - 0.45, t1)
