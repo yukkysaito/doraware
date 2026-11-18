@@ -24,6 +24,7 @@ const FACADE = preload("res://scripts/gui/facade.gdshader")
 const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
 const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
+const PAINT_SHADER = preload("res://scripts/gui/paint.gdshader")
 const HEDGE = preload("res://scripts/gui/hedge.gdshader")
 const HEDGE_LEAF = preload("res://scripts/gui/hedge_leaf.gdshader")
 const SIGN = preload("res://scripts/gui/sign.gdshader")
@@ -211,7 +212,7 @@ func _apply_environment() -> void:
 			if m is ShaderMaterial and (n.begins_with("wall_") or n.begins_with("urban_")):
 				(m as ShaderMaterial).set_shader_parameter("lit", night)
 			elif m is ShaderMaterial and (n == "road_sidewalk" or n == "ground_paving" or n == "road_carriageway"
-					or n == "road_parking"):
+					or n == "road_parking" or n.begins_with("marking_")):
 				(m as ShaderMaterial).set_shader_parameter("wet", wet)
 			elif m is BaseMaterial3D and wet > 0.0 and (n.begins_with("road_") or n.begins_with("marking_")
 					or n == "kerb" or n == "tactile"):
@@ -517,12 +518,13 @@ static func _facade(m: BaseMaterial3D) -> Material:
 	return sm
 
 
-## Road markings: paint with fine wear (the road's grain, lighter and smoother).
+## Road markings: paint worn thin in patches and chipped (paint.gdshader).
 static func _paint(m: BaseMaterial3D) -> Material:
-	var g := _ground_mat(m.albedo_color)
-	g.resource_name = m.resource_name
-	g.roughness = 0.62
-	return g
+	var sm := ShaderMaterial.new()                  # worn in patches (paint.gdshader)
+	sm.shader = PAINT_SHADER
+	sm.set_shader_parameter("base_color", m.albedo_color)
+	sm.resource_name = m.resource_name
+	return sm
 
 
 ## Sidewalks and plazas: interlocking paving blocks (paving.gdshader).
