@@ -16,6 +16,7 @@ uniform vec3 wall_color : source_color = vec3(0.8);
 uniform float storey = 3.2;      // [m]
 uniform float bay = 3.0;         // [m]
 uniform float glazing = 0.0;     // 0: punched windows, 1: a glass curtain wall with mullions
+uniform vec3 glass_tint = vec3(1.0);   // the glass' tint (curtain walls: bronze, green, silver)
 uniform float lit = 0.0;         // night: share of the windows lit from inside
 uniform float shopfront = 1.0;   // 1: the ground floor is a shop front (houses: 0)
 uniform float grid = 0.0;        // 1: bays from UV.x: FACADE_ROW * n + bay + (position - margin)
@@ -108,7 +109,7 @@ void fragment() {
 	// brighter towards the bottom of the pane (darker under the lintel), blinds behind some windows
 	float r = hash(cell + plane * 13.0);
 	float fy = clamp((f.y - bottom) / max(top - bottom, 0.01), 0.0, 1.0);
-	vec3 glass = mix(vec3(0.05, 0.065, 0.085), vec3(0.17, 0.21, 0.26), 0.25 + 0.5 * r) * (1.15 - 0.35 * fy);
+	vec3 glass = mix(vec3(0.05, 0.065, 0.085), vec3(0.17, 0.21, 0.26), 0.25 + 0.5 * r) * (1.15 - 0.35 * fy) * glass_tint;
 	float blinds = step(0.62, hash(cell * 2.3 + plane)) * (1.0 - step(0.5, glazing));
 	float drop = mix(0.35, 0.9, hash(cell * 5.7 + 1.0));
 	float cover = blinds * step(1.0 - drop, (f.y - bottom) / max(top - bottom, 0.01));

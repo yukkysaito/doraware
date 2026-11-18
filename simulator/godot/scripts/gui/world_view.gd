@@ -25,6 +25,8 @@ const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
 const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
 const PAINT_SHADER = preload("res://scripts/gui/paint.gdshader")
+const GLASS_TINTS := {"wall_glass_bronze": Vector3(1.35, 1.05, 0.75), "wall_glass_green": Vector3(0.8, 1.2, 1.05),
+	"wall_glass_silver": Vector3(1.5, 1.5, 1.5)}   # curtain walls' glass tints (the town's glass styles)
 const ROOF_SHADER = preload("res://scripts/gui/roof.gdshader")
 const HEDGE = preload("res://scripts/gui/hedge.gdshader")
 const HEDGE_LEAF = preload("res://scripts/gui/hedge_leaf.gdshader")
@@ -462,7 +464,7 @@ static func _wall_role(name: String) -> String:
 		return "concrete"
 	if style == "tile":
 		return "tiles"
-	if style == "glass":
+	if style.begins_with("glass"):
 		return ""
 	return "plaster"
 
@@ -508,8 +510,9 @@ static func _facade(m: BaseMaterial3D) -> Material:
 		sm.resource_name = name
 		_apply_texture(sm, _wall_role("wall_" + name.substr(6, k - 6)))
 		return sm
-	if m.resource_name == "wall_glass":
+	if m.resource_name.begins_with("wall_glass"):
 		sm.set_shader_parameter("glazing", 1.0)
+		sm.set_shader_parameter("glass_tint", GLASS_TINTS.get(m.resource_name, Vector3.ONE))
 		sm.set_shader_parameter("storey", 3.8)
 		sm.set_shader_parameter("bay", 1.6)
 	elif m.resource_name.begins_with("wall_house"):

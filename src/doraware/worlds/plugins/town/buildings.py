@@ -30,11 +30,13 @@ from doraware.worlds.plugins.town.meshkit import Builder, facade_u
 # wall styles: linear base colours (the GUI draws storeys and windows: facade.gdshader)
 STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (0.58, 0.59, 0.60),
           "brick": (0.46, 0.30, 0.22), "dark": (0.30, 0.31, 0.33), "glass": (0.16, 0.22, 0.28),
+          "glass_bronze": (0.24, 0.20, 0.16), "glass_green": (0.15, 0.24, 0.22), "glass_silver": (0.30, 0.32, 0.34),
           "cream": (0.86, 0.80, 0.66), "house_white": (0.88, 0.87, 0.84), "house_beige": (0.80, 0.72, 0.60),
           "house_grey": (0.62, 0.62, 0.61), "house_brown": (0.52, 0.40, 0.31),
           "red_brick": (0.45, 0.20, 0.13), "sand": (0.76, 0.64, 0.46), "slate": (0.36, 0.41, 0.47),
           "terracotta": (0.62, 0.36, 0.24), "sage": (0.55, 0.62, 0.55),
           "stone": (0.40, 0.32, 0.23), "granite": (0.29, 0.28, 0.27)}
+GLASS_STYLES = ("glass", "glass_bronze", "glass_green", "glass_silver")   # curtain walls: glass tints
 CLASSIC_STYLES = ("stone", "granite")   # the classic facades' walls (window type 3)
 CLASSIC_SHARE = 0.15                    # share of the mixed and outer buildings with a classic facade
 URBAN = ("tile", "white", "concrete", "brick", "dark", "cream", "red_brick", "sand", "slate", "terracotta", "sage")
@@ -178,6 +180,9 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
                     if tower.geom_type != "Polygon" or tower.area < 150:
                         tower = pod
                     style = "glass" if rng.random() < 0.45 else rng.choice(URBAN)
+                    if style == "glass":                   # its tint by its place (no random draw)
+                        c = tower.centroid
+                        style = GLASS_STYLES[int(abs(c.x * 3.7 + c.y * 1.3)) % len(GLASS_STYLES)]
                     out.append(Building(tower, rng.uniform(42.0, 105.0), style,
                                         podium=(pod, rng.choice([7.5, 10.5, 13.5]))))
         elif b.kind == "mixed":
@@ -379,7 +384,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         aircons += _aircons(bd, KERB_HEIGHT, arng)
         wall = f"wall_{bd.style}"
         grid = None
-        if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and bd.style != "glass":
+        if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and not bd.style.startswith("glass"):
             windows = wrng.randrange(CLASSIC)          # urban: bays laid out per wall, trims by the GUI
             if bd.kind in ("mixed", "outer") and wrng.random() < CLASSIC_SHARE:
                 windows, bd.style = CLASSIC, wrng.choice(CLASSIC_STYLES)   # a classic stone facade
@@ -409,7 +414,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         _street_details(mesh, bd, z, rng)
         if form == "twist":
             continue
-        if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and bd.style != "glass":
+        if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and not bd.style.startswith("glass"):
             depth, height = (0.7, 0.9) if grid and windows == CLASSIC else CORNICE   # classic: heavier
             band = roof.buffer(depth, join_style="mitre").difference(roof)
             for g in getattr(band, "geoms", [band]):                 # a cornice under the parapet
