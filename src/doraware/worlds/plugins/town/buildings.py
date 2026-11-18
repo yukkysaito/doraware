@@ -235,7 +235,7 @@ def facade_material(style: str, windows: int) -> str:
 
 
 # the trims' variants per window type (tools/blender/make_facades.py: window_<type>_<variant>; 0: plain)
-FACADE_VARIANTS = {0: ("", "balcony", "parapet", "box"), 1: ("", "louver"), 2: ("", "fins"), 3: ("",)}
+FACADE_VARIANTS = {0: ("", "balcony", "parapet", "box"), 1: ("", "louver"), 2: ("", "fins"), 3: ("", "balustrade", "arch")}
 
 
 def facade_variant(poly: shapely.Polygon, windows: int) -> int:
@@ -471,6 +471,30 @@ def _rear_stairs(mesh: Builder, bd: Building, z: float, top: float) -> None:
             mesh.box("roof_steel", float(q[0]), float(q[1]), yaw, 0.08, 0.08, z, z + floors * st + 1.0)
 
 
+def _quoins(mesh: Builder, poly: shapely.Polygon, z0: float, z1: float) -> None:
+    """A classic facade's quoins (隅石): stones at its convex corners, long and short in turn on
+    each wall, standing a little out of it."""
+    ring = np.asarray(shapely.geometry.polygon.orient(poly, 1.0).exterior.coords)[:-1, :2]
+    k = len(ring)
+    for i in range(k):
+        p, prev, nxt = ring[i], ring[i - 1], ring[(i + 1) % k]
+        u_in, u_out = p - prev, nxt - p
+        if np.hypot(*u_in) < 3.0 or np.hypot(*u_out) < 3.0:
+            continue
+        u_in, u_out = u_in / np.hypot(*u_in), u_out / np.hypot(*u_out)
+        if u_in[0] * u_out[1] - u_in[1] * u_out[0] <= 0.3:
+            continue                                     # (convex corners only)
+        y, row = z0, 0
+        while y + 0.6 <= z1:
+            for u, long_side in ((u_out, row % 2 == 0), (-u_in, row % 2 == 1)):
+                ln = 0.9 if long_side else 0.55
+                n = np.array([u[1], -u[0]]) if u is u_out else np.array([-u[1], u[0]])   # out of that wall
+                c = p + u * ln / 2.0 + n * 0.02
+                mesh.box("cornice", float(c[0]), float(c[1]), math.atan2(u[1], u[0]), ln, 0.16, y, y + 0.55)
+            y += 0.6
+            row += 1
+
+
 def _roof_billboard(mesh: Builder, bd: Building, roof: shapely.Polygon, top: float) -> None:
     """A billboard (屋上看板) on a quarter of the mid-rise urban roofs (by their place): a lettered
     board facing the street on a steel frame, set back from the parapet."""
@@ -611,6 +635,8 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
         _roof_units(mesh, roof, top, qrng)
+        if grid and windows == CLASSIC:
+            _quoins(mesh, tiers[0][0], z + BASE_STOREY, top - 1.0)
         _roof_billboard(mesh, bd, roof, top)
         _rear_stairs(mesh, bd, z, top)
     return bikes, aircons, facades, doors, walls

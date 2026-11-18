@@ -748,7 +748,7 @@ const FACADE_BAY := 3.0        # [m] buildings.BAY (facade.gdshader's bay)
 const FACADE_STOREY := 3.2     # [m] buildings.STOREY
 const FACADE_RANGE := 180.0    # [m]
 const FACADE_CHUNK := 60.0     # [m]
-const FACADE_VARIANTS := {0: ["balcony", "parapet", "box"], 1: ["louver"], 2: ["fins"]}   # buildings.FACADE_VARIANTS (after "")
+const FACADE_VARIANTS := {0: ["balcony", "parapet", "box"], 1: ["louver"], 2: ["fins"], 3: ["balustrade", "arch"]}   # buildings.FACADE_VARIANTS (after "")
 const SHUTTER_SHARE := 0.18   # shop front bays with the shutter down
 const FACADE_LIFT := 0.004     # [m] off the wall: a trim's faces in the wall's plane flickered against it
 

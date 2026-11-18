@@ -104,7 +104,7 @@ VEHICLE_KINDS = ("sedan", "taxi", "kei", "minivan", "suv", "van", "truck", "kei_
 VEHICLE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_vehicles.py"
 FACADE_KINDS = ("window_0", "window_1", "window_2", "window_3", "shop", "shop_classic",
                 "window_0_balcony", "window_0_parapet", "window_0_box", "window_1_louver", "window_2_fins",
-                "shop_shutter")
+                "shop_shutter", "window_3_balustrade", "window_3_arch")
 FACADE_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_facades.py"
 PROP_KINDS = ("street_light", "banner", "bollard", "entrance", "house_door")
 PROP_SCRIPT = REPO_ROOT / "tools" / "blender" / "make_props.py"

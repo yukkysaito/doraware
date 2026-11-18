@@ -27,7 +27,7 @@ CLASSIC = dict(side=0.27, bottom=0.22, top=0.76)                 # type 3 upper 
 ARCADE = dict(side=0.14, bottom=0.04, top=0.80)                  # type 3 ground floor
 KINDS = ("window_0", "window_1", "window_2", "window_3", "shop", "shop_classic",
          "window_0_balcony", "window_0_parapet", "window_0_box", "window_1_louver", "window_2_fins",
-         "shop_shutter")
+         "shop_shutter", "window_3_balustrade", "window_3_arch")
 # variants (a building takes one for all its upper floors): the type's trims and, out of the wall,
 # a balcony with a metal railing, a balcony with a solid parapet (an apartment block's), a deep
 # frame round the window, sunshade louvers over it, deep vertical fins between the bays
@@ -158,6 +158,41 @@ def window(kind, trim, metal):
         metal.box(-ox, ox, y0 - 0.03, y0, 0.05, bevel=0.005)
 
 
+def classic_variant(kind, trim):
+    """Type 3's variants: a balustrade under the window (balusters between a plinth and a rail) or
+    an arched head (a segmental arch of voussoirs and a keystone) instead of the pediment."""
+    extra = kind.rsplit("_", 1)[1]
+    ox = BAY / 2.0 - CLASSIC["side"] * BAY
+    y0, y1 = CLASSIC["bottom"] * STOREY, CLASSIC["top"] * STOREY
+    w = 0.14
+    if extra == "arch":
+        trim.box(-ox - w, -ox, y0, y1, 0.06)                                         # the architrave's jambs
+        trim.box(ox, ox + w, y0, y1, 0.06)
+        r_in, r_out = ox, ox + w + 0.06
+        for k in range(9):                                                          # voussoirs
+            a0, a1 = math.radians(180 - k * 20), math.radians(180 - (k + 1) * 20 + 2)
+            pts = [(r_in * math.cos(a0), y1 + 0.35 * math.sin(a0)), (r_out * math.cos(a0), y1 + 0.5 * math.sin(a0)),
+                   (r_out * math.cos(a1), y1 + 0.5 * math.sin(a1)), (r_in * math.cos(a1), y1 + 0.35 * math.sin(a1))]
+            trim.slab(pts, 0.09)
+        trim.slab([(-0.12, y1 + 0.28), (0.12, y1 + 0.28), (0.16, y1 + 0.62), (-0.16, y1 + 0.62)], 0.14)   # keystone
+        trim.box(-ox - w - 0.06, ox + w + 0.06, y0 - 0.10, y0, 0.15)                 # sill
+    for x in (-BAY / 2.0, BAY / 2.0 - 0.13):                                        # pilasters (halves)
+        trim.box(x, x + 0.13, 0.16, STOREY - 0.22, 0.10)
+    trim.box(-BAY / 2.0, BAY / 2.0, 0.0, 0.16, 0.09)                                 # string course
+
+
+def balustrade(trim):
+    """A balustrade under a classic window: a plinth, balusters and a rail across the opening."""
+    ox = BAY / 2.0 - CLASSIC["side"] * BAY
+    y0 = CLASSIC["bottom"] * STOREY
+    trim.box(-ox - 0.1, ox + 0.1, 0.16, 0.24, 0.22)                                  # plinth
+    trim.box(-ox - 0.12, ox + 0.12, y0 - 0.10, y0, 0.24)                             # rail (the sill)
+    x = -ox
+    while x < ox - 0.05:
+        trim.box(x + 0.03, x + 0.10, 0.24, y0 - 0.10, 0.16, bevel=0.02)             # balusters
+        x += 0.15
+
+
 def window_variant(kind, trim, metal):
     base, extra = kind.rsplit("_", 1)
     window(base, trim, metal)
@@ -282,6 +317,11 @@ def build(kind, out_dir):
         arcade(trim)
     elif kind == "window_3":
         classic_window(trim)
+    elif kind == "window_3_balustrade":
+        classic_window(trim)
+        balustrade(trim)
+    elif kind == "window_3_arch":
+        classic_variant(kind, trim)
     elif kind.count("_") == 2:
         window_variant(kind, trim, metal)
     else:
