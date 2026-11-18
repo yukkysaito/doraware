@@ -495,6 +495,27 @@ def _quoins(mesh: Builder, poly: shapely.Polygon, z0: float, z1: float) -> None:
             row += 1
 
 
+def _entrance_canopy(mesh: Builder, bd: Building, z: float) -> None:
+    """A downtown tower's entrance canopy: a thin slab over the middle of its street side, 4 m up,
+    on two slender columns at its outer corners."""
+    if bd.street is None or bd.kind != "downtown":
+        return
+    a, b = (np.asarray(p, float)[:2] for p in bd.street)
+    edge = float(np.hypot(*(b - a)))
+    if edge < 14.0:
+        return
+    u = (b - a) / edge
+    n = np.array([u[1], -u[0]])
+    m = (a + b) / 2.0
+    w, d, h = min(12.0, edge * 0.45), 3.2, 4.2
+    yaw = math.atan2(u[1], u[0])
+    c = m + n * d / 2.0
+    mesh.box("cornice", float(c[0]), float(c[1]), yaw, w, d, z + h, z + h + 0.3)        # the canopy
+    for s in (-w / 2.0 + 0.3, w / 2.0 - 0.3):
+        q = m + u * s + n * (d - 0.3)
+        mesh.box("roof_steel", float(q[0]), float(q[1]), yaw, 0.25, 0.25, z, z + h)       # its columns
+
+
 def _roof_billboard(mesh: Builder, bd: Building, roof: shapely.Polygon, top: float) -> None:
     """A billboard (屋上看板) on a quarter of the mid-rise urban roofs (by their place): a lettered
     board facing the street on a steel frame, set back from the parapet."""
@@ -609,6 +630,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 mesh.prism("cornice", "cornice", edge, t1 - 0.45, t1)
         roof, top = tiers[-1][0], tiers[-1][2]
         _street_details(mesh, bd, z, rng)
+        _entrance_canopy(mesh, bd, z)
         if form == "twist":
             continue
         if not bd.gable and bd.kind in ("mixed", "outer", "downtown") and not bd.style.startswith("glass"):
