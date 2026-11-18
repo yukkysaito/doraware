@@ -26,7 +26,8 @@ SHOP = dict(side=0.04, bottom=0.04, top=0.78, fascia=(0.82, 0.97))
 CLASSIC = dict(side=0.27, bottom=0.22, top=0.76)                 # type 3 upper floors
 ARCADE = dict(side=0.14, bottom=0.04, top=0.80)                  # type 3 ground floor
 KINDS = ("window_0", "window_1", "window_2", "window_3", "shop", "shop_classic",
-         "window_0_balcony", "window_0_parapet", "window_0_box", "window_1_louver", "window_2_fins")
+         "window_0_balcony", "window_0_parapet", "window_0_box", "window_1_louver", "window_2_fins",
+         "shop_shutter")
 # variants (a building takes one for all its upper floors): the type's trims and, out of the wall,
 # a balcony with a metal railing, a balcony with a solid parapet (an apartment block's), a deep
 # frame round the window, sunshade louvers over it, deep vertical fins between the bays
@@ -251,12 +252,32 @@ def shop(trim, metal):
     metal.box(-ox, ox, y1, y1 + 0.05, 0.05, bevel=0.004)                          # the head frame
 
 
+def shop_shutter(trim, metal):
+    """A shop front closed for the day: the roller shutter down over the opening (its slats as
+    shallow ribs), its housing under the fascia and the guide rails at its sides."""
+    shop(trim, metal)
+    ox = BAY / 2.0 - SHOP["side"] * BAY
+    y1 = SHOP["top"] * STOREY
+    metal.box(-ox - 0.02, ox + 0.02, y1 - 0.30, y1, 0.22, bevel=0.01)              # the housing
+    for x in (-ox - 0.02, ox - 0.04):
+        metal.box(x, x + 0.06, 0.0, y1 - 0.30, 0.09, bevel=0.004)                   # guide rails
+    slats = Part("shutter", material("shutter", (0.55, 0.56, 0.57), 0.5, 0.45))
+    y = 0.0
+    while y < y1 - 0.32:
+        slats.box(-ox + 0.02, ox - 0.02, y, min(y + 0.09, y1 - 0.30), 0.07, bevel=0.006)
+        y += 0.10
+    return slats
+
+
 def build(kind, out_dir):
     clear_scene()
     trim = Part("trim", material("trim", (0.85, 0.85, 0.83), 0.0, 0.62))
     metal = Part("metal", material("metal", (0.10, 0.11, 0.12), 0.6, 0.38))
+    extra = None
     if kind == "shop":
         shop(trim, metal)
+    elif kind == "shop_shutter":
+        extra = shop_shutter(trim, metal)
     elif kind == "shop_classic":
         arcade(trim)
     elif kind == "window_3":
@@ -265,8 +286,9 @@ def build(kind, out_dir):
         window_variant(kind, trim, metal)
     else:
         window(kind, trim, metal)
-    for p in (trim, metal):
-        p.build()
+    for p in (trim, metal, extra):
+        if p is not None:
+            p.build()
     bpy.ops.export_scene.gltf(filepath=f"{out_dir}/{kind}.glb", export_format="GLB", export_yup=True,
                               export_apply=True, use_selection=False)
 

@@ -749,6 +749,7 @@ const FACADE_STOREY := 3.2     # [m] buildings.STOREY
 const FACADE_RANGE := 180.0    # [m]
 const FACADE_CHUNK := 60.0     # [m]
 const FACADE_VARIANTS := {0: ["balcony", "parapet", "box"], 1: ["louver"], 2: ["fins"]}   # buildings.FACADE_VARIANTS (after "")
+const SHUTTER_SHARE := 0.18   # shop front bays with the shutter down
 const FACADE_LIFT := 0.004     # [m] off the wall: a trim's faces in the wall's plane flickered against it
 
 
@@ -771,23 +772,25 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 			lo = minf(lo, box.position.y)
 			hi = maxf(hi, box.end.y)
 		extent[kind] = Vector2(lo, hi)
-	for t in FACADE_VARIANTS:                     # the variants (optional: else the type's own trims)
+	var variant_kinds := ["shop_shutter"]       # the variants (optional: else the type's own trims)
+	for t in FACADE_VARIANTS:
 		for v in FACADE_VARIANTS[t]:
-			var vk := "window_%d_%s" % [t, v]
-			var vs: Dictionary = models.get("facade_" + vk, {})
-			if vs.is_empty():
-				continue
-			var vp := _model_parts(str(vs.get("path", "")))
-			if vp.is_empty():
-				continue
-			parts[vk] = vp
-			var vlo := INF
-			var vhi := -INF
-			for p in vp:
-				var vb: AABB = (p[1] as Transform3D) * (p[0] as Mesh).get_aabb()
-				vlo = minf(vlo, vb.position.y)
-				vhi = maxf(vhi, vb.end.y)
-			extent[vk] = Vector2(vlo, vhi)
+			variant_kinds.append("window_%d_%s" % [t, v])
+	for vk in variant_kinds:
+		var vs: Dictionary = models.get("facade_" + vk, {})
+		if vs.is_empty():
+			continue
+		var vp := _model_parts(str(vs.get("path", "")))
+		if vp.is_empty():
+			continue
+		parts[vk] = vp
+		var vlo := INF
+		var vhi := -INF
+		for p in vp:
+			var vb: AABB = (p[1] as Transform3D) * (p[0] as Mesh).get_aabb()
+			vlo = minf(vlo, vb.position.y)
+			vhi = maxf(vhi, vb.end.y)
+		extent[vk] = Vector2(vlo, vhi)
 	var trim_mat := StandardMaterial3D.new()
 	trim_mat.vertex_color_use_as_albedo = true
 	trim_mat.roughness = 0.72
@@ -816,9 +819,12 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 			for k in int(r[8]):
 				var o := a + d * (float(r[7]) + (k + 0.5) * FACADE_BAY) + Vector3(0.0, y, 0.0) \
 					+ basis.z * FACADE_LIFT
-				var key := "%s/%d/%d" % [kind, int(floor(o.x / FACADE_CHUNK)), int(floor(o.z / FACADE_CHUNK))]
+				var bk := kind                 # a shop closed for the day (its shutter down) now and then
+				if kind == "shop" and parts.has("shop_shutter") and fposmod(sin(o.x * 12.9898 + o.z * 78.233) * 43758.5453, 1.0) < SHUTTER_SHARE:
+					bk = "shop_shutter"
+				var key := "%s/%d/%d" % [bk, int(floor(o.x / FACADE_CHUNK)), int(floor(o.z / FACADE_CHUNK))]
 				if not chunks.has(key):
-					chunks[key] = [kind, [], []]
+					chunks[key] = [bk, [], []]
 				chunks[key][1].append(Transform3D(basis, o))
 				chunks[key][2].append(tint)
 	for key in chunks:
