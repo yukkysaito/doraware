@@ -504,10 +504,13 @@ static func _facade(m: BaseMaterial3D) -> Material:
 	sm.set_shader_parameter("wall_color", m.albedo_color)
 	var name := m.resource_name
 	if name.begins_with("urban_"):
+		if name.ends_with("_rear"):                  # its ground storey off the street side: no shop front
+			sm.set_shader_parameter("shopfront", 0.0)
+			name = name.trim_suffix("_rear")
 		var k := name.rfind("_")
 		sm.set_shader_parameter("grid", 1.0)
 		sm.set_shader_parameter("windows", float(name.substr(k + 1).to_int()))
-		sm.resource_name = name
+		sm.resource_name = m.resource_name
 		_apply_texture(sm, _wall_role("wall_" + name.substr(6, k - 6)))
 		return sm
 	if m.resource_name.begins_with("wall_glass"):

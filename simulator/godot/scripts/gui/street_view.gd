@@ -810,8 +810,8 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 			var names: Array = FACADE_VARIANTS.get(int(r[6]), [])
 			if variant > 0 and variant <= names.size() and parts.has("%s_%s" % [kind, names[variant - 1]]):
 				kind = "%s_%s" % [kind, names[variant - 1]]
-			if j == 0:                       # the ground floor: a shop front (classic facades: an arcade)
-				kind = "shop_classic" if int(r[6]) == 3 else "shop"
+			if j == 0 and (r.size() < 14 or int(r[13]) == 1):   # the ground floor on the street side: a shop
+				kind = "shop_classic" if int(r[6]) == 3 else "shop"     # front (classic facades: an arcade)
 			var y := j * FACADE_STOREY
 			var e: Vector2 = extent[kind]
 			if y + e.x < bottom - 0.2 or y + e.y > top + 0.02:

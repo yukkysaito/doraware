@@ -31,7 +31,7 @@ from shapely.ops import unary_union
 
 from doraware.worlds.gltf import Material
 from doraware.worlds.manifest import WorldManifest
-from doraware.worlds.plugins.town.buildings import (DETAILS, ROOFS, STYLES, WINDOWS, building_meshes, facade_material,
+from doraware.worlds.plugins.town.buildings import (DETAILS, REAR, ROOFS, STYLES, WINDOWS, building_meshes, facade_material,
                                                     plan_buildings)
 from doraware.worlds.plugins.town.furniture import furniture_footprints, furniture_meshes, park_paths, plan_furniture
 from doraware.worlds.plugins.town.layout import KERB_HEIGHT, KERB_STONE, build_layout
@@ -69,8 +69,8 @@ MATERIALS = {
     "ground_hill": Material("ground_hill", (0.07, 0.13, 0.05, 1.0), 0.95),     # the distant hills (outskirts.py)
     **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
     "block_wall": Material("block_wall", (0.50, 0.49, 0.46, 1.0), 0.9),
-    **{facade_material(k, w): Material(facade_material(k, w), (*v, 1.0), 0.85) for k, v in STYLES.items()
-       for w in range(WINDOWS)},
+    **{facade_material(k, w) + r: Material(facade_material(k, w) + r, (*v, 1.0), 0.85) for k, v in STYLES.items()
+       for w in range(WINDOWS) for r in ("", REAR)},
     **{f"roof_{k}": Material(f"roof_{k}", (*v, 1.0), 0.9) for k, v in ROOFS.items()},
     **{k: Material(k, (*v, 1.0), 0.6 if k.startswith("sign") else 0.85) for k, v in DETAILS.items()},
 }

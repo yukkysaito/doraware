@@ -227,6 +227,34 @@ def facade_variant(poly: shapely.Polygon, windows: int) -> int:
     return int(abs(c.x * 2.3 + c.y * 4.1)) % len(FACADE_VARIANTS[windows])
 
 
+REAR = "_rear"        # an urban facade material's ground storey off the street side: no shop front
+
+
+def _urban_prism(mesh: Builder, wall: str, top_mat: Optional[str], poly: shapely.Polygon, z0: float, z1: float,
+                 grid: Optional[float], street: Optional[np.ndarray]) -> None:
+    """``Builder.prism`` for an urban facade; with the street side's outward normal ``street``, its
+    ground storey (below the facade shader's first storey line) is laid wall by wall, the walls
+    off the street side in the material without a shop front (``wall`` + REAR)."""
+    if street is None or z0 >= BASE_STOREY - 0.5:
+        mesh.prism(wall, top_mat, poly, z0, z1, grid=grid)
+        return
+    g = min(BASE_STOREY, z1)
+    poly = shapely.geometry.polygon.orient(poly, 1.0)
+    for ring in [poly.exterior, *poly.interiors]:
+        r = np.asarray(ring.coords)[:, :2]
+        for a, b in zip(r[:-1], r[1:]):
+            ln = float(np.hypot(*(b - a)))
+            if ln < 1e-6:
+                continue
+            normal = np.array([(b - a)[1], -(b - a)[0]]) / ln
+            mat = wall if float(normal @ street) > 0.7 else wall + REAR
+            mesh.wall(mat, np.array([a, b]), z0, g, True, closed=False, grid=grid)
+    if z1 > g + 1e-6:
+        mesh.prism(wall, top_mat, poly, g, z1, grid=grid)
+    elif top_mat:
+        mesh.flat(top_mat, poly, z1)
+
+
 def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: str, variant: int = 0,
              street: Optional[np.ndarray] = None) -> List[list]:
     """The rows of window bays of a prism's walls (as ``Builder.wall`` with ``grid=BAY`` lays
@@ -502,7 +530,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         top = z + bd.height
         if bd.podium is not None:
             pod, ph = bd.podium
-            mesh.prism(wall, "roof_flat", pod, z, z + ph, grid=grid)
+            _urban_prism(mesh, wall, "roof_flat", pod, z, z + ph, grid, street_n if grid else None)
             if grid:
                 facades += _facades(pod, z, z + ph, windows, bd.style, variant, street_n)
             base = z + ph
@@ -520,7 +548,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 poly, t0, t1 = tiers[0]
                 cut = BASE_STOREY * (1 + h % 2)          # (on a storey line of the facade shader)
                 base_style = BASE_STYLES[h % len(BASE_STYLES)]
-                mesh.prism(facade_material(base_style, windows), None, poly, t0, cut, grid=grid)
+                _urban_prism(mesh, facade_material(base_style, windows), None, poly, t0, cut, grid, street_n)
                 facades += _facades(poly, t0, cut, windows, base_style, variant, street_n)
                 tiers = [(poly, cut, t1)]
         if bd.style.startswith("glass") and form != "twist":
@@ -534,7 +562,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                             mesh.prism("cornice", "cornice", g, y - 0.35, y)
                         y += GLASS_STOREY * 2
         for poly, t0, t1 in tiers:
-            mesh.prism(wall, "roof_flat", poly, t0, t1, grid=grid)
+            _urban_prism(mesh, wall, "roof_flat", poly, t0, t1, grid, street_n if grid else None)
             if grid:
                 facades += _facades(poly, t0, t1, windows, bd.style, variant, street_n)
             if form == "twist":
