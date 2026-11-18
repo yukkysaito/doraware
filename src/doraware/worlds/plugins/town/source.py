@@ -83,7 +83,7 @@ def courtyards(blocks, buildings, seed: int):
     """The open ground of the urban blocks (courtyards, the lot left behind and between the
     buildings, COURT_EDGE in from the lot's edge): a lawn and a few trees on each (their own
     random stream: the rest of the town is as before).
-    Returns the lawns and the trees ([x, y, kind, scale, yaw], as furniture's)."""
+    Returns the lawns and the trees ([x, y, kind, scale, yaw, 1]: on a lawn, no tree pit)."""
     rng = random.Random(seed * 66617)
     lawns, trees = [], []
     for b in blocks:
@@ -108,7 +108,7 @@ def courtyards(blocks, buildings, seed: int):
                     y = y0 + (gy + 0.5 + rng.uniform(-0.25, 0.25)) * COURT_TREES
                     if rng.random() < 0.6 and inner.contains(shapely.Point(x, y)):
                         trees.append([round(x, 3), round(y, 3), rng.choice(["zelkova", "ginkgo", "cherry"]),
-                                      round(rng.uniform(0.8, 1.1), 3), round(rng.uniform(0.0, 6.28), 3)])
+                                      round(rng.uniform(0.8, 1.1), 3), round(rng.uniform(0.0, 6.28), 3), 1])
     return lawns, trees
 
 

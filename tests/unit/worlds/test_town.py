@@ -382,6 +382,9 @@ def test_the_town_world_is_prepared_and_drives_with_traffic(tmp_path, monkeypatc
     assert b.scene.traffic_pedestrians == definition["traffic"]["pedestrians"]
     cfg["simulation"]["traffic"]["vehicles"] = 0
     assert CityScenarios().build("town", 0, cfg).scene.traffic_vehicles == 0
+    import doraware.simulation.plugins.godot.frame as gf                # the GUI's world request: trees
+    trees = gf.world_request(directory, m)["furniture"]["trees"]         # on a lawn keep their flag
+    assert any(len(t) == 6 and t[5] == 1 for t in trees) and any(len(t) == 5 for t in trees)
 
 
 def test_cars_are_parked_in_the_lot_for_drives_and_routes(tmp_path, monkeypatch):

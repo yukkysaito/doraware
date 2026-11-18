@@ -5,9 +5,10 @@ arterials (a pole with its sign and a shelter with a bench), and benches with
 litter bins along the park's edge.
 Written to ``furniture.json`` for the GUI, which builds and instances the models
 (and lights the signal lamps from the simulated signal states); their trunks and
-poles are collision footprints like the buildings'.
+poles are collision footprints like the buildings' (a tree's ``lawn`` 1: on grass, a park's or
+the open ground behind the buildings, no tree pit round it).
 
-    {"frame": "map", "trees": [[x, y, kind, scale, yaw]], "lights": [[x, y, yaw, banner]],
+    {"frame": "map", "trees": [[x, y, kind, scale, yaw(, lawn)]], "lights": [[x, y, yaw, banner]],
      "signals": [{"group", "kind": "vehicle" | "pedestrian", "x", "y", "z", "yaw", "pole": [x, y]}],
      "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...],
      "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
@@ -169,7 +170,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                 continue
             placed.append(p)
             trees.append([float(p[0]), float(p[1]), rng.choice(["zelkova", "cherry", "pine"]),
-                          round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3)])
+                          round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3), 1])
     return {"frame": "map", "trees": trees, "lights": lights, "signals": signals, "poles": poles,
             "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins,
             "hedges": hedges, "hydrants": hydrants, "bollards": bollards}

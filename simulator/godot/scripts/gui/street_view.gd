@@ -252,7 +252,9 @@ func _build_trees(trees: Array) -> void:
 		crown.surface_set_material(0, crown_mat)        # the dense inside
 		crown.surface_set_material(1, leaf_mat)         # leaf cards round it
 		_multi(crown, null, list, Vector3(0, KERB, 0), true, spec.colors)
-		pits.append_array(list)
+		for t in list:                                  # (a tree on a lawn has no pit: lawn flag 1)
+			if t.size() < 6 or int(t[5]) == 0:
+				pits.append(t)
 	var pit_mesh := BoxMesh.new()
 	pit_mesh.size = Vector3(1.3, 0.02, 1.3)
 	_multi(pit_mesh, pit, pits, Vector3(0, KERB + 0.006, 0), false, [], true)
