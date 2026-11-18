@@ -37,7 +37,9 @@ STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (
           "terracotta": (0.62, 0.36, 0.24), "sage": (0.55, 0.62, 0.55),
           "stone": (0.40, 0.32, 0.23), "granite": (0.29, 0.28, 0.27)}
 GLASS_STYLES = ("glass", "glass_bronze", "glass_green", "glass_silver")   # curtain walls: glass tints
-CLASSIC_STYLES = ("stone", "granite")   # the classic facades' walls (window type 3)
+CLASSIC_STYLES = ("stone", "granite")
+BASE_STYLES = ("granite", "dark", "slate", "stone")   # two-tone facades: the lowest storeys' walls
+BASE_STOREY = 3.2                       # [m] the facade shader's storey (a two-tone base: one or two)   # the classic facades' walls (window type 3)
 CLASSIC_SHARE = 0.15                    # share of the mixed and outer buildings with a classic facade
 URBAN = ("tile", "white", "concrete", "brick", "dark", "cream", "red_brick", "sand", "slate", "terracotta", "sage")
 HOUSES = ("house_white", "house_beige", "house_grey", "house_brown")
@@ -403,6 +405,16 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         form, tiers = tower_form(bd, base, top, frng)
         if form == "twist":
             wall, grid = "wall_glass", None                  # a glass tower, its floors' edges show
+        if grid and windows != CLASSIC and bd.podium is None and form != "twist" and len(tiers) == 1:
+            c = bd.footprint.centroid                   # a two-tone facade: the lowest storeys in another
+            h = int(abs(c.x * 5.3 + c.y * 2.9))         # wall (stone or dark tiles), by its place
+            if h % 5 < 2 and tiers[0][2] - tiers[0][1] > 4 * BASE_STOREY:
+                poly, t0, t1 = tiers[0]
+                cut = BASE_STOREY * (1 + h % 2)          # (on a storey line of the facade shader)
+                base_style = BASE_STYLES[h % len(BASE_STYLES)]
+                mesh.prism(facade_material(base_style, windows), None, poly, t0, cut, grid=grid)
+                facades += _facades(poly, t0, cut, windows, base_style)
+                tiers = [(poly, cut, t1)]
         for poly, t0, t1 in tiers:
             mesh.prism(wall, "roof_flat", poly, t0, t1, grid=grid)
             if grid:
