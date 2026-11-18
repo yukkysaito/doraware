@@ -81,6 +81,7 @@ class Building:
     kind: str = ""                                        # the block's kind
     street: Optional[Tuple[np.ndarray, np.ndarray]] = None   # the footprint edge facing the street (ccw order)
     carport: Optional[Tuple[float, float, float]] = None     # a house's parking space beside it: x, y, yaw (nose in)
+    fronts: Optional[List[np.ndarray]] = None   # the outward normals of its walls along the lot's streets
 
 
 def _rows(lot: shapely.Polygon, rng: random.Random, depth: Tuple[float, float], width: Tuple[float, float],
@@ -127,6 +128,21 @@ def _street_edge(fp: shapely.Polygon, edge_of_lot) -> Tuple[np.ndarray, np.ndarr
         if d < best:
             best, edge = d, (a, b)
     return edge
+
+
+def _fronts(fp: shapely.Polygon, edge_of_lot) -> List[np.ndarray]:
+    """The outward normals of the footprint's walls along the lot's streets: the street side and,
+    on a corner, the side street too (walls within 1.5 m as near the lot's edge as the nearest)."""
+    ring = np.asarray(shapely.geometry.polygon.orient(fp, 1.0).exterior.coords)[:, :2]
+    walls = []
+    for a, b in zip(ring[:-1], ring[1:]):
+        ln = float(np.linalg.norm(b - a))
+        if ln >= 3.0:
+            walls.append((edge_of_lot.distance(shapely.Point(*((a + b) / 2))), np.array([(b - a)[1], -(b - a)[0]]) / ln))
+    if not walls:
+        return []
+    near = min(d for d, _ in walls)
+    return [n for d, n in walls if d <= near + 1.5]
 
 
 def _carport(bd: Building, edge_of_lot, rng: random.Random) -> None:
@@ -207,6 +223,7 @@ def plan_buildings(blocks: List[Block], seed: int) -> List[Building]:
         for bd in out[first:]:
             bd.kind = b.kind
             bd.street = _street_edge(bd.podium[0] if bd.podium else bd.footprint, edge_of_lot)
+            bd.fronts = _fronts(bd.podium[0] if bd.podium else bd.footprint, edge_of_lot)
             if bd.kind == "residential":
                 _carport(bd, edge_of_lot, carports)
     return out
@@ -231,10 +248,11 @@ REAR = "_rear"        # an urban facade material's ground storey off the street 
 
 
 def _urban_prism(mesh: Builder, wall: str, top_mat: Optional[str], poly: shapely.Polygon, z0: float, z1: float,
-                 grid: Optional[float], street: Optional[np.ndarray]) -> None:
-    """``Builder.prism`` for an urban facade; with the street side's outward normal ``street``, its
-    ground storey (below the facade shader's first storey line) is laid wall by wall, the walls
-    off the street side in the material without a shop front (``wall`` + REAR)."""
+                 grid: Optional[float], street: Optional[List[np.ndarray]]) -> None:
+    """``Builder.prism`` for an urban facade; with the outward normals of the walls along the
+    streets ``street`` (Building.fronts), its ground storey (below the facade shader's first storey
+    line) is laid wall by wall, the walls off the streets in the material without a shop front
+    (``wall`` + REAR)."""
     if street is None or z0 >= BASE_STOREY - 0.5:
         mesh.prism(wall, top_mat, poly, z0, z1, grid=grid)
         return
@@ -247,7 +265,7 @@ def _urban_prism(mesh: Builder, wall: str, top_mat: Optional[str], poly: shapely
             if ln < 1e-6:
                 continue
             normal = np.array([(b - a)[1], -(b - a)[0]]) / ln
-            mat = wall if float(normal @ street) > 0.7 else wall + REAR
+            mat = wall if any(float(normal @ f) > 0.7 for f in street) else wall + REAR
             mesh.wall(mat, np.array([a, b]), z0, g, True, closed=False, grid=grid)
     if z1 > g + 1e-6:
         mesh.prism(wall, top_mat, poly, g, z1, grid=grid)
@@ -256,12 +274,12 @@ def _urban_prism(mesh: Builder, wall: str, top_mat: Optional[str], poly: shapely
 
 
 def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: str, variant: int = 0,
-             street: Optional[np.ndarray] = None) -> List[list]:
+             street: Optional[List[np.ndarray]] = None) -> List[list]:
     """The rows of window bays of a prism's walls (as ``Builder.wall`` with ``grid=BAY`` lays
     them out): [x0, y0, x1, y1, z0, z1, window type, margin, bays, r, g, b, variant, street] per wall
     with a bay (map frame, the wall from its start to its end, facing right of that; the wall colour;
-    the trims' variant: FACADE_VARIANTS; street 1: the wall faces the street, ``street`` the
-    building's street side's outward normal, None: all do)."""
+    the trims' variant: FACADE_VARIANTS; street 1: the wall faces a street, ``street`` the outward
+    normals of the building's walls along the streets (Building.fronts), None: all do)."""
     out = []
     poly = shapely.geometry.polygon.orient(poly, 1.0)
     for ring in [poly.exterior, *poly.interiors]:
@@ -271,7 +289,7 @@ def _facades(poly: shapely.Polygon, z0: float, z1: float, windows: int, style: s
             _, n, margin = facade_u(ln, BAY)
             if n:
                 normal = np.array([(b - a)[1], -(b - a)[0]]) / ln
-                front = 1 if street is None or float(normal @ street) > 0.7 else 0
+                front = 1 if street is None or any(float(normal @ f) > 0.7 for f in street) else 0
                 out.append([float(a[0]), float(a[1]), float(b[0]), float(b[1]), z0, z1, windows, margin, n,
                             *STYLES[style], variant, front])
     return out
@@ -523,10 +541,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 windows, bd.style = CLASSIC, wrng.choice(CLASSIC_STYLES)   # a classic stone facade
             wall, grid = facade_material(bd.style, windows), BAY
             variant = facade_variant(bd.footprint, windows)
-            street_n = None
-            if bd.street is not None:                  # (its shop fronts: on the street side)
-                sa, sb = (np.asarray(q, float)[:2] for q in bd.street)
-                street_n = np.array([(sb - sa)[1], -(sb - sa)[0]]) / max(float(np.hypot(*(sb - sa))), 1e-9)
+            street_n = bd.fronts or None               # (its shop fronts: on the streets)
         top = z + bd.height
         if bd.podium is not None:
             pod, ph = bd.podium
