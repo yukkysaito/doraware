@@ -311,6 +311,39 @@ def _doors(bd: Building) -> Tuple[List[list], List[list]]:
     return [[float(p[0]), float(p[1]), float(u[0]), float(u[1]), "entrance"]], []
 
 
+ROOF_UNIT = (0.9, 0.35, 0.75)    # [m] an air conditioner's outdoor unit on a roof (length, depth, height)
+
+
+def _roof_units(mesh: Builder, roof: shapely.Polygon, top: float, rng: random.Random) -> None:
+    """A row of air conditioners' outdoor units along the inside of the parapet and, on some
+    roofs, a water tank on legs (a flat roof's usual equipment)."""
+    inner = roof.buffer(-1.2, join_style="mitre")
+    if inner.is_empty or inner.geom_type != "Polygon" or inner.area < 60.0:
+        return
+    ring = np.asarray(inner.exterior.coords)
+    k = int(np.argmax(np.hypot(*np.diff(ring, axis=0).T)))      # along its longest edge
+    a, b = ring[k], ring[k + 1]
+    edge = float(np.hypot(*(b - a)))
+    u = (b - a) / edge
+    yaw = math.atan2(u[1], u[0])
+    n = min(int(edge * rng.uniform(0.3, 0.7) / (ROOF_UNIT[0] + 0.25)), 12)
+    s0 = rng.uniform(0.5, max(edge - n * (ROOF_UNIT[0] + 0.25), 0.5))
+    side = np.array([-u[1], u[0]])
+    if not inner.contains(shapely.Point(*(a + u * edge / 2 + side * 0.5))):
+        side = -side                                             # (towards the roof's inside)
+    for i in range(n):
+        c = a + u * (s0 + i * (ROOF_UNIT[0] + 0.25) + ROOF_UNIT[0] / 2) + side * ROOF_UNIT[1] / 2
+        mesh.box("roof_rooftop", float(c[0]), float(c[1]), yaw, ROOF_UNIT[0], ROOF_UNIT[1], top,
+                 top + ROOF_UNIT[2])
+    if inner.area > 150.0 and rng.random() < 0.4:                 # a water tank on its stand
+        c = inner.centroid
+        r = rng.uniform(1.0, 1.6)
+        tank = shapely.Point(c.x, c.y).buffer(r, quad_segs=4)
+        if inner.contains(tank):
+            mesh.box("roof_rooftop", c.x, c.y, 0.0, 2 * r, 2 * r, top, top + 1.2)       # its stand
+            mesh.prism("roof_rooftop", "roof_rooftop", tank, top + 1.2, top + 1.2 + rng.uniform(1.6, 2.6))
+
+
 def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tuple[List[list], ...]:
     """The buildings' meshes; returns the parked bicycles in front of them, the air
     conditioner units on their walls, the urban facades' rows of window bays, the doors on
@@ -321,6 +354,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
     arng = random.Random(seed * 81131)
     wrng = random.Random(seed * 91541)
     frng = random.Random(seed * 60811)                 # the towers' forms
+    qrng = random.Random(seed * 47123)                 # the rooftop units and tanks
     bikes: List[list] = []
     aircons: List[list] = []
     facades: List[list] = []
@@ -395,6 +429,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 if c.contains(shapely.Point(px, py)):
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
+        _roof_units(mesh, roof, top, qrng)
     return bikes, aircons, facades, doors, walls
 
 
