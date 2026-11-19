@@ -23,6 +23,13 @@ float hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
 
+float vnoise(vec2 p) {                     // smooth value noise in [0, 1]
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), f.x), f.y);
+}
+
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
@@ -48,6 +55,10 @@ void fragment() {
 			NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 		}
 	}
+	// weathering that reads from afar (the blocks' own pattern blurs away with distance): soft
+	// stains of a few metres and patches of under a metre, a little warmer where darker
+	float w = 0.62 * vnoise(wpos.xz / 3.1) + 0.38 * vnoise(wpos.xz / 0.83 + 17.0);
+	a *= mix(vec3(1.07), vec3(0.84, 0.81, 0.78), smoothstep(0.25, 0.85, w));
 	ALBEDO = a * mix(1.0, 0.6, wet);
 	ROUGHNESS = mix(rough, 0.22, wet);
 }
