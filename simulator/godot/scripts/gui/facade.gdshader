@@ -123,6 +123,7 @@ void fragment() {
 	float cover = blinds * step(1.0 - drop, (f.y - bottom) / max(top - bottom, 0.01));
 	vec3 blind_col = mix(vec3(0.75, 0.72, 0.64), vec3(0.55, 0.60, 0.62), hash(cell * 3.1));
 	glass = mix(glass, blind_col * (0.8 + 0.2 * sin(f.y * 160.0)), cover * 0.85);
+	vec3 shop_room = vec3(0.0);             // (its inside, lit at night)
 	if (shop) {                             // the shop inside: its back wall 3 m behind the glass (parallax),
 		vec2 iq = vec2(ub, h) - vec2(dot(V, t), V.y) / vn * (depth + 3.0);   // shelves of goods, a lit ceiling
 		vec3 room = mix(vec3(0.10, 0.11, 0.12), vec3(0.35, 0.33, 0.28), hash(cell * 1.9 + plane));
@@ -162,6 +163,7 @@ void fragment() {
 			room *= 1.25;
 		}
 		room += vec3(0.9, 0.88, 0.8) * band(iq.y, 2.75, 2.9, 0.02);           // a light strip under the ceiling
+		shop_room = room;
 		glass = mix(room * 0.8, glass, 0.45);   // (dimmer than the street in daylight, the glass reflecting it)
 	}
 	float recess = 1.0 - 0.45 * band(f.y, top - 0.06, top, 0.01);       // the lintel's shadow on the glass
@@ -251,7 +253,7 @@ void fragment() {
 	float level = 0.12 + 0.22 * hash(wid + 17.9);
 	level *= mix(1.0, 0.45, step(0.75, hash(wid + 23.1)));             // a curtain
 	level *= 0.75 + 0.5 * fract(h / storey);                           // the ceiling light
-	if (shop) { tint = vec3(1.0, 0.92, 0.8); level = 0.4; }
+	if (shop) { tint = shop_room * 1.6 + vec3(0.04); level = 0.55; }    // its inside, lit (not a white pane)
 	EMISSION = glass_mask * open * on * tint * level * lit + fascia * sign_col * 0.25 * lit;
 	float g = glass_mask * open * (1.0 - cover);
 	ROUGHNESS = mix(mix(wall_rough, 0.5, frame + bars), 0.06, g);
