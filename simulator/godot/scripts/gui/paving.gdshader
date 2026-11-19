@@ -55,6 +55,12 @@ void fragment() {
 			NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 		}
 	}
+	if (use_tex > 0.5) {                    // bands of darker, warmer blocks along the photo tile's joints:
+		vec2 tq = fract(wpos.xz / tex_scale);   // a grid of 2 m squares, as Japanese sidewalks often have
+		float bandx = step(tq.x, 0.125);
+		float bandz = step(tq.y, 0.125);
+		a *= mix(vec3(1.0), vec3(0.74, 0.66, 0.6), max(bandx, bandz));
+	}
 	// weathering that reads from afar (the blocks' own pattern blurs away with distance): soft
 	// stains of a few metres and patches of under a metre, a little warmer where darker
 	float w = 0.62 * vnoise(wpos.xz / 3.1) + 0.38 * vnoise(wpos.xz / 0.83 + 17.0);
