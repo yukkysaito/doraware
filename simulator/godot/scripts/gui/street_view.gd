@@ -964,6 +964,7 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 	trim_mat.vertex_color_use_as_albedo = true
 	trim_mat.roughness = 0.72
 	var chunks := {}           # "kind/cx/cz" -> [kind, transforms, colours]
+	var laundry := []          # balcony bays with washing out
 	for r in rows:
 		var a := Vector3(float(r[0]), 0.0, float(r[1]))
 		var b := Vector3(float(r[2]), 0.0, float(r[3]))
@@ -996,6 +997,13 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 					chunks[key] = [bk, [], []]
 				chunks[key][1].append(Transform3D(basis, o))
 				chunks[key][2].append(tint)
+				if bk.ends_with("_balcony") and j >= 1 and fposmod(sin(o.x * 7.31 + o.y * 3.7 + o.z * 5.17) * 43758.5453, 1.0) < LAUNDRY_SHARE:
+					laundry.append(Transform3D(basis, o))   # washing hung out on this balcony
+	if not laundry.is_empty() and parts.has("window_0_balcony"):
+		var depth := 0.0                           # the balcony's depth out of the wall
+		for p in parts["window_0_balcony"]:
+			depth = maxf(depth, ((p[1] as Transform3D) * (p[0] as Mesh).get_aabb()).end.z)
+		_build_laundry(laundry, clampf(depth * 0.55, 0.3, 0.8))
 	for key in chunks:
 		var c: Array = chunks[key]
 		var centre := Vector3.ZERO                 # the chunk's node there: its visibility range counts from it
@@ -1020,6 +1028,51 @@ func _build_facades(rows: Array, models: Dictionary) -> void:
 				mi.material_override = trim_mat
 			mi.visibility_range_end = FACADE_RANGE
 			add_child(mi)
+
+
+const LAUNDRY_SHARE := 0.22    # share of the balconies with washing hung out
+const LAUNDRY_COLOURS := [Color(0.92, 0.92, 0.9), Color(0.75, 0.82, 0.92), Color(0.9, 0.75, 0.78), Color(0.3, 0.35, 0.5),
+	Color(0.85, 0.8, 0.6), Color(0.55, 0.62, 0.5), Color(0.95, 0.95, 0.95), Color(0.2, 0.2, 0.22)]
+
+
+## Washing on the balconies (bay transforms: x along the wall, z out of it, at the storey's floor):
+## a pole across the bay and a few shirts, towels and sheets under it, seeded by their place.
+func _build_laundry(bays: Array, out: float) -> void:
+	var pole := _cyl(0.015, 0.015, FACADE_BAY * 0.85)
+	var pole_xfs := []
+	var cloth_xfs := []
+	var cloth_cols := []
+	for xf in bays:
+		var t: Transform3D = xf
+		pole_xfs.append(t * Transform3D(Basis(Vector3(0, 0, 1), PI / 2.0), Vector3(0.0, 2.15, out)))
+		var seed := absi(int(t.origin.x * 13.0 + t.origin.y * 7.0 + t.origin.z * 17.0))
+		var n := 2 + seed % 4
+		for k in n:
+			var w: float = [0.45, 0.55, 0.35, 0.9][(seed / (k + 3)) % 4]
+			var h: float = [0.6, 0.75, 0.5, 1.1][(seed / (k + 3)) % 4]
+			var x := -FACADE_BAY * 0.38 + (k + 0.5) * FACADE_BAY * 0.76 / float(n)
+			cloth_xfs.append(t * Transform3D(Basis(Vector3.UP, 0.08 * float(k % 3 - 1)).scaled(Vector3(w, h, 1.0)),
+				Vector3(x, 2.13 - h / 2.0, out)))
+			cloth_cols.append(LAUNDRY_COLOURS[(seed + k * 5) % LAUNDRY_COLOURS.size()])
+	_instance_mesh(pole, _mat(Color(0.7, 0.72, 0.74), 0.35, 0.7), pole_xfs, Vector3.ZERO)
+	var cloth := BoxMesh.new()
+	cloth.size = Vector3(1.0, 1.0, 0.015)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = cloth
+	mm.instance_count = cloth_xfs.size()
+	for i in cloth_xfs.size():
+		mm.set_instance_transform(i, cloth_xfs[i])
+		mm.set_instance_color(i, cloth_cols[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var cm := StandardMaterial3D.new()
+	cm.vertex_color_use_as_albedo = true
+	cm.roughness = 0.95
+	mi.material_override = cm
+	mi.visibility_range_end = FACADE_RANGE
+	add_child(mi)
 
 
 ## The meshes of a glTF model: [[mesh, its transform in the model, tinted (a node named trim*)]].
