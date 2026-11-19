@@ -415,6 +415,35 @@ def _doors(bd: Building) -> Tuple[List[list], List[list]]:
     return [[float(p[0]), float(p[1]), float(u[0]), float(u[1]), "entrance"]], []
 
 
+POT = (0.18, 0.45, 0.5)          # [m] a plant pot's radius, height, its shrub's height over it
+POT_SHARE = (0.6, 0.35)          # share of the houses, of the urban entrances with some
+
+
+def _pots(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
+    """Plant pots by the front door: one to three beside a house's door (inside its block wall),
+    a pair either side of an urban building's entrance."""
+    doors, _ = _doors(bd)
+    if not doors:
+        return
+    x, y, ux, uy, kind = doors[0]
+    house = kind == "house"
+    if rng.random() >= POT_SHARE[0 if house else 1]:
+        return
+    p, u = np.array([x, y]), np.array([ux, uy])
+    out = np.array([u[1], -u[0]])
+    if house:
+        side = rng.choice((-1.0, 1.0))
+        spots = [p + u * side * (0.9 + 0.5 * k) + out * 0.35 for k in range(rng.randint(1, 3))]
+    else:
+        spots = [p + u * d + out * 0.45 for d in (-1.4, 1.4)]
+    for c in spots:
+        r = POT[0] * rng.uniform(0.8, 1.3)
+        pot = shapely.Point(float(c[0]), float(c[1])).buffer(r, quad_segs=2)          # (octagons)
+        mesh.prism("planter", None, pot, z, z + POT[1])
+        shrub = shapely.affinity.scale(pot, 1.35, 1.35)
+        mesh.prism("ground_hedge", "ground_hedge", shrub, z + POT[1], z + POT[1] + POT[2] * rng.uniform(0.6, 1.4))
+
+
 ROOF_UNIT = (0.9, 0.35, 0.75)    # [m] an air conditioner's outdoor unit on a roof (length, depth, height)
 
 
@@ -633,6 +662,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
     frng = random.Random(seed * 60811)                 # the towers' forms
     qrng = random.Random(seed * 47123)                 # the rooftop units and tanks
     trng = random.Random(seed * 38261)                 # the roof gardens
+    prng = random.Random(seed * 29303)                 # the plant pots
     bikes: List[list] = []
     aircons: List[list] = []
     facades: List[list] = []
@@ -650,6 +680,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
             for x, y in (wl[k][2:4], wl[k + 1][:2]) if k + 1 < len(wl) else ():
                 mesh.box("block_wall", x, y, 0.0, 0.3, 0.3, z, z + HOUSE_WALL[1] + 0.25)
         taken = _vending(mesh, bd, z, vrng)
+        _pots(mesh, bd, z, prng)
         bikes += _bicycles(bd, brng, taken)
         aircons += _aircons(bd, KERB_HEIGHT, arng)
         wall = f"wall_{bd.style}"

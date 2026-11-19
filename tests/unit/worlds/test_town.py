@@ -415,6 +415,31 @@ def test_solar_panels_lie_on_the_south_slope_of_some_gable_roofs():
     assert 4 <= with_panels <= 20
 
 
+def test_plant_pots_stand_beside_the_door_and_clear_of_the_doorway():
+    # pots by the front door, on the lot outside the walls, never in front of the door itself
+    import random
+
+    from doraware.worlds.plugins.town.buildings import Building, _doors, _pots
+    from doraware.worlds.plugins.town.meshkit import Builder
+    lot_edge = shapely.LineString([(-20, 12), (20, 12)])
+    for kind in ("residential", "mixed"):
+        fp = shapely.box(0.0, 0.0, 10.0, 8.0)
+        bd = Building(fp, 6.0, "white", kind=kind)
+        from doraware.worlds.plugins.town.buildings import _street_edge
+        bd.street = _street_edge(fp, lot_edge)
+        x, y = _doors(bd)[0][0][:2]
+        doorway = shapely.box(x - 0.5, y, x + 0.5, y + 1.5)
+        seen = 0
+        for k in range(30):
+            mesh = Builder()
+            _pots(mesh, bd, 0.15, random.Random(k))
+            for pos, *_ in mesh.parts.get("planter", []):
+                seen += 1
+                xy = shapely.MultiPoint(pos[:, :2])
+                assert not fp.intersects(xy) and not doorway.intersects(xy) and xy.distance(fp) < 1.0
+        assert seen
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints
