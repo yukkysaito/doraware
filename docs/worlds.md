@@ -116,7 +116,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   on a fifth of the mixed, residential and outer buildings, vending machines in the setback beside
   the door (display only; rows of drink samples behind glass, `vending.gdshader`, lit brightly at night). Urban buildings have an entrance in the middle bay of their street wall and houses a front
   door; some houses (half of those 8 m wide or more along the street) give a 3 m strip beside them
-  to a parking space (駐車場), the block wall open in front of it; houses stand behind a block wall (ブロック塀) open at a gate with posts (a letterbox and a nameplate on one) before the door
+  to a parking space (駐車場), the block wall open in front of it; houses stand behind a block wall (ブロック塀: 0.4 x 0.2 m blocks with mortar joints, `block_wall.gdshader`) open at a gate with posts (a letterbox and a nameplate on one) before the door
   (collision footprints; the doors are drawn by the GUI as Blender models of `doraware world assets`:
   glass double doors under a steel canopy, a wooden door under a small canopy). The local streets
   have utility poles with wires (電柱), a third of them street trees; the

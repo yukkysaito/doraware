@@ -25,6 +25,7 @@ const FACADE = preload("res://scripts/gui/facade.gdshader")
 const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
 const WEAR = preload("res://scripts/gui/wear.gdshader")
+const BLOCK_WALL = preload("res://scripts/gui/block_wall.gdshader")
 const VENDING = preload("res://scripts/gui/vending.gdshader")
 const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
 const PAINT_SHADER = preload("res://scripts/gui/paint.gdshader")
@@ -330,6 +331,12 @@ static func _load_gltf(path: String) -> Node3D:
 					done[m] = _paint(m)
 				elif mn == "roof_flat":
 					done[m] = _roof(m)
+				elif mn == "block_wall":                         # the houses' block walls: joints
+					var bm := ShaderMaterial.new()
+					bm.shader = BLOCK_WALL
+					bm.set_shader_parameter("base_color", m.albedo_color)
+					bm.resource_name = mn
+					done[m] = bm
 				elif mn == "road_surface_wear":                  # the lanes' wheel paths
 					var wm := ShaderMaterial.new()
 					wm.shader = WEAR
