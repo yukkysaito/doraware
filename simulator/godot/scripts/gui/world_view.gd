@@ -25,6 +25,7 @@ const FACADE = preload("res://scripts/gui/facade.gdshader")
 const CITY_SKY = preload("res://scripts/gui/sky.gdshader")
 const PAVING = preload("res://scripts/gui/paving.gdshader")
 const WEAR = preload("res://scripts/gui/wear.gdshader")
+const VENDING = preload("res://scripts/gui/vending.gdshader")
 const ASPHALT_SHADER = preload("res://scripts/gui/asphalt.gdshader")
 const PAINT_SHADER = preload("res://scripts/gui/paint.gdshader")
 const GLASS_TINTS := {"wall_glass_bronze": Vector3(1.35, 1.05, 0.75), "wall_glass_green": Vector3(0.8, 1.2, 1.05),
@@ -216,7 +217,7 @@ func _apply_environment() -> void:
 			if m == null:
 				continue
 			var n := m.resource_name
-			if m is ShaderMaterial and (n.begins_with("wall_") or n.begins_with("urban_")):
+			if m is ShaderMaterial and (n.begins_with("wall_") or n.begins_with("urban_") or n == "sign_vending"):
 				(m as ShaderMaterial).set_shader_parameter("lit", night)
 			elif m is ShaderMaterial and (n == "road_sidewalk" or n == "ground_paving" or n == "road_carriageway"
 					or n == "road_parking" or n.begins_with("marking_") or n == "roof_flat" or n == "road_surface_wear"):
@@ -348,6 +349,11 @@ static func _load_gltf(path: String) -> Node3D:
 					done[m] = hm
 				elif mn.begins_with("ground_"):
 					done[m] = _grass(m)
+				elif mn == "sign_vending":                      # a vending machine's display
+					var vm := ShaderMaterial.new()
+					vm.shader = VENDING
+					vm.resource_name = mn
+					done[m] = vm
 				elif mn.begins_with("sign_"):
 					done[m] = _sign(m)
 				elif m.resource_name.begins_with("terrain_"):

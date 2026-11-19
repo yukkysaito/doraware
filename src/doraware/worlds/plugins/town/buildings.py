@@ -900,7 +900,7 @@ def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -
 
 def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> Optional[Tuple[float, float]]:
     """One to three vending machines side by side against the street side of a building and
-    a recycling bin beside them
+    a recycling bin beside them, clear of its door
     (the setback is at least 1 m: they stay off the sidewalk), a lit display in the
     upper half of each front."""
     if rng.random() >= VENDING_SHARE or bd.street is None or bd.kind not in ("mixed", "residential", "outer"):
@@ -917,6 +917,17 @@ def _vending(mesh: Builder, bd: Building, z: float, rng: random.Random) -> Optio
     yaw = math.atan2(u[1], u[0])
     s0 = rng.uniform(1.0, length - 1.6 - n * w)
     colour = f"vending_{rng.randrange(3)}"
+    doors, _ = _doors(bd)                                    # not in front of the door: beside it
+    if doors:
+        door = float(np.dot(np.array(doors[0][:2]) - a, u))
+        span = n * w + 0.6                                   # (the machines and the bin beside them)
+        if s0 < door + DOOR_CLEAR and s0 + span > door - DOOR_CLEAR:
+            if door + DOOR_CLEAR + span <= length - 1.0:
+                s0 = door + DOOR_CLEAR
+            elif door - DOOR_CLEAR - span >= 1.0:
+                s0 = door - DOOR_CLEAR - span
+            else:
+                return None
     for k in range(n):
         c = a + u * (s0 + (k + 0.5) * w) + out * (d / 2 + 0.02)
         mesh.box(colour, float(c[0]), float(c[1]), yaw, w - 0.04, d, z, z + h)

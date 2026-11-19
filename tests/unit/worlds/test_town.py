@@ -563,7 +563,7 @@ def test_a_frame_signs_stand_out_front_and_clear_of_the_entrance():
     assert seen
 
 
-def test_parked_bicycles_leave_the_doors_clear():
+def test_parked_bicycles_and_vending_machines_leave_the_doors_clear():
     from doraware.worlds.plugins.town.buildings import building_meshes
     from doraware.worlds.plugins.town.meshkit import Builder
     p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
@@ -573,6 +573,15 @@ def test_parked_bicycles_leave_the_doors_clear():
     at = np.array([d[:2] for d in doors])
     for x, y, _ in bikes:
         assert np.min(np.hypot(*(at - [x, y]).T)) > 1.0
+    from shapely.ops import unary_union as union
+    mesh = Builder()                                       # vending machines and their bins too
+    building_meshes(plan_buildings(lay.blocks, p.seed), mesh, p.seed)
+    stands = union([shapely.MultiPoint(pos[:, :2]).convex_hull for mat in ("vending_0", "vending_1", "vending_2",
+                                                                          "recycle_bin")
+                    for pos, *_ in mesh.parts.get(mat, [])])
+    assert not stands.is_empty
+    for x, y in at:
+        assert stands.distance(shapely.Point(x, y)) > 0.8
 
 
 def test_downspouts_run_down_the_street_wall_corners():

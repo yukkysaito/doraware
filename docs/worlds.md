@@ -113,8 +113,8 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
   Street-facing facades get balconies (apartment blocks), shop awnings, A-frame signboards out front (`_aframe`), noren (暖簾) over a fifth of the entrances, vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,
-  on a fifth of the mixed, residential and outer buildings, vending machines in the setback (display
-  only). Urban buildings have an entrance in the middle bay of their street wall and houses a front
+  on a fifth of the mixed, residential and outer buildings, vending machines in the setback beside
+  the door (display only; rows of drink samples behind glass, `vending.gdshader`, lit brightly at night). Urban buildings have an entrance in the middle bay of their street wall and houses a front
   door; some houses (half of those 8 m wide or more along the street) give a 3 m strip beside them
   to a parking space (駐車場), the block wall open in front of it; houses stand behind a block wall (ブロック塀) open at a gate with posts before the door
   (collision footprints; the doors are drawn by the GUI as Blender models of `doraware world assets`:
