@@ -494,7 +494,7 @@ def test_a_podium_terrace_has_a_parapet_and_beds_clear_of_the_tower():
     assert set(bare.parts) == {"wall_x"}
 
 
-def test_solar_panels_lie_on_the_south_slope_of_some_gable_roofs():
+def test_solar_panels_and_aerials_on_some_gable_roofs():
     # a quarter of the gable roofs carry a grid of panels just over their south slope
     import shapely
 
@@ -513,6 +513,18 @@ def test_solar_panels_lie_on_the_south_slope_of_some_gable_roofs():
                 assert normals[0][1] < 0.0 and normals[0][2] > 0.5         # south, upwards
                 assert fp.buffer(-0.3).contains(shapely.MultiPoint(pos[:, :2]))
     assert 4 <= with_panels <= 20
+    aerials = 0                                           # TV aerials on the ridge of some
+    for k in range(40):
+        mesh = Builder()
+        fp = shapely.box(k * 37.0, 0.0, k * 37.0 + 10.0, 7.0)
+        _gable(mesh, fp, 0.15, 6.15, "wall_x")
+        if "roof_steel" in mesh.parts:
+            aerials += 1
+            zs = np.concatenate([pos[:, 2] for pos, *_ in mesh.parts["roof_steel"]])
+            xy = shapely.MultiPoint(np.concatenate([pos[:, :2] for pos, *_ in mesh.parts["roof_steel"]]))
+            ridge = 6.15 + 0.29 * 7.0 / 2                           # (the gable's ridge: rise 0.29 x span)
+            assert fp.contains(xy) and zs.min() == pytest.approx(ridge) and zs.max() < ridge + 1.7   # on the ridge
+    assert 8 <= aerials <= 28
 
 
 def test_plant_pots_stand_beside_the_door_and_clear_of_the_doorway():

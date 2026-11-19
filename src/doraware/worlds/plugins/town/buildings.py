@@ -1012,6 +1012,21 @@ def _bicycles(bd: Building, rng: random.Random, taken: Optional[Tuple[float, flo
     return rows
 
 
+AERIAL_SHARE = 0.4               # share of the gable roofs with a TV aerial (八木アンテナ) on the ridge
+
+
+def _aerial(mesh: Builder, at: np.ndarray, ridge: float, along: np.ndarray) -> None:
+    """A TV aerial on the ridge at ``at``: a mast and a Yagi boom with its elements across it."""
+    x, y = float(at[0]), float(at[1])
+    mesh.box("roof_steel", x, y, 0.0, 0.06, 0.06, ridge, ridge + 1.6)                   # the mast
+    yaw = math.atan2(along[1], along[0])
+    mesh.box("roof_steel", x, y, yaw, 1.4, 0.04, ridge + 1.44, ridge + 1.48)          # the boom
+    for k in range(6):                                                                  # its elements
+        p = at + along * (-0.6 + 0.24 * k)
+        mesh.box("roof_steel", float(p[0]), float(p[1]), yaw + math.pi / 2, 0.5 - 0.04 * k, 0.025,
+                 ridge + 1.45, ridge + 1.475)
+
+
 SOLAR_SHARE = 0.25                # share of the gable roofs with solar panels (on their south slope)
 SOLAR_GRID = (4, 2, 0.06)         # panels along the ridge, up the slope, the gap between them [m]
 
@@ -1091,6 +1106,8 @@ def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: st
             if np.dot(sn[:2], mid[:2] - centre) < 0:
                 side, sn = side[::-1], -sn
             mesh.add("balcony", side, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(sn, (4, 1)), side[:, [0, 2]])
+    if int(abs(centre[0] * 6.1 + centre[1] * 1.9)) % 100 < AERIAL_SHARE * 100:   # a TV aerial by one gable end
+        _aerial(mesh, m0 + (m1 - m0) * 0.15, ridge, ue)
     for a, b, m in ((c[1], c[2], m1), (c[3], c[0], m0)):        # gable ends
         t = np.array([p(a, eave), p(b, eave), p(m, ridge)])
         n = np.cross(t[1] - t[0], t[2] - t[0])
