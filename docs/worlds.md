@@ -124,7 +124,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   street lights and bus stops, and bus stops (a shelter with a bench on the kerb side of the
   sidewalk, a pole with the stop's sign and timetable) on both sides of every other arterial street;
   the park has benches along its edge with litter bins, and vending machines have a recycling bin
-  beside them; clipped hedges run between the arterials' street trees. Fences, stops, benches, park
+  beside them; clipped hedges run between the arterials' street trees (a third of them azaleas in bloom: pink, magenta or white). Fences, stops, benches, park
   bins and hedges are collision footprints (the LiDAR sees them). Rows of parked city bicycles stand
   in the setback of some mixed and residential buildings, clear of their doors (`furniture.json` `bicycles`, drawn by the
   GUI; display only, like the facade details). Fire hydrants stand at the kerb about every 60 m
