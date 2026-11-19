@@ -51,6 +51,13 @@ void vertex() {
 	wuv = UV;
 }
 
+float vnoise(vec2 p) {                     // smooth value noise in [0, 1]
+	vec2 i = floor(p);
+	vec2 q = fract(p);
+	q = q * q * (3.0 - 2.0 * q);
+	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), q.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0)), q.x), q.y);
+}
+
 void fragment() {
 	vec3 n = normalize(wnrm);
 	float vertical = 1.0 - smoothstep(0.35, 0.65, abs(n.y));
@@ -157,6 +164,17 @@ void fragment() {
 	}
 	vec3 wall = wall_tint * slab * (0.96 + 0.06 * hash(cell * 0.37)) * (1.0 - 0.10 * joint * vertical);
 	wall = mix(wall, wall_color * 1.18 + 0.05, sill);
+	// weathering (not on curtain walls): rain streaks running down from under the windows' sills,
+	// grime near the ground and large soft blotches, all seeded by place
+	if (glazing < 0.5) {
+		float under = band(f.x, side, 1.0 - side, 0.03) * smoothstep(bottom - 0.5, bottom - 0.04, f.y)
+			* step(f.y, bottom) * (1.0 - step(0.5, float(shop))) * bays_here;
+		float lines = 0.5 + 0.5 * sin(u * 19.0 + hash(cell) * 6.28) * sin(u * 7.0 + 1.7);
+		float streak = under * smoothstep(0.1, 0.8, lines) * (0.5 + 0.5 * hash(cell + 4.2));
+		float grime = 1.0 - smoothstep(0.0, 0.9, h);
+		float blot = vnoise(vec2(u / 5.0, h / 4.0) + plane * 13.0);
+		wall *= (1.0 - 0.3 * streak * vertical) * (1.0 - 0.22 * grime * vertical) * (0.9 + 0.16 * blot);
+	}
 	// the shop fascia (sign band) over the shop front, coloured per wall plane
 	float fascia = (shop && !classic) ? band(f.y, 0.82, 0.97, 0.01) * vertical : 0.0;
 	vec3 sign_col = vec3(hash(vec2(plane, 1.0)), hash(vec2(plane, 2.0)), hash(vec2(plane, 3.0)));
