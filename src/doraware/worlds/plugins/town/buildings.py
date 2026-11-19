@@ -593,6 +593,33 @@ def _house_balcony(mesh: Builder, bd: Building, z: float) -> None:
     mesh.box("roof_steel", float(pole[0]), float(pole[1]), yaw, w - 0.3, 0.03, floor + 1.55, floor + 1.58)
 
 
+PENTHOUSE = (3.2, 4.4, 2.8, 2.0)   # [m] a stair penthouse's width, depth, height; kept this far from the roof's edge
+
+
+def _penthouse(mesh: Builder, bd: Building, roof: shapely.Polygon, top: float, wall: str) -> None:
+    """A stair and lift penthouse (塔屋) on a mid-rise building's flat roof: a box in the building's
+    own wall, at the roof's back (away from the street), clear of the roof's edge; a door on it."""
+    if bd.kind not in ("mixed", "outer") or bd.street is None:
+        return
+    inner = roof.buffer(-PENTHOUSE[3], join_style="mitre")
+    if inner.is_empty or inner.geom_type != "Polygon":
+        return
+    a, b = bd.street
+    u = (b - a) / max(float(np.linalg.norm(b - a)), 1e-9)
+    out = np.array([u[1], -u[0]])
+    c = np.array(inner.centroid.coords[0])
+    back = inner.exterior.interpolate(inner.exterior.project(shapely.Point(*(c - out * 100.0))))
+    p = np.array(back.coords[0]) + out * PENTHOUSE[1] / 2 - u * 0.0
+    box = shapely.affinity.rotate(shapely.box(-PENTHOUSE[0] / 2, -PENTHOUSE[1] / 2, PENTHOUSE[0] / 2, PENTHOUSE[1] / 2),
+                                  math.atan2(u[1], u[0]), origin=(0, 0), use_radians=True)
+    box = shapely.affinity.translate(box, float(p[0]), float(p[1]))
+    if not inner.contains(box):
+        return
+    mesh.prism(wall, "roof_flat", box, top, top + PENTHOUSE[2])
+    door = p + out * (PENTHOUSE[1] / 2 + 0.02)                    # its door, towards the roof
+    mesh.box("roof_steel", float(door[0]), float(door[1]), math.atan2(u[1], u[0]), 0.9, 0.04, top, top + 2.0)
+
+
 ROOF_UNIT = (0.9, 0.35, 0.75)    # [m] an air conditioner's outdoor unit on a roof (length, depth, height)
 
 
@@ -985,6 +1012,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 if c.contains(shapely.Point(px, py)):
                     mesh.box("roof_rooftop", px, py, 0.0, rng.uniform(2.0, 5.0), rng.uniform(2.0, 4.0), top,
                              top + rng.uniform(1.2, 3.0))
+        _penthouse(mesh, bd, roof, top, wall)
         _roof_units(mesh, roof, top, qrng)
         if grid and windows == CLASSIC:
             _quoins(mesh, tiers[0][0], z + BASE_STOREY, top - 1.0)

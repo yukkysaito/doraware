@@ -755,6 +755,21 @@ def test_house_balconies_stand_out_from_the_street_wall_on_the_second_floor():
     assert not mesh.parts
 
 
+def test_a_penthouse_stands_on_the_roof_clear_of_its_edge_away_from_the_street():
+    from doraware.worlds.plugins.town.buildings import PENTHOUSE, Building, _penthouse, _street_edge
+    from doraware.worlds.plugins.town.meshkit import Builder
+    fp = shapely.box(0.0, 0.0, 20.0, 16.0)
+    bd = Building(fp, 20.0, "white", kind="mixed")
+    bd.street = _street_edge(fp, shapely.LineString([(-50, 18), (60, 18)]))      # the street to the north
+    mesh = Builder()
+    _penthouse(mesh, bd, fp, 20.15, "wall_x")
+    pos = np.concatenate([p for p, *_ in mesh.parts["wall_x"]])
+    xy = shapely.MultiPoint(pos[:, :2])
+    assert fp.buffer(-PENTHOUSE[3] + 1e-6).contains(xy)                         # clear of the roof's edge
+    assert pos[:, 1].mean() < 8.0                                                # at the back (south half)
+    assert pos[:, 2].min() == pytest.approx(20.15) and pos[:, 2].max() == pytest.approx(20.15 + PENTHOUSE[2])
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints
