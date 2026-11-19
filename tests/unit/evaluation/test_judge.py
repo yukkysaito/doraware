@@ -1,5 +1,6 @@
 """Judge: terminal conditions and pass/fail against expectations (synthetic data)."""
 import numpy as np
+import pytest
 
 from doraware.evaluation.judge import ScenarioJudge
 from doraware.evaluation.metrics import ClosedLoopMetrics
@@ -229,3 +230,30 @@ def test_a_free_drive_closed_at_once_is_not_failed_for_its_command_rate():
     j.on_simulator_stopped(0.02)
     v = j.update(0.02)
     assert v.done and v.passed, v.reasons
+
+
+def test_tracking_errors_do_not_depend_on_the_order_the_topics_arrive_in():
+    # each state is tracked against the latest trajectory stamped at or before it, also when that
+    # trajectory arrives after the state (the planner and the simulator publish independently)
+    from doraware.interfaces import Trajectory
+
+    def traj(t, y):
+        n = 40
+        return Trajectory(header=Header(stamp=to_ns(t)), start_time=to_ns(t), time_step=0.1,
+                          valid_until=to_ns(t + 4.0), x=5.0 + t + 0.1 * np.arange(n), y=np.full(n, y),
+                          yaw=np.zeros(n), longitudinal_velocity=np.ones(n), longitudinal_acceleration=np.zeros(n),
+                          curvature=np.zeros(n), front_wheel_angle=np.zeros(n), gear=np.full(n, int(Gear.DRIVE), np.int8))
+
+    def run(state_first):
+        m = ClosedLoopMetrics(_grid(), VehicleParameters(), GOAL)
+        for k in range(20):
+            t = k * 0.1
+            msgs = [lambda: m.on_state(_state(t, 5.0 + t, y=10.0, v=1.0)),
+                    lambda: m.on_trajectory(traj(t, 10.0 + 0.01 * k))]   # each plan a little further off
+            for f in (msgs if state_first else msgs[::-1]):
+                f()
+        return m.summary()
+
+    a, b = run(True), run(False)
+    assert a["lateral_error_max"] == b["lateral_error_max"]
+    assert a["lateral_error_max"] == pytest.approx(0.19, abs=1e-6)        # the last plan, 0.19 m off

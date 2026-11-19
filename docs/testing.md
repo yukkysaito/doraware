@@ -76,6 +76,9 @@ simulated vehicle are reported separately (`min_clearance_planned`, `min_clearan
 `tests/regression/baseline.json` stores pass/fail and the goal/tracking errors of the
 regression scenario set (`REGRESSION_IDS` in `src/doraware/evaluation/suite/regression.py`).
 A run fails if a passing scenario now fails or if an error grows beyond the tolerance.
+The tracking errors are taken after the run, each state against the latest trajectory stamped at
+or before it, so they do not depend on the order in which the evaluator receives the two topics
+(a loaded machine reorders them; the lockstep run itself is deterministic).
 After an intentional, reviewed behaviour change:
 
 ```bash

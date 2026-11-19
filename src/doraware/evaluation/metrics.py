@@ -6,6 +6,7 @@ issued commands. Pure Python (no Dora), fed message by message.
 """
 from __future__ import annotations
 
+import bisect
 import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional
@@ -136,6 +137,11 @@ class ClosedLoopMetrics:
         self.clearance_every = max(1, clearance_every)
         self.path: Optional[GeometricPath] = None
         self.traj: Optional[Trajectory] = None
+        # the trajectories by stamp and the states to track against them: errors are taken in
+        # summary() against the latest trajectory stamped at or before each state, whatever order
+        # the two topics arrive in (deterministic, as the lockstep run itself)
+        self._trajs: List[tuple] = []
+        self._track: List[tuple] = []
         self.planned_min_clearance = math.inf
         # histories
         self.t: List[float] = []
@@ -187,6 +193,7 @@ class ClosedLoopMetrics:
     def on_trajectory(self, traj: Trajectory) -> None:
         if self.traj is None or traj.header.stamp >= self.traj.header.stamp:
             self.traj = traj
+        bisect.insort(self._trajs, (traj.header.stamp, len(self._trajs), traj))
 
     def on_state(self, s: VehicleState) -> None:
         t = to_sec(s.header.stamp)
@@ -211,15 +218,24 @@ class ClosedLoopMetrics:
         if self.field.out_of_bounds(x, y, yaw):
             self.out_of_bounds += 1
         self._n_states += 1
-        if self.traj is not None:
-            ref = sample(self.traj, t)
+        self._track.append((s.header.stamp, x, y, yaw, s.twist.linear.x))
+
+    def _tracking_errors(self) -> None:
+        """The tracking errors of the states not yet taken (see __init__)."""
+        stamps = [k for k, _, _ in self._trajs]
+        for stamp, x, y, yaw, v in self._track:
+            i = bisect.bisect_right(stamps, stamp) - 1
+            if i < 0:
+                continue
+            ref = sample(self._trajs[i][2], to_sec(stamp))
             if ref is not None:
                 lon, lat, head = path_errors(x, y, yaw, ref.x, ref.y, ref.yaw)
                 self.err_lon.add(lon)
                 self.err_lat.add(lat)
                 self.err_head.add(head)
-                self.err_vel.add(s.twist.linear.x - ref.velocity)
+                self.err_vel.add(v - ref.velocity)
                 self.cte.add(self._cross_track(x, y, ref))
+        self._track = []
 
     def _cross_track(self, x: float, y: float, ref) -> Optional[float]:
         """Distance to the geometric path near the time reference (same gear)."""
@@ -315,6 +331,7 @@ class ClosedLoopMetrics:
     def summary(self) -> Dict[str, float]:
         out: Dict[str, float] = {}
         out.update(self.goal_errors())
+        self._tracking_errors()
         out.update(self.err_lat.summary("lateral_error"))
         out.update(self.err_lon.summary("longitudinal_error"))
         out.update(self.err_head.summary("heading_error_rad"))
