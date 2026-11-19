@@ -839,7 +839,7 @@ def _entrance_canopy(mesh: Builder, bd: Building, z: float) -> None:
     mesh.box("cornice", float(c[0]), float(c[1]), yaw, w, d, z + h, z + h + 0.3)        # the canopy
     for s in (-w / 2.0 + 0.3, w / 2.0 - 0.3):
         q = m + u * s + n * (d - 0.3)
-        mesh.box("roof_steel", float(q[0]), float(q[1]), yaw, 0.25, 0.25, z, z + h)       # its columns
+        mesh.box("cornice", float(q[0]), float(q[1]), yaw, 0.3, 0.3, z, z + h)          # its columns (stone clad)
 
 
 def _roof_billboard(mesh: Builder, bd: Building, roof: shapely.Polygon, top: float) -> None:
