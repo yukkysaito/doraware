@@ -575,6 +575,27 @@ def test_parked_bicycles_leave_the_doors_clear():
         assert np.min(np.hypot(*(at - [x, y]).T)) > 1.0
 
 
+def test_downspouts_run_down_the_street_wall_corners():
+    from doraware.worlds.plugins.town.buildings import Building, _downspouts, _street_edge
+    from doraware.worlds.plugins.town.meshkit import Builder
+    for k in range(6):                                    # (one or both corners, by the place)
+        fp = shapely.box(k * 31.0, 0.0, k * 31.0 + 20.0, 15.0)
+        bd = Building(fp, 20.0, "white", kind="mixed")
+        bd.street = _street_edge(fp, shapely.LineString([(-50, 16), (300, 16)]))
+        mesh = Builder()
+        _downspouts(mesh, bd, 0.15, 20.15)
+        parts = mesh.parts.get("roof_steel", [])
+        assert 3 <= len(parts) <= 6                       # pipe, foot (and its top) per corner
+        for pos, *_ in parts:
+            xy = shapely.MultiPoint(pos[:, :2])
+            assert not fp.buffer(-0.01).intersects(xy) and xy.distance(fp) < 0.4      # against the wall
+            assert pos[:, 2].min() >= 0.15 and pos[:, 2].max() <= 20.15
+    bd = Building(shapely.box(0, 0, 10, 8), 6.0, "house_white", kind="residential")
+    mesh = Builder()
+    _downspouts(mesh, bd, 0.15, 6.15)
+    assert not mesh.parts                                 # (houses: none)
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints

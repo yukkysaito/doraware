@@ -551,6 +551,33 @@ def _terrace(mesh: Builder, lower: shapely.Polygon, upper: shapely.Polygon, top:
                     mesh.flat("ground_grass", soil, top + 0.4)
 
 
+DOWNSPOUT = (0.055, 0.12)      # [m] a rain pipe's radius, its centre out from the wall's corner
+
+
+def _downspouts(mesh: Builder, bd: Building, z: float, top: float) -> None:
+    """Rain pipes (縦樋) down the corners of a mid-rise building's street wall, from the roof's edge
+    to the ground, with a short spout at the foot; by its place, on one or both corners."""
+    if bd.kind not in ("mixed", "outer") or bd.street is None or bd.podium is not None:
+        return
+    a, b = bd.street
+    e = b - a
+    length = float(np.linalg.norm(e))
+    if length < 6.0:
+        return
+    u = e / length
+    out = np.array([u[1], -u[0]])
+    c = bd.footprint.centroid
+    pick = int(abs(c.x * 3.3 + c.y * 5.9)) % 3                 # 0: both corners, 1: the first, 2: the second
+    for k, corner in enumerate((a + u * 0.25, b - u * 0.25)):
+        if pick and pick - 1 != k:
+            continue
+        p = corner + out * DOWNSPOUT[1]
+        pipe = shapely.Point(float(p[0]), float(p[1])).buffer(DOWNSPOUT[0], quad_segs=2)
+        mesh.prism("roof_steel", None, pipe, z + 0.25, top - 0.15)
+        foot = shapely.Point(float((p + out * 0.12)[0]), float((p + out * 0.12)[1])).buffer(DOWNSPOUT[0], quad_segs=2)
+        mesh.prism("roof_steel", "roof_steel", foot.union(pipe).convex_hull, z + 0.05, z + 0.25)
+
+
 STAIR = (2.6, 1.3, 3.2)    # [m] an outside stair's width along the wall, depth out of it, storey
 
 
@@ -806,6 +833,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         if grid and windows == CLASSIC:
             _quoins(mesh, tiers[0][0], z + BASE_STOREY, top - 1.0)
         _roof_billboard(mesh, bd, roof, top)
+        _downspouts(mesh, bd, z, top)
         _rear_stairs(mesh, bd, z, top)
     return bikes, aircons, facades, doors, walls
 
