@@ -109,7 +109,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   varying along them (`wear.gdshader`; segmentation `road`; visual only, not in the drivable ground).
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
-  Street-facing facades get balconies (apartment blocks), shop awnings, A-frame signboards out front (`_aframe`), vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,
+  Street-facing facades get balconies (apartment blocks), shop awnings, A-frame signboards out front (`_aframe`), noren (暖簾) over a fifth of the entrances, vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,
   on a fifth of the mixed, residential and outer buildings, vending machines in the setback (display
   only). Urban buildings have an entrance in the middle bay of their street wall and houses a front
   door; some houses (half of those 8 m wide or more along the street) give a 3 m strip beside them
@@ -123,7 +123,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   the park has benches along its edge with litter bins, and vending machines have a recycling bin
   beside them; clipped hedges run between the arterials' street trees. Fences, stops, benches, park
   bins and hedges are collision footprints (the LiDAR sees them). Rows of parked city bicycles stand
-  in the setback of some mixed and residential buildings (`furniture.json` `bicycles`, drawn by the
+  in the setback of some mixed and residential buildings, clear of their doors (`furniture.json` `bicycles`, drawn by the
   GUI; display only, like the facade details). Fire hydrants stand at the kerb about every 60 m
   (collision footprints) and air conditioner units on the street side of half the buildings (on
   brackets at storey height, at the wall's foot of houses; display only). Bollards (車止め) stand on the

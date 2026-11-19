@@ -903,9 +903,12 @@ def _aircons(bd: Building, z: float, rng: random.Random) -> List[list]:
     return rows
 
 
+DOOR_CLEAR = 1.3      # [m] parked bicycles keep this far either side of a door
+
+
 def _bicycles(bd: Building, rng: random.Random, taken: Optional[Tuple[float, float]]) -> List[list]:
     """A row of 2-6 parked bicycles against the street side of some mixed and residential
-    buildings, clear of their vending machines: across the wall where the setback is deep
+    buildings, clear of their vending machines and doors: across the wall where the setback is deep
     enough (houses: 2 m), else along it. Rows of [x, y, yaw] (map frame; yaw: the
     bicycle's front)."""
     if rng.random() >= BIKE_SHARE or bd.street is None or bd.kind not in ("mixed", "residential"):
@@ -923,6 +926,18 @@ def _bicycles(bd: Building, rng: random.Random, taken: Optional[Tuple[float, flo
     s0 = rng.uniform(1.0, length - 1.0 - n * pitch)
     if taken is not None and s0 < taken[1] and s0 + n * pitch > taken[0]:
         return []                                            # where the vending machines stand
+    doors, _ = _doors(bd)                                    # not in front of the door: beside it
+    if doors:
+        door = float(np.dot(np.array(doors[0][:2]) - a, u))
+        if s0 < door + DOOR_CLEAR and s0 + n * pitch > door - DOOR_CLEAR:
+            if door + DOOR_CLEAR + n * pitch <= length - 1.0:
+                s0 = door + DOOR_CLEAR
+            elif door - DOOR_CLEAR - n * pitch >= 1.0:
+                s0 = door - DOOR_CLEAR - n * pitch
+            else:
+                return []
+            if taken is not None and s0 < taken[1] and s0 + n * pitch > taken[0]:
+                return []
     yaw_wall = math.atan2(-out[1], -out[0])                  # front towards the wall
     yaw_along = math.atan2(u[1], u[0])
     rows = []

@@ -541,6 +541,18 @@ def test_a_frame_signs_stand_out_front_and_clear_of_the_entrance():
     assert seen
 
 
+def test_parked_bicycles_leave_the_doors_clear():
+    from doraware.worlds.plugins.town.buildings import building_meshes
+    from doraware.worlds.plugins.town.meshkit import Builder
+    p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
+    lay = build_layout(build_network(p))
+    bikes, _, _, doors, _ = building_meshes(plan_buildings(lay.blocks, p.seed), Builder(), p.seed)
+    assert bikes and doors
+    at = np.array([d[:2] for d in doors])
+    for x, y, _ in bikes:
+        assert np.min(np.hypot(*(at - [x, y]).T)) > 1.0
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints
