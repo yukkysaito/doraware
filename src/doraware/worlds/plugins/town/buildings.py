@@ -444,6 +444,39 @@ def _pots(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
         mesh.prism("ground_hedge", "ground_hedge", shrub, z + POT[1], z + POT[1] + POT[2] * rng.uniform(0.6, 1.4))
 
 
+AFRAME = (0.55, 0.9, 0.5, 0.4)   # [m] a shop's A-frame sign: width, height, foot spread; share of the shop rows
+
+
+def _aframe(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
+    """An A-frame signboard (立て看板) out on the setback in front of a shop, clear of its entrance."""
+    if bd.kind not in ("mixed", "outer") or bd.street is None or rng.random() >= AFRAME[3]:
+        return
+    a, b = bd.street
+    length = float(np.linalg.norm(b - a))
+    doors, _ = _doors(bd)
+    if length < 6.0 or not doors:
+        return
+    u = (b - a) / length
+    out = np.array([u[1], -u[0]])
+    door = float(np.dot(np.array(doors[0][:2]) - a, u))
+    s = rng.uniform(1.0, length - 1.0)
+    if abs(s - door) < 2.2:                                   # (not in front of the entrance)
+        s = door + 2.2 if door + 2.2 < length - 1.0 else door - 2.2
+    c = a + u * s + out * 0.75
+    w, h, d = AFRAME[0] / 2, AFRAME[1], AFRAME[2] / 2
+    mat = f"sign_{rng.randrange(6)}"
+    p = lambda e, o, zz: [float(c[0] + u[0] * e + out[0] * o), float(c[1] + u[1] * e + out[1] * o), zz]  # noqa: E731
+    for side in (-1.0, 1.0):                                  # its two boards, leaning together
+        q = np.array([p(-w, side * d, z), p(w, side * d, z), p(w, 0.0, z + h), p(-w, 0.0, z + h)])
+        n = np.cross(q[1] - q[0], q[3] - q[0])
+        n /= np.linalg.norm(n)
+        if np.dot(n[:2], out * side) < 0:
+            q, n = q[::-1], -n
+        uv = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float)
+        mesh.add(mat, q, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(n, (4, 1)), uv)
+        mesh.add(mat, q[::-1], np.array([[0, 1, 2], [0, 2, 3]]), np.tile(-n, (4, 1)), uv)
+
+
 ROOF_UNIT = (0.9, 0.35, 0.75)    # [m] an air conditioner's outdoor unit on a roof (length, depth, height)
 
 
@@ -663,6 +696,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
     qrng = random.Random(seed * 47123)                 # the rooftop units and tanks
     trng = random.Random(seed * 38261)                 # the roof gardens
     prng = random.Random(seed * 29303)                 # the plant pots
+    srng = random.Random(seed * 17713)                 # the A-frame signs
     bikes: List[list] = []
     aircons: List[list] = []
     facades: List[list] = []
@@ -681,6 +715,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 mesh.box("block_wall", x, y, 0.0, 0.3, 0.3, z, z + HOUSE_WALL[1] + 0.25)
         taken = _vending(mesh, bd, z, vrng)
         _pots(mesh, bd, z, prng)
+        _aframe(mesh, bd, z, srng)
         bikes += _bicycles(bd, brng, taken)
         aircons += _aircons(bd, KERB_HEIGHT, arng)
         wall = f"wall_{bd.style}"

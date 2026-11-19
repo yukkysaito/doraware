@@ -440,6 +440,29 @@ def test_plant_pots_stand_beside_the_door_and_clear_of_the_doorway():
         assert seen
 
 
+def test_a_frame_signs_stand_out_front_and_clear_of_the_entrance():
+    import random
+
+    from doraware.worlds.plugins.town.buildings import Building, _aframe, _doors, _street_edge
+    from doraware.worlds.plugins.town.meshkit import Builder
+    fp = shapely.box(0.0, 0.0, 20.0, 15.0)
+    bd = Building(fp, 20.0, "white", kind="mixed")
+    bd.street = _street_edge(fp, shapely.LineString([(-30, 16), (30, 16)]))
+    x, y = _doors(bd)[0][0][:2]
+    seen = 0
+    for k in range(40):
+        mesh = Builder()
+        _aframe(mesh, bd, 0.15, random.Random(k))
+        for mat, parts in mesh.parts.items():
+            assert mat.startswith("sign_")
+            for pos, *_ in parts:
+                seen += 1
+                xy = shapely.MultiPoint(pos[:, :2])
+                assert not fp.intersects(xy) and xy.distance(fp) < 1.1          # out front, on the setback
+                assert xy.distance(shapely.Point(x, y)) > 1.5                   # clear of the entrance
+    assert seen
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints

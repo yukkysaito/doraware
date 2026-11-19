@@ -97,7 +97,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   lanes, traffic or walkways.
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
-  Street-facing facades get balconies (apartment blocks), shop awnings, vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,
+  Street-facing facades get balconies (apartment blocks), shop awnings, A-frame signboards out front (`_aframe`), vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,
   on a fifth of the mixed, residential and outer buildings, vending machines in the setback (display
   only). Urban buildings have an entrance in the middle bay of their street wall and houses a front
   door; some houses (half of those 8 m wide or more along the street) give a 3 m strip beside them
