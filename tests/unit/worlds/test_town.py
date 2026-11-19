@@ -693,6 +693,24 @@ def test_letterboxes_hang_on_the_gate_posts_street_side():
         assert ys.min() > wall_y and ys.max() < wall_y + 0.3          # on the street side of the wall
 
 
+def test_glass_towers_stand_on_stone_podiums_with_shop_fronts():
+    from doraware.worlds.plugins.town.buildings import PODIUM_STYLES, building_meshes
+    from doraware.worlds.plugins.town.meshkit import Builder
+    p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
+    lay = build_layout(build_network(p))
+    bs = plan_buildings(lay.blocks, p.seed)
+    glass = [bd for bd in bs if bd.podium is not None and bd.style.startswith("glass")]
+    assert glass
+    _, _, facades, _, _ = building_meshes(bs, Builder(), p.seed)
+    for bd in glass:                                      # its podium's walls carry rows of bays (shops below)
+        pod, ph = bd.podium
+        rows = [r for r in facades if pod.exterior.distance(shapely.Point((r[0] + r[2]) / 2, (r[1] + r[3]) / 2)) < 0.2
+                and r[5] <= 0.15 + ph + 1e-6]
+        assert rows, bd.style
+        assert all(r[13] in (0, 1) for r in rows) and any(r[13] == 1 for r in rows)    # street walls: shop fronts
+    assert set(PODIUM_STYLES) <= {"granite", "stone", "dark", "slate"}
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints

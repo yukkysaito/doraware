@@ -40,6 +40,7 @@ STYLES = {"tile": (0.74, 0.66, 0.55), "white": (0.84, 0.84, 0.82), "concrete": (
 GLASS_STYLES = ("glass", "glass_bronze", "glass_green", "glass_silver")   # curtain walls: glass tints
 CLASSIC_STYLES = ("stone", "granite")
 BASE_STYLES = ("granite", "dark", "slate", "stone")   # two-tone facades: the lowest storeys' walls
+PODIUM_STYLES = ("granite", "stone", "dark")   # the podiums under the glass towers (shops on the street)
 GLASS_STOREY = 3.8                      # [m] a curtain wall's storey (world_view.gd: wall_glass storey)
 BASE_STOREY = 3.2                       # [m] the facade shader's storey (a two-tone base: one or two)   # the classic facades' walls (window type 3)
 CLASSIC_SHARE = 0.15                    # share of the mixed and outer buildings with a classic facade
@@ -836,9 +837,16 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         top = z + bd.height
         if bd.podium is not None:
             pod, ph = bd.podium
-            _urban_prism(mesh, wall, "roof_flat", pod, z, z + ph, grid, street_n if grid else None)
-            if grid:
-                facades += _facades(pod, z, z + ph, windows, bd.style, variant, street_n)
+            if grid is None and bd.style.startswith("glass"):  # a glass tower on a stone podium with shops
+                c = pod.centroid
+                pstyle = PODIUM_STYLES[int(abs(c.x * 2.7 + c.y * 4.3)) % len(PODIUM_STYLES)]
+                pwin = 1                                       # (wide windows above the shops)
+                _urban_prism(mesh, facade_material(pstyle, pwin), "roof_flat", pod, z, z + ph, BAY, bd.fronts or None)
+                facades += _facades(pod, z, z + ph, pwin, pstyle, 0, bd.fronts or None)
+            else:
+                _urban_prism(mesh, wall, "roof_flat", pod, z, z + ph, grid, street_n if grid else None)
+                if grid:
+                    facades += _facades(pod, z, z + ph, windows, bd.style, variant, street_n)
             base = z + ph
         else:
             base = z

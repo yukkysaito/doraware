@@ -84,7 +84,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   horizontal vehicle heads over the lanes on the far side, pedestrian heads at every crosswalk; the
   GUI lights the lamps from the simulated states.
 * **Land use and buildings** (`buildings.py`): downtown towers on podiums (some glass curtain
-  walls) in varied forms (`tower_form`): boxes, setbacks (two tiers stepping in), chamfered or rounded
+  walls, those on stone podiums with shop fronts on the street) in varied forms (`tower_form`): boxes, setbacks (two tiers stepping in), chamfered or rounded
   corners, a crown (a narrower top with a spire) or a twisting glass tower (3.8 m slabs turned
   90 to 130 degrees in all, their floor edges standing out), each tier within the footprint, mid-rise perimeter blocks, houses with gable roofs (tiles in four colours, eaves and verges over the walls with fascia boards, solar panels on the south slope of a quarter of them, TV aerials on the ridge of two fifths; the residential blocks filled with back rows of houses in rings along 3 m paved alleys, `alleys`, and small pines and cherries in their gardens, `garden_trees`; plant pots by the front doors of most houses and of some urban entrances), a park, a parking lot with painted
   bays (a `parking` surface; on drives and routes 60 % of them hold a parked car, below), a belt of buildings around the town.
