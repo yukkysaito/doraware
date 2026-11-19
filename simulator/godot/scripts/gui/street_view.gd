@@ -672,7 +672,7 @@ func _build_road_signs(signs: Array) -> void:
 		var root := Node3D.new()
 		root.transform = Transform3D(Basis(Vector3.UP, float(r[2])), Vector3(float(r[0]), KERB, float(r[1])))
 		add_child(root)
-		_part(root, _cyl(0.03, 0.03, 2.6), grey, Transform3D(Basis(), Vector3(0, 1.3, 0)))
+		_part(root, _cyl(0.03, 0.03, 2.6), grey, Transform3D(Basis(), Vector3(0, 1.3, 0))).set_meta("seg", "pole")
 		var c := Vector3(0.05, SIGN_PLATE, 0)
 		if kind == "crosswalk":
 			var plate := BoxMesh.new()
@@ -745,10 +745,11 @@ func _build_guide_signs(signs: Array) -> void:
 		root.transform = Transform3D(Basis(Vector3.UP, float(r[2])), Vector3(float(r[0]), KERB, float(r[1])))
 		add_child(root)
 		var arm := -float(r[3])                                # (map left of the face: -z here)
-		_part(root, _cyl(0.12, 0.14, 7.0), grey, Transform3D(Basis(), Vector3(0, 3.5, 0)))
-		var beam := BoxMesh.new()
+		_part(root, _cyl(0.12, 0.14, 7.0), grey, Transform3D(Basis(), Vector3(0, 3.5, 0))).set_meta("seg", "pole")
+		var beam := BoxMesh.new()                              # (post and arm: poles, the board: a sign)
 		beam.size = Vector3(0.18, 0.18, absf(arm) + 1.6)
-		_part(root, beam, grey, Transform3D(Basis(), Vector3(-0.15, 6.75, (arm + signf(arm) * 1.6) / 2.0)))
+		_part(root, beam, grey, Transform3D(Basis(), Vector3(-0.15, 6.75, (arm + signf(arm) * 1.6) / 2.0))).set_meta(
+				"seg", "pole")
 		var c := Vector3(0.0, 5.75, arm)
 		var back := BoxMesh.new()                              # a grey metal back, the face in front
 		back.size = Vector3(0.06, 1.9, 3.7)
