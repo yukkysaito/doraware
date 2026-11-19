@@ -661,6 +661,21 @@ def test_shop_flags_stand_beside_the_door_away_from_the_a_frame_sign():
     assert seen
 
 
+def test_letterboxes_hang_on_the_gate_posts_street_side():
+    from doraware.worlds.plugins.town.buildings import Building, _doors, _letterbox, _street_edge
+    from doraware.worlds.plugins.town.meshkit import Builder
+    fp = shapely.box(0.0, 0.0, 10.0, 8.0)
+    bd = Building(fp, 6.0, "house_white", kind="residential")
+    bd.street = _street_edge(fp, shapely.LineString([(-20, 12), (30, 12)]))
+    _, wl = _doors(bd)
+    mesh = Builder()
+    _letterbox(mesh, np.array(wl[0][2:4]), np.array(wl[0][:2]), 0.15)
+    wall_y = wl[0][1]
+    for mat in ("roof_steel", "sign_3"):
+        ys = np.concatenate([pos[:, 1] for pos, *_ in mesh.parts[mat]])
+        assert ys.min() > wall_y and ys.max() < wall_y + 0.3          # on the street side of the wall
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints

@@ -512,6 +512,25 @@ def _nobori(mesh: Builder, bd: Building, z: float, rng: random.Random, board: Op
                  z + NOBORI[2] - NOBORI[1] - 0.05, z + NOBORI[2] - 0.05)
 
 
+def _letterbox(mesh: Builder, post: np.ndarray, along_from: np.ndarray, z: float) -> None:
+    """A house's letterbox (郵便受け) on its gate post's street face and a nameplate (表札) above it.
+    ``along_from``: the block wall's other end (the wall runs from there to the post, as _doors lays
+    it out: the street to its right)."""
+    u = post - along_from
+    n = float(np.linalg.norm(u))
+    if n < 1e-6:
+        return
+    u /= n
+    street = np.array([u[1], -u[0]])
+    yaw = math.atan2(u[1], u[0])
+    c = post + street * 0.19
+    mesh.box("roof_steel", float(c[0]), float(c[1]), yaw, 0.26, 0.08, z + HOUSE_WALL[1] - 0.35,
+             z + HOUSE_WALL[1] - 0.05)                         # the letterbox
+    p = post + street * 0.155
+    mesh.box("sign_3", float(p[0]), float(p[1]), yaw, 0.12, 0.01, z + HOUSE_WALL[1] + 0.02,
+             z + HOUSE_WALL[1] + 0.2)                          # the nameplate
+
+
 ROOF_UNIT = (0.9, 0.35, 0.75)    # [m] an air conditioner's outdoor unit on a roof (length, depth, height)
 
 
@@ -797,6 +816,8 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
         for k in range(0, len(wl), 2):
             for x, y in (wl[k][2:4], wl[k + 1][:2]) if k + 1 < len(wl) else ():
                 mesh.box("block_wall", x, y, 0.0, 0.3, 0.3, z, z + HOUSE_WALL[1] + 0.25)
+            if k + 1 < len(wl):                              # a letterbox and a nameplate on the first post
+                _letterbox(mesh, np.array(wl[k][2:4], float), np.array(wl[k][:2], float), z)
         taken = _vending(mesh, bd, z, vrng)
         _pots(mesh, bd, z, prng)
         board = _aframe(mesh, bd, z, srng)
