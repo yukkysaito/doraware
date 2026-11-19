@@ -207,6 +207,27 @@ void fragment() {
 	vec3 sign_col = vec3(hash(vec2(plane, 1.0)), hash(vec2(plane, 2.0)), hash(vec2(plane, 3.0)));
 	sign_col = mix(vec3(0.85), sign_col, 0.75);
 	wall = mix(wall, sign_col, fascia);
+	// its lettering: a shop's name of 3-6 glyph-like characters centred in the bay (strokes on a
+	// 3 x 3 grid per character, seeded by the shop), white or dark against the band
+	if (fascia > 0.01) {
+		float shop_id = hash(vec2(cell.x, plane * 7.3 + 2.1));
+		float nch = 3.0 + floor(hash(vec2(shop_id, 4.4)) * 4.0);
+		float cw = 0.34;
+		float x = (f.x - 0.5) * bay / cw + nch * 0.5;          // characters across the bay's middle
+		float y = (f.y - 0.835) / 0.12;                         // 0..1 up the band's letter height
+		float ci = floor(x);
+		vec2 g = vec2(fract(x), y) * 3.0;
+		vec2 gc = floor(g);
+		vec2 gf = fract(g);
+		float on_h = step(0.5, hash(vec2(ci * 3.1 + gc.y, shop_id * 17.0 + 1.0)));   // a stroke along this row
+		float on_v = step(0.55, hash(vec2(ci * 5.7 + gc.x, shop_id * 23.0 + 2.0)));  // down this column
+		float stroke = max(on_h * band(gf.y, 0.38, 0.62, 0.05), on_v * band(gf.x, 0.38, 0.62, 0.05));
+		float inside = step(0.0, x) * step(x, nch) * step(0.0, y) * step(y, 1.0)
+			* band(fract(x), 0.12, 0.88, 0.02);
+		float letter = stroke * inside * fascia;
+		vec3 ink = dot(sign_col, vec3(0.3, 0.6, 0.1)) > 0.55 ? vec3(0.08) : vec3(0.95);
+		wall = mix(wall, ink, letter);
+	}
 
 	vec3 frame_col = mix(vec3(0.82, 0.82, 0.80), vec3(0.16, 0.17, 0.18), step(0.55, hash(vec2(plane, 9.0))));
 	vec3 col = wall;
