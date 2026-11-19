@@ -633,6 +633,34 @@ def test_dentils_line_the_street_wall_under_the_cornice():
     assert zs.min() == pytest.approx(19.25 - DENTIL[1]) and zs.max() == pytest.approx(19.25)
 
 
+def test_shop_flags_stand_beside_the_door_away_from_the_a_frame_sign():
+    import random
+
+    from doraware.worlds.plugins.town.buildings import Building, _aframe, _doors, _nobori, _street_edge
+    from doraware.worlds.plugins.town.meshkit import Builder
+    fp = shapely.box(0.0, 0.0, 20.0, 15.0)
+    bd = Building(fp, 20.0, "white", kind="mixed")
+    bd.street = _street_edge(fp, shapely.LineString([(-30, 16), (30, 16)]))
+    x, y = _doors(bd)[0][0][:2]
+    seen = 0
+    for k in range(60):
+        mesh = Builder()
+        board = _aframe(mesh, bd, 0.15, random.Random(k))
+        boards = {m for m in mesh.parts}
+        _nobori(mesh, bd, 0.15, random.Random(k + 1000), board)
+        poles = mesh.parts.get("roof_steel", [])
+        for pos, *_ in poles:
+            seen += 1
+            px = float(pos[:, 0].mean())
+            assert not fp.intersects(shapely.MultiPoint(pos[:, :2])) and abs(px - x) > 1.3   # clear of the door
+            if board is not None:                                    # the other side of it from the A-frame
+                a0, b0 = bd.street
+                bx = float((a0 + (b0 - a0) / np.linalg.norm(b0 - a0) * board)[0])
+                assert (px - x) * (bx - x) < 0
+        assert boards <= set(mesh.parts)
+    assert seen
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints

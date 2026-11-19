@@ -447,15 +447,16 @@ def _pots(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
 AFRAME = (0.55, 0.9, 0.5, 0.4)   # [m] a shop's A-frame sign: width, height, foot spread; share of the shop rows
 
 
-def _aframe(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
-    """An A-frame signboard (立て看板) out on the setback in front of a shop, clear of its entrance."""
+def _aframe(mesh: Builder, bd: Building, z: float, rng: random.Random) -> Optional[float]:
+    """An A-frame signboard (立て看板) out on the setback in front of a shop, clear of its entrance;
+    returns where along the street wall it stands (None: no board)."""
     if bd.kind not in ("mixed", "outer") or bd.street is None or rng.random() >= AFRAME[3]:
-        return
+        return None
     a, b = bd.street
     length = float(np.linalg.norm(b - a))
     doors, _ = _doors(bd)
     if length < 6.0 or not doors:
-        return
+        return None
     u = (b - a) / length
     out = np.array([u[1], -u[0]])
     door = float(np.dot(np.array(doors[0][:2]) - a, u))
@@ -475,6 +476,40 @@ def _aframe(mesh: Builder, bd: Building, z: float, rng: random.Random) -> None:
         uv = np.array([[0, 0], [1, 0], [1, 1], [0, 1]], float)
         mesh.add(mat, q, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(n, (4, 1)), uv)
         mesh.add(mat, q[::-1], np.array([[0, 1, 2], [0, 2, 3]]), np.tile(-n, (4, 1)), uv)
+    return s
+
+
+NOBORI = (0.45, 1.6, 2.4, 0.25)   # [m] a shop flag's width, length, its pole's height; share of the shop rows
+
+
+def _nobori(mesh: Builder, bd: Building, z: float, rng: random.Random, board: Optional[float] = None) -> None:
+    """Two or three shop flags (のぼり旗) on poles at the front of the setback, clear of the door and
+    on the other side of it from the A-frame sign (``board``: where that stands along the wall):
+    tall narrow boards in a sign colour (lettered by the GUI's sign shader)."""
+    if bd.kind not in ("mixed", "outer") or bd.street is None or rng.random() >= NOBORI[3]:
+        return
+    a, b = bd.street
+    length = float(np.linalg.norm(b - a))
+    doors, _ = _doors(bd)
+    if length < 8.0 or not doors:
+        return
+    u = (b - a) / length
+    out = np.array([u[1], -u[0]])
+    door = float(np.dot(np.array(doors[0][:2]) - a, u))
+    mat = f"sign_{rng.randrange(6)}"
+    side = rng.choice((-1.0, 1.0))
+    if board is not None:
+        side = -1.0 if board > door else 1.0                  # (away from the A-frame sign)
+    yaw = math.atan2(out[1], out[0])                          # (the flags face the street)
+    for k in range(rng.randint(2, 3)):
+        s = door + side * (DOOR_CLEAR + 0.6 + k * 0.9)
+        if not 0.5 <= s <= length - 0.5:
+            break
+        c = a + u * s + out * 0.85
+        mesh.box("roof_steel", float(c[0]), float(c[1]), 0.0, 0.03, 0.03, z, z + NOBORI[2])
+        f = c + u * NOBORI[0] / 2 * side
+        mesh.box(mat, float(f[0]), float(f[1]), yaw + math.pi / 2, NOBORI[0], 0.01,
+                 z + NOBORI[2] - NOBORI[1] - 0.05, z + NOBORI[2] - 0.05)
 
 
 ROOF_UNIT = (0.9, 0.35, 0.75)    # [m] an air conditioner's outdoor unit on a roof (length, depth, height)
@@ -745,6 +780,7 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
     trng = random.Random(seed * 38261)                 # the roof gardens
     prng = random.Random(seed * 29303)                 # the plant pots
     srng = random.Random(seed * 17713)                 # the A-frame signs
+    nrng = random.Random(seed * 23561)                 # the shop flags
     bikes: List[list] = []
     aircons: List[list] = []
     facades: List[list] = []
@@ -763,7 +799,8 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 mesh.box("block_wall", x, y, 0.0, 0.3, 0.3, z, z + HOUSE_WALL[1] + 0.25)
         taken = _vending(mesh, bd, z, vrng)
         _pots(mesh, bd, z, prng)
-        _aframe(mesh, bd, z, srng)
+        board = _aframe(mesh, bd, z, srng)
+        _nobori(mesh, bd, z, nrng, board)
         bikes += _bicycles(bd, brng, taken)
         aircons += _aircons(bd, KERB_HEIGHT, arng)
         wall = f"wall_{bd.style}"
