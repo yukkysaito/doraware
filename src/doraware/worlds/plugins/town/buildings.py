@@ -562,6 +562,37 @@ def _crown_sign(mesh: Builder, bd: Building, roof: shapely.Polygon, top: float) 
              top - CROWN_SIGN[1] - CROWN_SIGN[0], top - CROWN_SIGN[1])
 
 
+HOUSE_BALCONY = (0.9, 2.9, 1.0, 0.5)   # [m] a house's balcony: depth, floor height, parapet height; share
+
+
+def _house_balcony(mesh: Builder, bd: Building, z: float) -> None:
+    """A second-floor balcony on half the houses' street walls (by place; houses of two storeys):
+    a slab on the wall over 60 % of its width, a solid parapet round it and a laundry pole."""
+    if bd.street is None or bd.height < 5.5:
+        return
+    c = bd.footprint.centroid
+    if int(abs(c.x * 5.1 + c.y * 8.3)) % 100 >= HOUSE_BALCONY[3] * 100:
+        return
+    a, b = bd.street
+    length = float(np.linalg.norm(b - a))
+    if length < 5.0:
+        return
+    u = (b - a) / length
+    out = np.array([u[1], -u[0]])
+    yaw = math.atan2(u[1], u[0])
+    w, d = length * 0.6, HOUSE_BALCONY[0]
+    mid = a + u * (length * (0.6 if int(c.x) % 2 else 0.4)) + out * d / 2
+    floor = z + HOUSE_BALCONY[1]
+    mesh.box("balcony", float(mid[0]), float(mid[1]), yaw, w, d, floor - 0.15, floor)            # the slab
+    front = mid + out * (d / 2 - 0.05)
+    mesh.box("balcony", float(front[0]), float(front[1]), yaw, w, 0.1, floor, floor + HOUSE_BALCONY[2])
+    for sgn in (-1.0, 1.0):                                                                    # its sides
+        side = mid + u * sgn * (w / 2 - 0.05)
+        mesh.box("balcony", float(side[0]), float(side[1]), yaw, 0.1, d, floor, floor + HOUSE_BALCONY[2])
+    pole = mid + out * 0.15
+    mesh.box("roof_steel", float(pole[0]), float(pole[1]), yaw, w - 0.3, 0.03, floor + 1.55, floor + 1.58)
+
+
 ROOF_UNIT = (0.9, 0.35, 0.75)    # [m] an air conditioner's outdoor unit on a roof (length, depth, height)
 
 
@@ -880,6 +911,8 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
             base = z + ph
         else:
             base = z
+        if bd.kind == "residential":
+            _house_balcony(mesh, bd, z)
         if bd.gable and _gable(mesh, bd.footprint, base, top, wall):
             continue
         form, tiers = tower_form(bd, base, top, frng)

@@ -730,6 +730,31 @@ def test_a_crown_sign_hangs_on_the_top_storey_facing_the_street():
     assert 5 <= hung <= 25
 
 
+def test_house_balconies_stand_out_from_the_street_wall_on_the_second_floor():
+    from doraware.worlds.plugins.town.buildings import HOUSE_BALCONY, Building, _house_balcony, _street_edge
+    from doraware.worlds.plugins.town.meshkit import Builder
+    built = 0
+    for k in range(30):
+        fp = shapely.box(k * 23.0, 0.0, k * 23.0 + 10.0, 8.0)
+        bd = Building(fp, 6.0, "house_white", kind="residential")
+        bd.street = _street_edge(fp, shapely.LineString([(-50, 12), (800, 12)]))
+        mesh = Builder()
+        _house_balcony(mesh, bd, 0.15)
+        if not mesh.parts:
+            continue
+        built += 1
+        pos = np.concatenate([p for p, *_ in mesh.parts["balcony"]])
+        assert pos[:, 1].min() >= 8.0 - 1e-6 and pos[:, 1].max() <= 8.0 + HOUSE_BALCONY[0] + 1e-6   # out of the wall
+        assert pos[:, 0].min() >= k * 23.0 - 1e-6 and pos[:, 0].max() <= k * 23.0 + 10.0 + 1e-6    # within its width
+        assert pos[:, 2].min() == pytest.approx(0.15 + HOUSE_BALCONY[1] - 0.15)
+    assert 5 <= built <= 25
+    mesh = Builder()                                        # a one-storey house: none
+    low = Building(shapely.box(0, 0, 10, 8), 4.0, "house_white", kind="residential")
+    low.street = _street_edge(low.footprint, shapely.LineString([(-50, 12), (50, 12)]))
+    _house_balcony(mesh, low, 0.15)
+    assert not mesh.parts
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints
