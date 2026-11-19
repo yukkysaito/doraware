@@ -512,6 +512,50 @@ func _build_doors(rows: Array, models: Dictionary) -> void:
 		var role := "entrance" if kind == "entrance" else "house_door"
 		if models.has(role) and not by_kind[kind].is_empty():
 			_instance_parts(str(models[role].get("path", "")), by_kind[kind], [])
+	_build_noren(by_kind["entrance"])
+
+
+const NOREN_SHARE := 0.2      # share of the urban entrances with a noren (暖簾) hung over the door
+const NOREN_COLOURS := [Color(0.08, 0.12, 0.3), Color(0.45, 0.06, 0.06), Color(0.9, 0.88, 0.82), Color(0.12, 0.25, 0.15)]
+
+
+## Noren over some entrances (door transforms: x along the wall, z out of it): a rod and three
+## cloth panels split from the bottom, by the door's place.
+func _build_noren(doors: Array) -> void:
+	var rods := []
+	var cloths := []
+	var cols := []
+	for xf in doors:
+		var t: Transform3D = xf
+		var hsh := fposmod(sin(t.origin.x * 3.17 + t.origin.z * 11.3) * 43758.5453, 1.0)
+		if hsh >= NOREN_SHARE:
+			continue
+		var col: Color = NOREN_COLOURS[int(hsh * 1000.0) % NOREN_COLOURS.size()]
+		rods.append(t * Transform3D(Basis(Vector3(0, 0, 1), PI / 2.0), Vector3(0.0, 2.25, 0.22)))
+		for k in 3:
+			cloths.append(t * Transform3D(Basis().scaled(Vector3(0.52, 0.75, 1.0)),
+				Vector3(-0.54 + 0.54 * k, 2.25 - 0.375, 0.22)))
+			cols.append(col)
+	if rods.is_empty():
+		return
+	_instance_mesh(_cyl(0.02, 0.02, 1.75), _mat(Color(0.35, 0.25, 0.15), 0.6), rods, Vector3.ZERO)
+	var cloth := BoxMesh.new()
+	cloth.size = Vector3(1.0, 1.0, 0.012)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = cloth
+	mm.instance_count = cloths.size()
+	for i in cloths.size():
+		mm.set_instance_transform(i, cloths[i])
+		mm.set_instance_color(i, cols[i])
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	var cm := StandardMaterial3D.new()
+	cm.vertex_color_use_as_albedo = true
+	cm.roughness = 0.95
+	mi.material_override = cm
+	add_child(mi)
 
 
 ## A glTF model's meshes at every transform (one MultiMesh each); its tinted parts (nodes named
