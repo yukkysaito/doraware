@@ -415,6 +415,7 @@ func _crown(key: String, spec: Dictionary) -> ArrayMesh:
 	return mesh
 
 
+## Instances of `mesh` at `items` ([x, z, _, scale, yaw]; trees: [x, z, kind, scale, yaw]).
 func _multi(mesh: Mesh, mat: Material, items: Array, offset: Vector3, colored: bool,
 		colors: Array = [], no_shadow := false) -> void:
 	var mm := MultiMesh.new()
@@ -458,7 +459,7 @@ func _build_lights(lights: Array, models: Dictionary = {}) -> void:
 	var mesh := st.commit()
 	var items := []
 	for l in lights:
-		items.append([l[0], l[1], 1.0, l[2]])
+		items.append([l[0], l[1], 0.0, 1.0, l[2]])          # (_multi: x, z, -, scale, yaw)
 	_multi(mesh, _mat(Color(0.48, 0.50, 0.52), 0.5, 0.6), items, Vector3.ZERO, false)
 
 
@@ -602,9 +603,9 @@ func _build_poles(poles: Array, wires: Array) -> void:
 	var with_tf := []
 	for k in poles.size():
 		var p: Array = poles[k]
-		items.append([p[0], p[1], 1.0, p[2]])
+		items.append([p[0], p[1], 0.0, 1.0, p[2]])          # (_multi: x, z, -, scale, yaw)
 		if k % 3 == 1:
-			with_tf.append([p[0], p[1], 1.0, p[2]])
+			with_tf.append([p[0], p[1], 0.0, 1.0, p[2]])
 	_multi(st.commit(), _mat(Color(0.55, 0.55, 0.53), 0.85), items, Vector3.ZERO, false)
 	var tf := CylinderMesh.new()
 	tf.top_radius = 0.3
