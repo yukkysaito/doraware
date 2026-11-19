@@ -129,6 +129,7 @@ class TownParkingScenarios:
             map_ymin=float(y0), map_ymax=float(y1), initial_pose=start, goal_pose=goal, vehicle=sim_vehicle,
             world=WORLD, traffic_vehicles=vehicles, traffic_pedestrians=pedestrians,
             traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0),
+            traffic_lot_walk=float(cfg["simulation"]["traffic"].get("lot_walk") or 0.0),
             actor_id=np.arange(n, dtype=np.int64), actor_class=np.full(n, int(ObjectClass.CAR), dtype=np.int8),
             actor_length=np.full(n, CAR[0]), actor_width=np.full(n, CAR[1]), actor_height=np.full(n, CAR[2]),
             waypoint_actor=np.arange(n, dtype=np.int64), waypoint_time=np.zeros(n),

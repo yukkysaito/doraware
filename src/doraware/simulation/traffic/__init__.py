@@ -56,4 +56,4 @@ def make_traffic(scene: SimulationScene, weather: str = "clear"):
     goal = (g.x, g.y) if math.hypot(g.x - s0.x, g.y - s0.y) > 1e-6 else None    # (equal to the start: none)
     return TrafficModel(net, scene.traffic_vehicles, scene.traffic_pedestrians, scene.traffic_seed,
                         ego_box(start, scene.vehicle), weather=weather, street_parked=scene.traffic_street_parked,
-                        goal=goal)
+                        goal=goal, lot_walk=float(getattr(scene, "traffic_lot_walk", 0.0)))

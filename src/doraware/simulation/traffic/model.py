@@ -101,6 +101,11 @@ other and talks, ``TURN_RATE``). Behind one slower by ``PASS_SLOWER`` on the sam
 or cyclist on its own steps over ``PASS_GAP`` beside it (within ``PASS_SIDE``, its half of the
 sidewalk) where nobody walks between, and passes; else it follows it.
 
+Parking lot walks: with ``lot_walk`` > 0 a pedestrian (not a cyclist) at the end of one of the
+walkways through a parking lot (``kind`` "lot", along its aisles) takes it that share of the time;
+on it it stops for the ego vehicle as on a sidewalk; ``LOT_PEOPLE`` times ``lot_walk`` of those
+walking alone start on them (their own random stream). 0 (the default): nobody walks there.
+
 Mid-block crossings (乱横断): ``JAYWALK_P`` of the time a pedestrian (not a cyclist) entering a sidewalk
 along a two-lane street walks to a point where it can cross straight to the other side, away from the
 junctions (``JAYWALK_FROM``), waits at the kerb until no vehicle (nor the ego) could reach the crossing
@@ -205,6 +210,7 @@ DOOR_AHEAD = 2.5          # [m] a bus's door ahead of its middle (where the stop
 HIDDEN_Z = -50.0          # [m] the body of a pedestrian out of the world (aboard, inside): under the ground
 ENTER_P = 0.12            # a pedestrian walking a sidewalk with a door ahead goes in this share of the time
 INSIDE = (20.0, 120.0)    # [s] inside a building
+LOT_PEOPLE = 16           # people placed in the parking lots at the start (times lot_walk)
 DOOR_REACH = 8.0          # [m] doors farther from a sidewalk's walking line are not used
 OVERTAKE_WAIT = 4.0       # [s] standing behind a standing taxi or bus this long before passing it
 OVERTAKE_ABORT = 30.0     # [m] oncoming traffic this close ahead after all while not yet level with the one passed:
@@ -410,8 +416,9 @@ def _same_way(a, b) -> bool:
 class TrafficModel:
     def __init__(self, net: TrafficNetwork, vehicles: int, pedestrians: int, seed: int,
                  ego: Optional[Ego] = None, weather: str = "clear", street_parked: int = 0,
-                 goal: Optional[Tuple[float, float]] = None):
+                 goal: Optional[Tuple[float, float]] = None, lot_walk: float = 0.0):
         self.net = net
+        self.lot_walk = lot_walk       # share of the turns at a lot walk's end that take it (0: never)
         self.t = 0.0
         self.rng = random.Random(seed * 1_000_003 + 17)
         self.vehicles: List[Vehicle] = []
@@ -485,6 +492,8 @@ class TrafficModel:
             v.v_factor *= speed
             v.headway += headway
         self._spawn_pedestrians(pedestrians, ego)
+        if lot_walk > 0.0:
+            self._place_in_lots(int(round(LOT_PEOPLE * lot_walk)), ego, random.Random(seed * 1_000_003 + 61))
         for p in self.pedestrians:                       # (hurrying in the rain)
             if not p.bike:
                 p.v_des *= pace
@@ -656,6 +665,28 @@ class TrafficModel:
             p.offset = q.offset + BESIDE_GAP
             q.v_des = min(q.v_des, p.v_des)              # at the slower one's pace
             q.v = p.v = q.v_des
+
+    def _place_in_lots(self, n: int, ego: Optional[Ego], rng: random.Random) -> None:
+        """Move ``n`` of the pedestrians walking alone (not cyclists, not pairs) onto the walkways
+        through the parking lots, anywhere along them (their own random stream): people already
+        among the parked cars when it starts."""
+        w = self.net.walkways
+        lots = [k for k, e in enumerate(w.edges) if e["kind"] == "lot"]
+        if not lots or n <= 0:
+            return
+        alone = [p for p in self.pedestrians if not p.bike and p.lead < 0 and p.id not in self._companions]
+        for p in alone[:n * 3]:
+            if n <= 0:
+                break
+            k = rng.choice(lots)
+            edge, s0, fwd = p.edge, p.s, p.forward
+            p.edge, p.forward = k, rng.random() < 0.5
+            p.s = rng.uniform(1.0, float(w.edges[k]["s"][-1]) - 1.0)
+            pose = self._ped_pose(p)
+            if ego is not None and float(ego.distance(np.array([pose[:2]]))[0]) < 6.0:
+                p.edge, p.s, p.forward = edge, s0, fwd                   # (not under the ego: stays where it was)
+                continue
+            n -= 1
 
     # ------------------------------------------------------------------ stepping
     def step(self, dt: float, ego: Optional[Ego] = None) -> None:
@@ -2091,12 +2122,17 @@ class TrafficModel:
         e = w.edges[p.edge]
         if p.s >= e["s"][-1]:
             node = e["b"] if p.forward else e["a"]
-            options = [k for k in w.at_node.get(node, []) if k != p.edge]
+            options = [k for k in w.at_node.get(node, []) if k != p.edge and w.edges[k]["kind"] != "lot"]
+            lots = [k for k in w.at_node.get(node, []) if k != p.edge and w.edges[k]["kind"] == "lot"] \
+                if self.lot_walk > 0.0 and not p.bike else []
             if not options:
                 options = [p.edge]
             cross = [k for k in options if w.edges[k]["kind"] == "crosswalk"]
             walk = [k for k in options if w.edges[k]["kind"] != "crosswalk"]
-            if cross and (not walk or p.rng.random() < 0.45):
+            through = random.Random(p.id * 104729 + int(t * 20) + 7)    # (its own: the other draws stay)
+            if lots and through.random() < self.lot_walk:
+                nxt = through.choice(lots)                 # through the parking lot
+            elif cross and (not walk or p.rng.random() < 0.45):
                 nxt = p.rng.choice(cross)
             else:
                 nxt = p.rng.choice(walk or options)

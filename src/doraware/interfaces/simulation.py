@@ -57,7 +57,8 @@ class SimulationScene:
     unlike actors it reacts to the signals, to itself and to the ego vehicle.
     Contacts with it count as collisions. 0 / 0: no traffic. ``traffic_street_parked``
     more cars stand parked at the kerb of two-lane streets (in the traffic: the others pass them
-    in the oncoming lane).
+    in the oncoming lane). ``traffic_lot_walk``: the share of the times a pedestrian at the end of
+    a walkway through a parking lot (along its aisles) takes it (0: nobody walks there).
     """
     header: Header = field(default_factory=Header)
     scenario_id: str = ""
@@ -89,3 +90,4 @@ class SimulationScene:
     traffic_pedestrians: int = 0
     traffic_seed: int = 0
     traffic_street_parked: int = 0
+    traffic_lot_walk: float = 0.0

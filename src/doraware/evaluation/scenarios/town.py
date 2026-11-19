@@ -169,7 +169,8 @@ class TownScenarios:
                                 vehicle=sim_vehicle, world=self.world, traffic_vehicles=vehicles,
                                 traffic_pedestrians=pedestrians,
                                 traffic_seed=int(cfg["simulation"]["traffic"].get("seed") or 0),
-                                traffic_street_parked=int(cfg["simulation"]["traffic"].get("street_parked") or 0)
+                                traffic_street_parked=int(cfg["simulation"]["traffic"].get("street_parked") or 0),
+                                traffic_lot_walk=float(cfg["simulation"]["traffic"].get("lot_walk") or 0.0)
                                 if vehicles else 0,
                                 **parked_actors(d, cfg))
         request = PlanningRequest(header=Header(frame_id="map"), request_id=f"{scenario_id}/0", start=start,

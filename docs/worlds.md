@@ -220,6 +220,13 @@ lamps off. The town parking scenarios place their own instead.
   is out there the oncoming traffic treats it as an obstacle, as it does the ego vehicle, as far as where
   it goes back in (leaving it room to finish); until it is level with the one passed it minds the
   oncoming traffic too, and oncoming traffic turning up within 30 m sends it back in behind it.
+* **People in the parking lot** (`simulation.traffic.lot_walk`, default 0): the walkways include one
+  along each aisle of the lot (`kind` "lot": in from a sidewalk node at its west end, clear of the
+  bays, out at its east end); with `lot_walk` > 0 a pedestrian at such a node takes it that share of
+  the time and walks among the parked cars at road level, stopping for the ego vehicle as on a
+  sidewalk; 16 times `lot_walk` of the people start in the lot (a parking run is short). Off by default: the parking pipeline plans on the lot's static grid and does not plan
+  round people, so this is for evaluating a planner that does (e.g. `doraware run --config
+  configs/town_parking.yaml --set simulation.traffic.lot_walk=0.5`).
 * **Street parking** (free drives: `simulation.traffic.street_parked`, the town's default 10, as many
   as fit; the autonomous town scenarios only with `simulation.traffic.street_parked` set, and
   `lane_follow` passes them through the oncoming lane): cars parked for good at the kerb of two-lane

@@ -1302,3 +1302,35 @@ def test_traffic_leaves_an_ego_facing_it_in_its_lane_room_to_go_back_in(long_net
     for _ in range(int(20 / DT)):
         m.step(DT, ego_along)
     assert 60.0 - ego.length / 2 - (car.s + car.length / 2) < 8.0
+
+
+def test_people_walk_through_the_parking_lot_only_when_asked_and_mind_the_ego():
+    # the walkways through the lot (along its aisles) are left alone by default (the people walk
+    # as before: same states); with lot_walk some take them, at road level inside the lot, and
+    # stop for an ego standing in an aisle
+    n = _net()
+    lot = [k for k, e in enumerate(n.walkways.edges) if e["kind"] == "lot"]
+    assert lot
+    base = TrafficModel(n, 0, 120, 3)
+    for _ in range(int(60 / DT)):
+        base.step(DT)
+        assert all(p.edge not in lot for p in base.pedestrians)
+    e = n.walkways.edges[lot[0]]
+    k = len(e["points"]) // 2                                   # an ego standing across the aisle's middle
+    x, y = e["points"][k]
+    d = e["points"][k + 1] - e["points"][k]
+    ego = Ego(float(x), float(y), math.atan2(d[1], d[0]) + math.pi / 2, 4.9, 1.9, 0.0)
+    m = TrafficModel(n, 0, 120, 3, ego, lot_walk=0.6)
+    assert sum(p.edge in lot for p in m.pedestrians) == round(16 * 0.6)       # some start in the lot
+    seen = set()
+    for _ in range(int(240 / DT)):
+        m.step(DT, ego)
+        for p in m.pedestrians:
+            if p.edge in lot and not p.indoor:
+                seen.add(p.id)
+                ed = n.walkways.edges[p.edge]
+                inside = all(not (a <= p.s <= b) for a, b in ed["raised"])
+                if inside:
+                    assert p.z == 0.0, "the lot is at road level"
+            assert ego.distance(np.array([p.pose[:2]]))[0] > 0.25, f"pedestrian {p.id} walks into the ego"
+    assert seen, "nobody walked through the lot"

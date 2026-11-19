@@ -169,6 +169,7 @@ def _walkways(net: Network, blocks: List[Block], drive: shapely.Geometry = shape
     edges: List[dict] = []
     landings: Dict[int, List[Tuple[float, int]]] = {k: [] for k in range(len(loops))}
     cw_nodes = []
+    marks_of: Dict[int, List[Tuple[float, int]]] = {}
     for cw in net.crosswalks:
         ends = []
         for end in (0, 1):
@@ -191,6 +192,7 @@ def _walkways(net: Network, blocks: List[Block], drive: shapely.Geometry = shape
                 q = loop.interpolate(f, normalized=True)
                 nodes.append((q.x, q.y))
                 marks.append((f * loop.length, len(nodes) - 1))
+        marks_of[k] = marks
         for x in range(len(marks)):
             s0, n0 = marks[x]
             s1, n1 = marks[(x + 1) % len(marks)]
@@ -201,6 +203,9 @@ def _walkways(net: Network, blocks: List[Block], drive: shapely.Geometry = shape
                 edges.append({"a": n0, "b": n1, "points": [[round(a, 3), round(b, 3)] for a, b in pts],
                               "kind": "sidewalk", "crosswalk": -1, "raised": _raised(pts, drive),
                               "weight": BUSY[blocks[k].kind]})
+    for k, b in enumerate(blocks):                          # through the parking lot along its aisles
+        if b.kind == "parking":
+            edges += _lot_walks(b.lot, nodes, [n for _, n in marks_of[k]], drive)
     for cid, na, nb, pts in cw_nodes:
         seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)          # landing, kerb, kerb, landing
         edges.append({"a": na, "b": nb, "points": [[round(a, 3), round(b, 3)] for a, b in pts],
@@ -208,6 +213,37 @@ def _walkways(net: Network, blocks: List[Block], drive: shapely.Geometry = shape
                       "raised": [[0.0, round(float(seg[0]), 3)], [round(float(seg[0] + seg[1]), 3),
                                                                    round(float(seg.sum()), 3)]]})
     return nodes, edges
+
+
+LOT_WALK = (3.0, 7.0)     # [m] the lot walks' legs: in from its west edge (before the bays), its east edge (the drive)
+
+
+def _lot_walks(lot: shapely.Polygon, nodes: List[Tuple[float, float]], loop_nodes: List[int],
+               drive: shapely.Geometry) -> List[dict]:
+    """Walkways through the parking lot (``kind`` "lot"): from the sidewalk node nearest the
+    west end of each aisle, into the lot clear of its bays, along the aisle's middle and out to
+    the node nearest its east end (the traffic model uses them only when asked: ``lot_walk``)."""
+    from doraware.worlds.plugins.town.markings import AISLE, BAY, parking_bays
+    bays, _ = parking_bays(lot)
+    if not bays or not loop_nodes:
+        return []
+    lx0, _, lx1, _ = lot.bounds
+    xw, xe = lx0 + LOT_WALK[0], lx1 - LOT_WALK[1]
+    rows = sorted({round(y, 3) for _, y, yaw in bays if yaw > 0})      # each aisle above a row facing it
+    out = []
+    for row in rows:
+        ya = row + BAY[1] / 2 + AISLE / 2
+        near = lambda x: min(loop_nodes, key=lambda n: math.hypot(nodes[n][0] - x, nodes[n][1] - ya))  # noqa: E731
+        na, nb = near(lx0), near(lx1)
+        if na == nb:
+            continue
+        ya0 = min(max(nodes[na][1], lot.bounds[1] + 1.0), lot.bounds[3] - 1.0)
+        yb0 = min(max(nodes[nb][1], lot.bounds[1] + 1.0), lot.bounds[3] - 1.0)
+        corners = np.array([nodes[na], (xw, ya0), (xw, ya), (xe, ya), (xe, yb0), nodes[nb]])
+        pts = resample(corners, 1.0)
+        out.append({"a": na, "b": nb, "points": [[round(a, 3), round(b, 3)] for a, b in pts], "kind": "lot",
+                    "crosswalk": -1, "raised": _raised(pts, drive.union(lot)), "weight": BUSY["parking"]})
+    return out
 
 
 def _along(loop: shapely.LineString, s0: float, s1: float) -> np.ndarray:

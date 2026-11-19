@@ -243,6 +243,9 @@ simulation:
     street_parked: null          # cars parked at the kerb of two-lane streets (scenario source city: null = the
                                  # world's default; the autonomous town scenarios: null = none, lane_follow passes
                                  # them through the oncoming lane)
+    lot_walk: 0.0                # share of the times a pedestrian at the end of a walkway through a generated
+                                 # town's parking lot (along its aisles) takes it: people walking among the
+                                 # parked cars (0: nobody; the parking pipeline does not plan round them)
     seed: 0                      # placement and routes
   godot:
     binary: tools/godot
