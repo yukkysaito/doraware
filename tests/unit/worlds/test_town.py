@@ -231,6 +231,23 @@ def test_land_use_lanes_on_the_road_and_walkways_on_the_sidewalks(town):
     assert seen == set(range(len(lay.walk_nodes)))
 
 
+def test_bicycle_marks_lie_at_the_kerb_of_the_two_lane_streets_clear_of_other_markings(town):
+    from doraware.worlds.plugins.town.markings import BIKE_NAV
+    p, net, lay = town
+    paint = markings(net)
+    blue = list(getattr(paint["blue"], "geoms", []))
+    assert blue
+    road = [ln for ln in net.lanes if ln.kind == "road" and ln.index >= 0 and net.roads[ln.road].cls.lanes == 1]
+    for g in blue:
+        assert lay.carriageway.contains(g) and not g.intersects(paint["white"])
+        c = np.array(g.centroid.coords[0])
+        ln = min(road, key=lambda q: np.min(np.hypot(*(q.points - c).T)))
+        assert np.min(np.hypot(*(ln.points - c).T)) == pytest.approx(ln.width / 2 - BIKE_NAV[3] - BIKE_NAV[2] / 2,
+                                                                       abs=0.3)   # in its lane, near the kerb
+        nearest = ln.points[int(np.argmin(np.hypot(*(ln.points - c).T)))]       # nearer the kerb than its lane's
+        assert lay.sidewalks.distance(g.centroid) < lay.sidewalks.distance(shapely.Point(*nearest))   # centre
+
+
 def test_markings_stay_on_the_road_and_mark_every_signalised_approach(town):
     _, net, lay = town
     paint = markings(net)

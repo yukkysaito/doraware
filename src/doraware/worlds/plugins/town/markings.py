@@ -144,8 +144,44 @@ def _hatched(zone: shapely.Geometry, d) -> List[shapely.Geometry]:
     return out
 
 
+BIKE_NAV = (10.0, 1.5, 0.75, 0.35)   # [m] bicycle navigation marks: spacing, length, width, from the kerb edge
+
+
+def _bike_nav(net: Network, side: float) -> shapely.Geometry:
+    """Blue bicycle navigation marks (自転車ナビマーク) along the kerb edge of the two-lane streets'
+    lanes: an arrowhead (chevron) pointing the way of the traffic every BIKE_NAV[0], away from the
+    junctions (no lane changes or turns are marked)."""
+    out = []
+    for ln in net.lanes:
+        if ln.kind != "road" or ln.index < 0:
+            continue
+        r = net.roads[ln.road]
+        if r.cls.lanes != 1:
+            continue
+        pts = np.asarray(ln.points, float)
+        seg = np.linalg.norm(np.diff(pts, axis=0), axis=1)
+        s = np.concatenate([[0.0], np.cumsum(seg)])
+        if s[-1] < 30.0:
+            continue
+        for at in np.arange(12.0, s[-1] - 12.0, BIKE_NAV[0]):
+            i = min(int(np.searchsorted(s, at)), len(pts) - 1)
+            p = np.array([np.interp(at, s, pts[:, 0]), np.interp(at, s, pts[:, 1])])
+            d = pts[min(i, len(pts) - 1)] - pts[max(i - 1, 0)]
+            d /= max(np.linalg.norm(d), 1e-9)
+            kerb = side * np.array([-d[1], d[0]])           # towards the lane's kerb (left when driving on the left)
+            c = p + kerb * (ln.width / 2 - BIKE_NAV[3] - BIKE_NAV[2] / 2)
+            w, L = BIKE_NAV[2] / 2, BIKE_NAV[1]
+            n = np.array([-d[1], d[0]])
+            tip, back = c + d * L / 2, c - d * L / 2
+            chevron = shapely.Polygon([back + n * w, tip, back - n * w, back - n * w * 0.4 + d * L * 0.35,
+                                       c + d * L * 0.05, back + n * w * 0.4 + d * L * 0.35])
+            if chevron.is_valid:
+                out.append(chevron)
+    return unary_union(out) if out else shapely.Polygon()
+
+
 def markings(net: Network, parking_lot: shapely.Polygon = None) -> Dict[str, shapely.Geometry]:
-    """Marking polygons by colour (``white``, ``yellow``)."""
+    """Marking polygons by colour (``white``, ``yellow``, ``blue``: bicycle navigation marks)."""
     side = 1.0 if net.params.drive_side == "left" else -1.0
     white: List[shapely.Geometry] = []
     yellow: List[shapely.Geometry] = []
@@ -276,7 +312,10 @@ def markings(net: Network, parking_lot: shapely.Polygon = None) -> Dict[str, sha
             white.append(_line(c - along * (CROSSWALK / 2 - 0.25), c + along * (CROSSWALK / 2 - 0.25), STRIPE))
     if parking_lot is not None and not parking_lot.is_empty:
         white.extend(parking_bays(parking_lot)[1])
-    return {"white": unary_union(white), "yellow": unary_union(yellow)}
+    white_all = unary_union(white)
+    clear = white_all.buffer(0.3)                                    # (not over the other markings)
+    blue = unary_union([g for g in getattr(_bike_nav(net, side), "geoms", []) if not g.intersects(clear)])
+    return {"white": white_all, "yellow": unary_union(yellow), "blue": blue}
 
 
 def parking_bays(lot: shapely.Polygon, margin: float = 2.0) -> Tuple[List[Tuple[float, float, float]], List]:

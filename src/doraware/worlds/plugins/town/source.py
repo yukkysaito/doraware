@@ -54,6 +54,7 @@ MATERIALS = {
     "tactile": Material("tactile", (0.80, 0.58, 0.04, 1.0), 0.7),
     "marking_white": Material("marking_white", (0.80, 0.80, 0.78, 1.0), 0.6),
     "marking_yellow": Material("marking_yellow", (0.80, 0.50, 0.04, 1.0), 0.6),
+    "marking_blue": Material("marking_blue", (0.05, 0.25, 0.65, 1.0), 0.6),
     "fence": Material("fence", (0.78, 0.79, 0.77, 1.0), 0.5),
     "shelter_frame": Material("shelter_frame", (0.22, 0.23, 0.25, 1.0), 0.45),
     "shelter_panel": Material("shelter_panel", (0.30, 0.38, 0.42, 1.0), 0.15),
@@ -213,6 +214,7 @@ class TownSource:
         wheel_paths(net, roads)
         roads.flat("marking_white", paint["white"].intersection(drivable), MARK_Z)
         roads.flat("marking_yellow", paint["yellow"].intersection(drivable), MARK_Z)
+        roads.flat("marking_blue", paint["blue"].intersection(drivable), MARK_Z)
         kerb_strip = layout.sidewalks.intersection(layout.carriageway.buffer(KERB_STONE))
         tactile = self._tactile(net).intersection(layout.sidewalks).difference(kerb_strip)
         roads.flat("road_sidewalk", layout.sidewalks.difference(kerb_strip).difference(tactile), KERB_HEIGHT)
