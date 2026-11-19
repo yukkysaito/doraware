@@ -98,10 +98,13 @@ func _process(delta: float) -> void:
 				w.rotation.z = -c.spin
 		if c.has("legs"):                                 # a road cyclist pedals (a crank turn per 4.5 m)
 			c.phase += speed * delta / 4.5 * TAU
-			for k in 2:
-				var ph: float = c.phase + PI * k
-				c.legs[k].rotation.z = 0.75 + 0.38 * sin(ph)
-				c.knees[k].rotation.z = -1.25 + 0.45 * cos(ph)
+			if c.has("rig"):
+				_pedal(c.rig, -c.phase)
+			else:
+				for k in 2:
+					var ph: float = c.phase + PI * k
+					c.legs[k].rotation.z = 0.75 + 0.38 * sin(ph)
+					c.knees[k].rotation.z = -1.25 + 0.45 * cos(ph)
 		var braking := (lights & 1) != 0
 		for b in c.brake:
 			b.material_override = _light("brake_on" if braking else "brake_off")
@@ -145,6 +148,11 @@ func _process(delta: float) -> void:
 			p.phase += delta * speed / 4.5 * TAU
 			for w in p.wheels:
 				w.rotation.z -= delta * speed / 0.335
+			if p.has("rig"):                              # a downloaded rider (near the camera only)
+				if cam == null or cam.global_position.distance_squared_to(p.body.global_position) \
+						< ANIMATE_DIST * ANIMATE_DIST:
+					_pedal(p.rig, -p.phase)
+				continue
 			for k in 2:
 				var c: float = p.phase + PI * k
 				p.legs[k].rotation.z = 0.75 + 0.38 * sin(c)
@@ -380,8 +388,11 @@ func _car(body: Node3D, spec: Dictionary) -> Dictionary:
 		return _scooter(body, spec)
 	if kind == "bicycle":                                # a road cyclist: the sidewalk cyclists' bicycle and rider
 		var b := _cyclist(body, {"look": int(spec.get("color", 0))})
-		return {"wheels": b.wheels, "brake": [], "ind_l": [], "ind_r": [], "r": 0.335, "spin": 0.0,
+		var rc := {"wheels": b.wheels, "brake": [], "ind_l": [], "ind_r": [], "r": 0.335, "spin": 0.0,
 			"legs": b.legs, "knees": b.knees, "phase": b.phase}
+		if b.has("rig"):
+			rc["rig"] = b.rig
+		return rc
 	if kind == "ambulance":                             # a van in white, a red stripe, red beacons on the roof
 		var van := spec.duplicate()
 		van.kind = "van"
@@ -754,18 +765,8 @@ func _person(body: Node3D, spec: Dictionary, generated := false) -> Dictionary:
 ## A pedestrian as a downloaded person (a Rocketbox avatar, `doraware world assets`: people_dir; its
 ## clips walk / idle / phone, tools/blender/adapt_people.py), chosen by its look among the adults or
 ## the children, scaled to its height, turned to face +X; {} without such models.
-func _person_model(body: Node3D, spec: Dictionary) -> Dictionary:
-	var h := float(spec.get("height", 1.7))
-	var child := h < CHILD_HEIGHT
-	var roles := []
-	for role in _models:
-		if str(role).begins_with("person_") and bool(_models[role].get("child", false)) == child:
-			roles.append(str(role))
-	if roles.is_empty():
-		return {}
-	roles.sort()
-	var look := int(spec.get("look", 0))
-	var role: String = roles[look % roles.size()]
+## A person model's scene (loaded once per role; its clips looping, its rest height as meta "height").
+func _person_scene(role: String) -> Node3D:
 	if not _scenes.has(role):
 		var doc := GLTFDocument.new()
 		var state := GLTFState.new()
@@ -782,7 +783,22 @@ func _person_model(body: Node3D, spec: Dictionary) -> Dictionary:
 				top = maxf(top, ((n as MeshInstance3D).get_aabb()).end.y)
 			scene.set_meta("height", top if top > 0.5 else 1.7)
 			_scenes[role] = scene
-	var proto: Node3D = _scenes[role]
+	return _scenes[role]
+
+
+func _person_model(body: Node3D, spec: Dictionary) -> Dictionary:
+	var h := float(spec.get("height", 1.7))
+	var child := h < CHILD_HEIGHT
+	var roles := []
+	for role in _models:
+		if str(role).begins_with("person_") and bool(_models[role].get("child", false)) == child:
+			roles.append(str(role))
+	if roles.is_empty():
+		return {}
+	roles.sort()
+	var look := int(spec.get("look", 0))
+	var role: String = roles[look % roles.size()]
+	var proto := _person_scene(role)
 	if proto == null:
 		return {}
 	var root := proto.duplicate() as Node3D
@@ -986,6 +1002,13 @@ func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
 	basket.size = Vector3(0.3, 0.24, 0.36)
 	_mi(root, basket, _mat("basket", Color(0.25, 0.25, 0.27), 0.6, 0.5), Transform3D(Basis(), head + Vector3(0.2, 0.08, 0)))
 	_mi(root, _shoe(), _mat("saddle", Color(0.05, 0.05, 0.05), 0.7), Transform3D(Basis(), seat + Vector3(0, 0.05, 0)))
+	var grips := [head + Vector3(-0.1, 0.2, -0.25), head + Vector3(-0.1, 0.2, 0.25)]    # left, right
+	var rig := _rider_model(root, spec, seat + Vector3(0, 0.05, 0), crank, grips)
+	if not rig.is_empty():                                   # a downloaded person on the saddle
+		var phase := float(look % 100) * 0.1
+		_pedal(rig, phase)
+		return {"bike": true, "rig": rig, "legs": [], "knees": [], "wheels": wheels, "body": root,
+			"phase": phase, "amp": 0.0, "stride": 1.0}
 	# the rider: hips on the saddle, the torso leaning forward to the bar
 	var torso := Node3D.new()
 	torso.position = seat + Vector3(0, 0.1, 0)
@@ -1019,6 +1042,143 @@ func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
 		knees.append(knee)
 	return {"bike": true, "legs": legs, "knees": knees, "wheels": wheels, "body": root,
 		"phase": float(look % 100) * 0.1, "amp": 0.0, "stride": 1.0}
+
+
+const RIDER_LEAN := 0.32       # [rad] a cyclist's upper body forward from upright
+const CRANK := 0.17            # [m] the pedal crank's length
+
+
+## A downloaded adult person (by look) seated on a bicycle: its clips removed, its pelvis on the
+## saddle; posed by _pedal (legs to the pedals, hands on the grips, the upper body leaning
+## forward). {} if no person model is downloaded.
+func _rider_model(root: Node3D, spec: Dictionary, saddle: Vector3, crank: Vector3, grips: Array) -> Dictionary:
+	var roles := []
+	for role in _models:
+		if str(role).begins_with("person_") and not bool(_models[role].get("child", false)):
+			roles.append(str(role))
+	if roles.is_empty():
+		return {}
+	roles.sort()
+	var look := int(spec.get("look", 0))
+	var proto := _person_scene(roles[(look / 3) % roles.size()])
+	if proto == null:
+		return {}
+	var model := proto.duplicate() as Node3D
+	var h := clampf(float(spec.get("height", 1.7)), 1.55, 1.85)
+	var s := h / float(proto.get_meta("height", 1.7))
+	model.transform = Transform3D(Basis(Vector3.UP, PI / 2.0).scaled(Vector3(s, s, s)), Vector3.ZERO)   # +Z -> +X
+	root.add_child(model)
+	for ap in model.find_children("*", "AnimationPlayer", true, false):
+		ap.get_parent().remove_child(ap)                    # (posed here, not by its clips)
+		ap.free()
+	var sks := model.find_children("*", "Skeleton3D", true, false)
+	if sks.is_empty():
+		model.queue_free()
+		return {}
+	var sk := sks[0] as Skeleton3D
+	sk.reset_bone_poses()
+	var bip := sk.get_bone_name(0).left(5)
+	var b := {}
+	for name in ["Pelvis", "Spine", "Spine1", "L Thigh", "L Calf", "L Foot", "R Thigh", "R Calf", "R Foot",
+			"L Clavicle", "L UpperArm", "L Forearm", "L Hand", "R Clavicle", "R UpperArm", "R Forearm", "R Hand"]:
+		b[name] = sk.find_bone(bip + " " + name)
+		if b[name] < 0:
+			model.queue_free()
+			return {}
+	var to_model := Transform3D()                            # skeleton space -> the model's root
+	var n: Node = sk
+	while n != model:
+		to_model = (n as Node3D).transform * to_model
+		n = n.get_parent()
+	var to_body := model.transform * to_model
+	var pelvis := to_body * sk.get_bone_global_rest(b["Pelvis"]).origin
+	model.position += saddle + Vector3(0.0, 0.05, 0.0) - pelvis   # sitting on it
+	to_body = model.transform * to_model
+	var to_sk := to_body.affine_inverse()
+	var rest := func(name: String) -> Transform3D:
+		return sk.get_bone_global_rest(b[name])
+	var fwd := (to_sk.basis * Vector3(1, 0, 0)).normalized()
+	var up := (to_sk.basis * Vector3(0, 1, 0)).normalized()
+	var lean := Basis(up.cross(fwd).normalized(), RIDER_LEAN)
+	var sp: Transform3D = rest.call("Spine1")                 # the upper body leans about its lowest joint
+	sk.set_bone_pose_rotation(b["Spine1"], ((rest.call("Spine") as Transform3D).basis.inverse() * lean * sp.basis)
+		.get_rotation_quaternion())
+	var rig := {"sk": sk, "b": b, "to_sk": to_sk, "fwd": fwd, "up": up, "lean": lean, "crank": crank,
+		"grips": grips, "near": true}
+	for side in ["L", "R"]:
+		var t: Transform3D = rest.call(side + " Thigh")
+		var c: Transform3D = rest.call(side + " Calf")
+		var f: Transform3D = rest.call(side + " Foot")
+		rig[side + "leg"] = [t.origin.distance_to(c.origin), c.origin.distance_to(f.origin)]
+		var u: Transform3D = rest.call(side + " UpperArm")
+		var e: Transform3D = rest.call(side + " Forearm")
+		var w: Transform3D = rest.call(side + " Hand")
+		rig[side + "arm"] = [u.origin.distance_to(e.origin), e.origin.distance_to(w.origin)]
+		# the shoulder where the lean takes it, the arm's frame above it (clavicle) leaned with it
+		rig[side + "shoulder"] = sp.origin + lean * (u.origin - sp.origin)
+		rig[side + "clav"] = lean * (rest.call(side + " Clavicle") as Transform3D).basis
+	_aim_arms(rig)
+	return rig
+
+
+## Two bones from `a` reaching `t` (lengths l1, l2), the joint between them bent towards `pole`.
+static func _ik(a: Vector3, t: Vector3, l1: float, l2: float, pole: Vector3) -> Vector3:
+	var d := clampf(a.distance_to(t), absf(l1 - l2) + 1e-3, (l1 + l2) * 0.999)
+	var dir := (t - a).normalized()
+	var ca := clampf((l1 * l1 + d * d - l2 * l2) / (2.0 * l1 * d), -1.0, 1.0)
+	var perp := (pole - dir * pole.dot(dir)).normalized()
+	return a + dir * l1 * ca + perp * l1 * sqrt(1.0 - ca * ca)
+
+
+## Turn a bone (global rest basis `rest_basis`, already carried along by its parent's rotation
+## `carried`) so that it points from `from` to `to`; returns its new global basis. `parent`: the
+## parent's posed global basis (for the bone's local pose).
+static func _point(sk: Skeleton3D, bone: int, parent: Basis, carried: Basis, rest_dir: Vector3, to_dir: Vector3) -> Basis:
+	var have := (carried * rest_dir).normalized()
+	var g := Basis(Quaternion(have, to_dir.normalized())) * carried * sk.get_bone_global_rest(bone).basis
+	sk.set_bone_pose_rotation(bone, (parent.inverse() * g).get_rotation_quaternion())
+	return g
+
+
+## The rider's hands on the grips (elbows out and down), once: they stay there.
+func _aim_arms(rig: Dictionary) -> void:
+	var sk: Skeleton3D = rig.sk
+	var b: Dictionary = rig.b
+	for k in 2:
+		var side: String = ["L", "R"][k]
+		var u := sk.get_bone_global_rest(b[side + " UpperArm"])
+		var e := sk.get_bone_global_rest(b[side + " Forearm"])
+		var w := sk.get_bone_global_rest(b[side + " Hand"])
+		var sh: Vector3 = rig[side + "shoulder"]
+		var hand: Vector3 = rig.to_sk * (rig.grips[k] as Vector3)
+		var outward: Vector3 = (rig.up as Vector3).cross(rig.fwd).normalized() * (1.0 if k == 0 else -1.0)   # (left: up x fwd)
+		var pole: Vector3 = outward * 0.6 - (rig.up as Vector3) * 0.6 - (rig.fwd as Vector3) * 0.2
+		var lens: Array = rig[side + "arm"]
+		var elbow := _ik(sh, hand, lens[0], lens[1], pole)
+		var lean: Basis = rig.lean
+		var gu := _point(sk, b[side + " UpperArm"], rig[side + "clav"], lean, e.origin - u.origin, elbow - sh)
+		var carried := gu * u.basis.inverse()                # the upper arm's turn from its rest
+		_point(sk, b[side + " Forearm"], gu, carried, w.origin - e.origin, hand - elbow)
+
+
+## The rider's legs on the pedals at crank angle `phase` (left; the right half a turn on).
+func _pedal(rig: Dictionary, phase: float) -> void:
+	var sk: Skeleton3D = rig.sk
+	var b: Dictionary = rig.b
+	var spine := sk.get_bone_global_rest(b["Spine"]).basis
+	for k in 2:
+		var side: String = ["L", "R"][k]
+		var ph := phase + PI * k
+		var c: Vector3 = rig.crank
+		var pedal := c + Vector3(cos(ph) * CRANK, sin(ph) * CRANK, -0.11 if k == 0 else 0.11)
+		var ankle: Vector3 = rig.to_sk * (pedal + Vector3(-0.04, 0.09, 0.0))
+		var t := sk.get_bone_global_rest(b[side + " Thigh"])
+		var cf := sk.get_bone_global_rest(b[side + " Calf"])
+		var f := sk.get_bone_global_rest(b[side + " Foot"])
+		var lens: Array = rig[side + "leg"]
+		var knee := _ik(t.origin, ankle, lens[0], lens[1], rig.fwd)
+		var gt := _point(sk, b[side + " Thigh"], spine, Basis(), cf.origin - t.origin, knee - t.origin)
+		_point(sk, b[side + " Calf"], gt, gt * t.basis.inverse(), f.origin - cf.origin, ankle - knee)
 
 
 ## A face (eyes, brows, nose, mouth, ears) and a hairstyle by look (short, long, bob, a cap)

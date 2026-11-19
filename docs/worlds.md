@@ -295,7 +295,10 @@ lamps off. The town parking scenarios place their own instead.
   build). The GUI draws every walking pedestrian as one of them (by its look, a child by its
   height), scaled to its height: the walk clip at the person's speed (`WALK_CLIP_SPEED`), idle when
   standing, texting when it looks at its phone, frozen beyond `ANIMATE_DIST`; school satchels,
-  umbrellas on its bones. A child and a grown-up walking hand in hand stay generated people
+  umbrellas on its bones. Cyclists (on the sidewalks and on the road) ride with an adult of them on
+  the saddle, posed rather than animated: its upper body leaning forward, its hands on the grips
+  and its legs on the pedals by two-bone IK, turning the cranks with its speed (`_rider_model`,
+  `_pedal` in `traffic_view.gd`). A child and a grown-up walking hand in hand stay generated people
   (gui/human.gd, which have that pose), and a courier becomes one when it takes its parcel (carried in
   both arms); without the download every pedestrian is a generated person. Credits:
   `THIRD_PARTY_NOTICES.md`.
