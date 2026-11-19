@@ -102,6 +102,8 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   arterials' approaches to the signalised junctions an overhead guide sign (案内標識, `guide_signs`: a
   post, an arm over the lanes, a blue board with an arrow and a place name in kanji and romaji each
   way; a CJK system font when the host has one, e.g. Noto Sans CJK JP).
+  Red post boxes (郵便ポスト, `post_boxes`) stand at the kerb of a third of the streets, their slot to the
+  sidewalk (collision footprints).
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
   Street-facing facades get balconies (apartment blocks), shop awnings, A-frame signboards out front (`_aframe`), vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,

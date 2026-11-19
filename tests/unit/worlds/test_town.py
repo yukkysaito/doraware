@@ -323,6 +323,14 @@ def test_road_signs_stand_on_the_sidewalk_facing_their_traffic():
         assert np.dot([math.cos(yaw), math.sin(yaw)], heading) < 0                     # faces the oncoming drivers
     from doraware.worlds.plugins.town.furniture import furniture_footprints
     assert sum(fp["kind"] == "road_sign" for fp in furniture_footprints(f)) == len(signs)
+    boxes = f["post_boxes"]                                     # post boxes: on the sidewalks, apart from
+    assert boxes                                                # the other posts, facing the sidewalk
+    for x, y, yaw in boxes:
+        assert lay.sidewalks.buffer(0.05).contains(shapely.Point(x, y))
+        assert np.min(np.hypot(*(others - [x, y]).T)) >= 1.19
+        front = shapely.Point(x + 2.0 * math.cos(yaw), y + 2.0 * math.sin(yaw))
+        assert not lay.carriageway.contains(front)
+    assert sum(fp["kind"] == "post_box" for fp in furniture_footprints(f)) == len(boxes)
 
 
 def test_guide_signs_name_the_places_each_way_over_the_arterial_approaches():

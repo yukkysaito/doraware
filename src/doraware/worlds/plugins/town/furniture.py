@@ -14,7 +14,7 @@ the open ground behind the buildings, no tree pit round it).
      "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
      "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]], "hydrants": [[x, y, yaw]],
      "aircons": [[x, y, z, yaw]], "bollards": [[x, y]], "road_signs": [[x, y, yaw, kind]],
-     "guide_signs": [[x, y, yaw, arm, left, straight, right]],
+     "guide_signs": [[x, y, yaw, arm, left, straight, right]], "post_boxes": [[x, y, yaw]],
      "facades": [[x0, y0, x1, y1, z0, z1, windows, margin, bays, r, g, b]],
      "doors": [[x, y, ux, uy, "entrance" | "house"]], "house_walls": [[x0, y0, x1, y1], ...]}
 
@@ -273,6 +273,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     signals = _signals(net, side)
     bollards = _bollards(net, layout, trees + lights + hydrants + [s["pole"] for s in signals], bus_stops)
     benches, bins = _park_benches(layout)
+    post_boxes = _post_boxes(net, keep_clear, trees + lights + hydrants + poles + bollards
+                             + [s["pole"] for s in signals])
     guide_signs = _guide_signs(net, keep_clear, trees + lights + hydrants + poles + bollards
                                + [s["pole"] for s in signals])
     road_signs = _road_signs(net, keep_clear, trees + lights + hydrants + poles + bollards
@@ -293,7 +295,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     return {"frame": "map", "trees": trees, "lights": lights, "signals": signals, "poles": poles,
             "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins,
             "hedges": hedges, "hydrants": hydrants, "bollards": bollards, "road_signs": road_signs,
-            "guide_signs": guide_signs}
+            "guide_signs": guide_signs, "post_boxes": post_boxes}
 
 
 def _bollards(net: Network, layout: Layout, taken: List[list], bus_stops: List[list]) -> List[list]:
@@ -314,6 +316,42 @@ def _bollards(net: Network, layout: Layout, taken: List[list], bus_stops: List[l
                     continue
                 out.append(p)
     return [[round(float(p[0]), 3), round(float(p[1]), 3)] for p in out]
+
+
+POST_BOX = (0.5, 0.42, 1.35)   # [m] a post box (郵便ポスト): width, depth, height
+POST_BOX_SPACING = 160.0       # [m] about this far apart along the streets (one side)
+
+
+def _post_boxes(net: Network, keep_clear: shapely.Geometry, posts: List[list]) -> List[list]:
+    """Red post boxes (郵便ポスト) at the kerb, about every POST_BOX_SPACING along a third of the
+    streets on the side the hydrants are not on, clear of crosswalks, driveways, bus stops and the other posts
+    and trunks: [x, y, yaw] (its slot facing the sidewalk)."""
+    taken = shapely.union_all([shapely.Point(p[0], p[1]).buffer(1.2) for p in posts]) if posts \
+        else shapely.Polygon()
+    out: List[list] = []
+    for r in net.roads:
+        ja, jb = net.junctions[r.a], net.junctions[r.b]
+        arm_a, arm_b = ("e", "w") if r.axis == "x" else ("n", "s")
+        d = np.array(ARMS[arm_a])
+        nl = np.array([-d[1], d[0]])
+        ca = np.array([ja.x, ja.y])
+        s0 = ja.mouth[arm_a][1] + 6.0
+        s1 = math.dist((ja.x, ja.y), (jb.x, jb.y)) - jb.mouth[arm_b][1] - 6.0
+        if r.id % 3:
+            continue                                         # (on a third of the streets)
+        sgn = -1.0 if r.id % 2 else 1.0                       # (the hydrants' other side)
+        for k in range(int((s1 - s0) // POST_BOX_SPACING) + 1):
+            for nudge in (0.0, 3.0, -3.0, 6.0, -6.0):
+                s = s0 + min((k + 0.3) * POST_BOX_SPACING, (s1 - s0) * 0.3) + nudge
+                if not s0 <= s <= s1:
+                    continue
+                p = ca + d * s + nl * sgn * (r.half_width + HYDRANT_KERB + 0.1)
+                if keep_clear.contains(shapely.Point(p)) or taken.contains(shapely.Point(p)):
+                    continue
+                yaw = math.atan2(sgn * nl[1], sgn * nl[0])        # its front to the sidewalk
+                out.append([round(float(p[0]), 3), round(float(p[1]), 3), round(yaw, 4)])
+                break
+    return out
 
 
 def _hydrants(net: Network, keep_clear: shapely.Geometry, trees: List[list], lights: List[list]) -> List[list]:
@@ -495,6 +533,10 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
         out.append({"id": f"house_wall_{k}", "kind": "house_wall",
                     "points": _rect(c, math.atan2(y1 - y0, x1 - x0), math.hypot(x1 - x0, y1 - y0), 0.12),
                     "base": 0.0, "top": KERB_HEIGHT + 1.1})
+    for k, (x, y, yaw) in enumerate(f.get("post_boxes", [])):
+        out.append({"id": f"post_box_{k}", "kind": "post_box", "points": _rect((x, y), yaw + math.pi / 2, POST_BOX[0],
+                                                                            POST_BOX[1]),
+                    "base": 0.0, "top": KERB_HEIGHT + POST_BOX[2]})
     for k, g in enumerate(f.get("guide_signs", [])):
         square(g[0], g[1], 0.3, "guide_sign", k)
         out[-1]["top"] = KERB_HEIGHT + GUIDE_TOP

@@ -804,6 +804,28 @@ func _build_props(f: Dictionary, models: Dictionary) -> void:
 			out.append(Transform3D(Basis(Vector3.UP, float(r[2]) + extra_rot), Vector3(float(r[0]), KERB, float(r[1]))))
 		return out
 	var hydrants: Array = kerb.call(f.get("hydrants", []), PI / 2.0)
+	var boxes: Array = kerb.call(f.get("post_boxes", []))      # red post boxes, their slot to the sidewalk (+x)
+	if not boxes.is_empty():
+		var red := _mat(Color(0.72, 0.05, 0.04), 0.35)
+		var black := _mat(Color(0.04, 0.04, 0.04), 0.6)
+		var body := BoxMesh.new()
+		body.size = Vector3(0.42, 1.05, 0.5)
+		_instance_mesh(body, red, boxes, Vector3(0, 0.78, 0))
+		var cap := _cyl(0.21, 0.21, 0.5)                         # its rounded top: a drum across, half
+		cap.radial_segments = 16                                 # of it over the body
+		var caps := []
+		for xf in boxes:
+			caps.append((xf as Transform3D) * Transform3D(Basis(Vector3(1, 0, 0), PI / 2.0), Vector3(0, 1.3, 0)))
+		_instance_mesh(cap, red, caps, Vector3.ZERO)
+		var foot := BoxMesh.new()
+		foot.size = Vector3(0.26, 0.26, 0.3)
+		_instance_mesh(foot, _mat(Color(0.2, 0.2, 0.2), 0.7), boxes, Vector3(0, 0.13, 0))
+		var slot := BoxMesh.new()
+		slot.size = Vector3(0.01, 0.05, 0.3)
+		_instance_mesh(slot, black, boxes, Vector3(0.212, 1.1, 0))
+		var plate := BoxMesh.new()
+		plate.size = Vector3(0.01, 0.16, 0.2)
+		_instance_mesh(plate, _mat(Color(0.95, 0.95, 0.93), 0.5), boxes, Vector3(0.212, 0.85, 0))
 	var bins: Array = kerb.call(f.get("bins", []))
 	var aircons := []
 	for r in f.get("aircons", []):
