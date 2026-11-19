@@ -13,7 +13,7 @@ the open ground behind the buildings, no tree pit round it).
      "poles": [[x, y, yaw]], "wires": [[i, j], ...], "fences": [[x0, y0, x1, y1], ...],
      "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
      "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]], "hydrants": [[x, y, yaw]],
-     "aircons": [[x, y, z, yaw]], "bollards": [[x, y]],
+     "aircons": [[x, y, z, yaw]], "bollards": [[x, y]], "road_signs": [[x, y, yaw, kind]],
      "facades": [[x0, y0, x1, y1, z0, z1, windows, margin, bays, r, g, b]],
      "doors": [[x, y, ux, uy, "entrance" | "house"]], "house_walls": [[x0, y0, x1, y1], ...]}
 
@@ -78,6 +78,54 @@ HYDRANT_SPACING = 60.0    # [m] fire hydrants along a street
 HYDRANT_KERB = 0.6        # [m] a hydrant from the carriageway edge
 HEDGE_GAP = 1.0           # [m] a hedge between street trees ends this far from each trunk
 HEDGE = (0.7, 0.65)       # [m] width, height above the sidewalk
+
+
+SIGN_KERB = 0.45          # [m] a road sign's post from the carriageway edge (as the street lights)
+SIGN_AFTER = 20.0         # [m] a speed limit sign this far past the junction it leaves (its stop line)
+SIGN_TOP = 2.6            # [m] a road sign's top above the sidewalk
+SIGN_CLEAR = 1.0          # [m] road signs keep this far from the other posts and trunks
+
+
+def _road_signs(net: Network, keep_clear: shapely.Geometry, posts: List[list]) -> List[list]:
+    """Road signs on posts at the kerb on the drive side, facing the traffic they are for:
+    [x, y, yaw, kind] (yaw: the way the sign's face looks). A speed limit sign (``speed_<km/h>``)
+    on every road leaving a junction, ``SIGN_AFTER`` past its stop line, a crosswalk sign
+    (``crosswalk``, 横断歩道) before every crosswalk on the approach and a roundabout sign
+    (``roundabout``, 環状の交差点) on the approaches of the roundabouts; nudged along the kerb
+    clear of the other posts, trunks, driveways and bus stops."""
+    side = 1.0 if net.params.drive_side == "left" else -1.0
+    roads = {r.id: r for r in net.roads}
+    taken = shapely.union_all([shapely.Point(p[0], p[1]).buffer(SIGN_CLEAR) for p in posts]) if posts \
+        else shapely.Polygon()
+    out: List[list] = []
+
+    def place(c, d, kerb, s, face, kind, along, clear) -> None:
+        for nudge in (0.0, along * 2.0, along * 4.0, along * 6.0):
+            p = c + d * (s + nudge) + kerb
+            pt = shapely.Point(p)
+            if taken.contains(pt) or (clear and keep_clear.contains(pt)):
+                continue
+            out.append([round(float(p[0]), 3), round(float(p[1]), 3), round(math.atan2(face[1], face[0]), 4), kind])
+            return
+    for jn in net.junctions:
+        c = np.array([jn.x, jn.y])
+        for arm, rid in sorted(jn.arms.items()):
+            r = roads[rid]
+            d = np.array(ARMS[arm])                              # out of the junction along the road
+            length = math.dist(c, (net.junctions[r.b if r.a == jn.id else r.a].x,
+                                   net.junctions[r.b if r.a == jn.id else r.a].y))
+            off = r.half_width + SIGN_KERB
+            inbound = side * np.array([d[1], -d[0]])            # the approach's drive side
+            outbound = -inbound                                 # leaving: the other kerb
+            cw0, cw1, stop = jn.mouth[arm]
+            if jn.signalised and stop + 2.0 < length / 2:          # before the crosswalk, for the approach
+                place(c, d, inbound * off, cw1 + 1.6, d, "crosswalk", 1.0, False)
+            if jn.roundabout:
+                place(c, d, inbound * off, cw0 + 8.0, d, "roundabout", 1.0, True)
+            if stop + SIGN_AFTER < length / 2:                       # leaving it: the road's limit
+                kmh = int(round(r.cls.speed_limit * 3.6 / 10.0)) * 10
+                place(c, d, outbound * off, stop + SIGN_AFTER, -d, f"speed_{kmh}", 1.0, True)
+    return out
 
 
 PARK_PATH = 2.4          # [m] the park's footpaths' width
@@ -177,6 +225,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     signals = _signals(net, side)
     bollards = _bollards(net, layout, trees + lights + hydrants + [s["pole"] for s in signals], bus_stops)
     benches, bins = _park_benches(layout)
+    road_signs = _road_signs(net, keep_clear, trees + lights + hydrants + poles + bollards
+                             + [s["pole"] for s in signals])
     for b in layout.blocks:                                  # the park: scattered trees
         if b.kind != "park":
             continue
@@ -192,7 +242,7 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                           round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3), 1])
     return {"frame": "map", "trees": trees, "lights": lights, "signals": signals, "poles": poles,
             "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins,
-            "hedges": hedges, "hydrants": hydrants, "bollards": bollards}
+            "hedges": hedges, "hydrants": hydrants, "bollards": bollards, "road_signs": road_signs}
 
 
 def _bollards(net: Network, layout: Layout, taken: List[list], bus_stops: List[list]) -> List[list]:
@@ -394,6 +444,9 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
         out.append({"id": f"house_wall_{k}", "kind": "house_wall",
                     "points": _rect(c, math.atan2(y1 - y0, x1 - x0), math.hypot(x1 - x0, y1 - y0), 0.12),
                     "base": 0.0, "top": KERB_HEIGHT + 1.1})
+    for k, rs in enumerate(f.get("road_signs", [])):
+        square(rs[0], rs[1], 0.12, "road_sign", k)
+        out[-1]["top"] = KERB_HEIGHT + SIGN_TOP
     for k, b in enumerate(f.get("bollards", [])):
         square(b[0], b[1], 0.12, "bollard", k)
         out[-1]["top"] = KERB_HEIGHT + 0.84

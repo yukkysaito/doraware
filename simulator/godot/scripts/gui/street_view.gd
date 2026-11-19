@@ -141,6 +141,8 @@ func build(furniture: Dictionary, night := false, models: Dictionary = {}) -> vo
 	for s in furniture.get("signals", []):
 		_build_signal(s)
 	n = _tag(n, "traffic_light")
+	_build_road_signs(furniture.get("road_signs", []))
+	n = _tag(n, "traffic_sign")
 	_build_bicycles(furniture.get("bicycles", []))
 	_build_props(furniture, models)
 	n = _tag(n, "static")
@@ -645,6 +647,84 @@ static func _cyl(top: float, bottom: float, h: float) -> CylinderMesh:
 
 static func _append(st: SurfaceTool, mesh: Mesh, xf: Transform3D) -> void:
 	st.append_from(mesh, 0, xf)
+
+
+## --------------------------------------------------------------- road signs
+const SIGN_PLATE := 2.25     # [m] a road sign's plate centre above the sidewalk (its post 2.6 m)
+
+
+## Road signs on posts ([x, z, yaw, kind]: the face looks along yaw): a speed limit
+## (``speed_<km/h>``: a red ring, the number in blue), a crosswalk (``crosswalk``: a blue square,
+## a white triangle with a walker) or a roundabout (``roundabout``: a blue disc, a white ring of arrows).
+func _build_road_signs(signs: Array) -> void:
+	if signs.is_empty():
+		return
+	var grey := _mat(Color(0.62, 0.63, 0.64), 0.45, 0.6)
+	var red := _mat(Color(0.78, 0.06, 0.06), 0.5)
+	var white := _mat(Color(0.93, 0.93, 0.92), 0.5)
+	var blue := _mat(Color(0.04, 0.22, 0.62), 0.5)
+	var dark := _mat(Color(0.05, 0.08, 0.2), 0.6)
+	var axis_x := Basis(Vector3(0, 0, 1), -PI / 2.0)            # a disc's axis (y) along the face (+x)
+	var face := Basis(Vector3.UP, PI / 2.0)                      # a flat (xy) part turned to face +x
+	for r in signs:
+		var kind := str(r[3])
+		var root := Node3D.new()
+		root.transform = Transform3D(Basis(Vector3.UP, float(r[2])), Vector3(float(r[0]), KERB, float(r[1])))
+		add_child(root)
+		_part(root, _cyl(0.03, 0.03, 2.6), grey, Transform3D(Basis(), Vector3(0, 1.3, 0)))
+		var c := Vector3(0.05, SIGN_PLATE, 0)
+		if kind == "crosswalk":
+			var plate := BoxMesh.new()
+			plate.size = Vector3(0.015, 0.6, 0.6)
+			_part(root, plate, blue, Transform3D(Basis(), c))
+			var back := BoxMesh.new()
+			back.size = Vector3(0.004, 0.6, 0.6)
+			_part(root, back, grey, Transform3D(Basis(), c - Vector3(0.009, 0, 0)))
+			var tri := PrismMesh.new()
+			tri.size = Vector3(0.5, 0.44, 0.004)
+			_part(root, tri, white, Transform3D(face, c + Vector3(0.009, -0.02, 0)))
+			for part in [[Vector3(0.012, 0.03, 0.0), Vector3(0.004, 0.13, 0.035)],      # the walker:
+					[Vector3(0.012, 0.13, 0.0), Vector3(0.004, 0.05, 0.05)],             # body, head,
+					[Vector3(0.012, -0.08, 0.03), Vector3(0.004, 0.1, 0.03)],           # legs apart
+					[Vector3(0.012, -0.08, -0.03), Vector3(0.004, 0.1, 0.03)]]:
+				var b := BoxMesh.new()
+				b.size = part[1]
+				_part(root, b, dark, Transform3D(Basis(), c + part[0]))
+			continue
+		var disc := _cyl(0.3, 0.3, 0.015)
+		disc.radial_segments = 24
+		_part(root, disc, red if kind.begins_with("speed_") else blue, Transform3D(axis_x, c))
+		var back_disc := _cyl(0.3, 0.3, 0.004)
+		back_disc.radial_segments = 24
+		_part(root, back_disc, grey, Transform3D(axis_x, c - Vector3(0.009, 0, 0)))
+		if kind.begins_with("speed_"):
+			var inner := _cyl(0.235, 0.235, 0.004)
+			inner.radial_segments = 24
+			_part(root, inner, white, Transform3D(axis_x, c + Vector3(0.008, 0, 0)))
+			var label := Label3D.new()
+			label.text = kind.trim_prefix("speed_")
+			label.font_size = 96
+			label.pixel_size = 0.0028
+			label.modulate = Color(0.06, 0.16, 0.55)
+			label.outline_size = 0
+			label.shaded = true
+			label.double_sided = false
+			label.transform = Transform3D(face, c + Vector3(0.012, 0, 0))
+			root.add_child(label)
+		else:                                                  # a roundabout: three arrows round a ring
+			var ring := TorusMesh.new()
+			ring.inner_radius = 0.12
+			ring.outer_radius = 0.16
+			ring.rings = 24
+			ring.ring_segments = 6
+			_part(root, ring, white, Transform3D(Basis(Vector3(0, 0, 1), -PI / 2.0) * Basis().scaled(Vector3(1.0, 0.1, 1.0)),
+					c + Vector3(0.01, 0, 0)))
+			for k in 3:
+				var a := TAU * k / 3.0
+				var head := PrismMesh.new()
+				head.size = Vector3(0.12, 0.1, 0.004)
+				var at := c + Vector3(0.012, cos(a) * 0.14, sin(a) * 0.14)
+				_part(root, head, white, Transform3D(face * Basis(Vector3(0, 0, 1), a + PI), at))
 
 
 ## --------------------------------------------------------------- props

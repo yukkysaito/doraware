@@ -301,6 +301,30 @@ def test_residential_blocks_fill_with_back_rows_along_paved_alleys():
         assert lots.contains(pt) and pt.distance(built) > 1.2 and pt.distance(lanes) > 0.7 and t[5] == 1
 
 
+def test_road_signs_stand_on_the_sidewalk_facing_their_traffic():
+    # speed limits on every road, crosswalk signs at the signalised junctions and roundabout signs,
+    # on the sidewalks (off the road) clear of the other posts, the face towards the traffic they are for
+    p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
+    net = build_network(p)
+    lay = build_layout(net)
+    f = plan_furniture(net, lay, p.seed)
+    signs = f["road_signs"]
+    kinds = {s[3] for s in signs}
+    assert {"crosswalk", "roundabout"} <= kinds and any(k.startswith("speed_") for k in kinds)
+    others = np.array([q[:2] for q in f["trees"] + f["lights"] + f["hydrants"] + f["poles"] + f["bollards"]])
+    lanes = [ln for ln in net.lanes if ln.kind == "road"]
+    for x, y, yaw, _ in signs:
+        pt = shapely.Point(x, y)
+        assert lay.sidewalks.buffer(0.05).contains(pt) and not lay.carriageway.contains(pt)
+        assert np.min(np.hypot(*(others - [x, y]).T)) >= 0.99
+        near = min(lanes, key=lambda ln: np.min(np.hypot(*(ln.points - [x, y]).T)))   # the lane beside it
+        k = int(np.argmin(np.hypot(*(near.points - [x, y]).T)))
+        heading = near.points[min(k + 1, len(near.points) - 1)] - near.points[max(k - 1, 0)]
+        assert np.dot([math.cos(yaw), math.sin(yaw)], heading) < 0                     # faces the oncoming drivers
+    from doraware.worlds.plugins.town.furniture import furniture_footprints
+    assert sum(fp["kind"] == "road_sign" for fp in furniture_footprints(f)) == len(signs)
+
+
 def test_urban_facades_lay_out_whole_bays_per_wall(town):
     # each urban wall's u encodes its row of bays (centred, whole bays only) for the facade
     # shader, and the GUI gets the same rows for the trims

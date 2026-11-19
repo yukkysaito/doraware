@@ -95,6 +95,10 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   instead of an empty plain. The outskirts' buildings within 160 m of the bounds are collision
   footprints (a LiDAR on the perimeter road sees them as the cameras do); nothing out there has
   lanes, traffic or walkways.
+  Road signs on posts at the drive-side kerb (`furniture.json` `road_signs`, drawn by the GUI, segmentation
+  class `traffic_sign`, their posts collision footprints): a speed limit sign on every road leaving a
+  junction (30 or 40 km/h, the road class's limit), a crosswalk sign (横断歩道) before every crosswalk
+  and a roundabout sign (環状の交差点) on the roundabouts' approaches, each facing its traffic.
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
   Street-facing facades get balconies (apartment blocks), shop awnings, A-frame signboards out front (`_aframe`), vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,
