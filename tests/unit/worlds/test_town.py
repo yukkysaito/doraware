@@ -596,6 +596,22 @@ def test_downspouts_run_down_the_street_wall_corners():
     assert not mesh.parts                                 # (houses: none)
 
 
+def test_dentils_line_the_street_wall_under_the_cornice():
+    from doraware.worlds.plugins.town.buildings import DENTIL, Building, _dentils, _street_edge
+    from doraware.worlds.plugins.town.meshkit import Builder
+    fp = shapely.box(0.0, 0.0, 20.0, 15.0)
+    bd = Building(fp, 20.0, "stone", kind="mixed")
+    bd.street = _street_edge(fp, shapely.LineString([(-50, 16), (60, 16)]))
+    mesh = Builder()
+    _dentils(mesh, bd, 0.7, 19.25)
+    parts = mesh.parts["cornice"]
+    assert len(parts) >= int(19.6 // DENTIL[2]) - 1
+    zs = np.concatenate([pos[:, 2] for pos, *_ in parts])
+    ys = np.concatenate([pos[:, 1] for pos, *_ in parts])
+    assert ys.min() >= 15.0 - 1e-6 and ys.max() <= 15.7 + 1e-6                     # out to the cornice's depth
+    assert zs.min() == pytest.approx(19.25 - DENTIL[1]) and zs.max() == pytest.approx(19.25)
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints

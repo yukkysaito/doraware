@@ -551,6 +551,27 @@ def _terrace(mesh: Builder, lower: shapely.Polygon, upper: shapely.Polygon, top:
                     mesh.flat("ground_grass", soil, top + 0.4)
 
 
+DENTIL = (0.16, 0.22, 0.42)    # [m] a dentil's width and height, the pitch between them
+
+
+def _dentils(mesh: Builder, bd: Building, depth: float, under: float) -> None:
+    """A row of dentils under the cornice along the street wall: small blocks standing out as far
+    as the cornice, with gaps between them."""
+    a, b = bd.street
+    e = b - a
+    length = float(np.linalg.norm(e))
+    if length < 3.0:
+        return
+    u = e / length
+    out = np.array([u[1], -u[0]])
+    yaw = math.atan2(u[1], u[0])
+    n = int((length - 0.4) // DENTIL[2])
+    s0 = (length - n * DENTIL[2]) / 2 + DENTIL[2] / 2
+    for k in range(n):
+        c = a + u * (s0 + k * DENTIL[2]) + out * depth * 0.45
+        mesh.box("cornice", float(c[0]), float(c[1]), yaw, DENTIL[0], depth * 0.9, under - DENTIL[1], under)
+
+
 DOWNSPOUT = (0.055, 0.12)      # [m] a rain pipe's radius, its centre out from the wall's corner
 
 
@@ -811,6 +832,10 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
             band = roof.buffer(depth, join_style="mitre").difference(roof)
             for g in getattr(band, "geoms", [band]):                 # a cornice under the parapet
                 mesh.prism("cornice", "cornice", g, top - height, top)
+            c = roof.centroid
+            if bd.street is not None and bd.kind != "downtown" and (
+                    (grid and windows == CLASSIC) or int(abs(c.x * 4.1 + c.y * 2.3)) % 10 < 1):
+                _dentils(mesh, bd, depth, top - height)              # (classic facades and a tenth of the others)
         rim = roof.difference(roof.buffer(-0.35, join_style="mitre"))
         if not rim.is_empty:                                     # parapet
             for g in getattr(rim, "geoms", [rim]):
