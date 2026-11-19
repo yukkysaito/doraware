@@ -915,6 +915,17 @@ func _build_props(f: Dictionary, models: Dictionary) -> void:
 	var aircons := []
 	for r in f.get("aircons", []):
 		aircons.append(Transform3D(Basis(Vector3.UP, float(r[3]) + PI / 2.0), Vector3(float(r[0]), float(r[2]), float(r[1]))))
+	var pipes := []                                   # each unit's pipe cover (配管カバー) up the wall beside it
+	for r in f.get("aircons", []):
+		var yaw := float(r[3])
+		var out := Vector3(cos(yaw), 0.0, -sin(yaw))         # (map -> Godot: z = -y)
+		var along := Vector3(-sin(yaw), 0.0, -cos(yaw))
+		var base := Vector3(float(r[0]), float(r[2]), float(r[1])) - out * 0.25 + along * 0.5
+		pipes.append(Transform3D(Basis(Vector3.UP, yaw), base + Vector3(0, 0.95, 0)))
+	if not pipes.is_empty():
+		var cover := BoxMesh.new()
+		cover.size = Vector3(0.07, 1.5, 0.09)
+		_instance_mesh(cover, _mat(Color(0.82, 0.79, 0.72), 0.7), pipes, Vector3.ZERO)
 	for item in [["hydrant", hydrants], ["trash_can", bins], ["aircon", aircons]]:
 		var xfs: Array = item[1]
 		if xfs.is_empty():

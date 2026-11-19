@@ -128,7 +128,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   bins and hedges are collision footprints (the LiDAR sees them). Rows of parked city bicycles stand
   in the setback of some mixed and residential buildings, clear of their doors (`furniture.json` `bicycles`, drawn by the
   GUI; display only, like the facade details). Fire hydrants stand at the kerb about every 60 m
-  (collision footprints) and air conditioner units on the street side of half the buildings (on
+  (collision footprints) and air conditioner units with a pipe cover up the wall beside them on the street side of half the buildings (on
   brackets at storey height, at the wall's foot of houses; display only). Bollards (車止め) stand on the
   sidewalk at both ends of the crosswalks, one beside each edge where nothing else stands (collision
   footprints); the arterials' street lights carry a banner. Urban buildings have a cornice
