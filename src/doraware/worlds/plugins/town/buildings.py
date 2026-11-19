@@ -532,6 +532,36 @@ def _letterbox(mesh: Builder, post: np.ndarray, along_from: np.ndarray, z: float
              z + HOUSE_WALL[1] + 0.2)                          # the nameplate
 
 
+CROWN_SIGN = (1.6, 0.6, 0.5)   # [m] a tower's name board near its top: height, below the top, share of the towers
+
+
+def _crown_sign(mesh: Builder, bd: Building, roof: shapely.Polygon, top: float) -> None:
+    """A company name board (社名看板) on a downtown tower's top storey, on the wall facing its
+    street (half its width, standing 0.15 m out of it; lettered by the GUI's sign shader)."""
+    c = roof.centroid
+    if int(abs(c.x * 7.7 + c.y * 3.1)) % 100 >= CROWN_SIGN[2] * 100 or bd.street is None:
+        return
+    ring = np.asarray(shapely.geometry.polygon.orient(roof, 1.0).exterior.coords)[:, :2]
+    a0, b0 = bd.street
+    want = np.array([(b0 - a0)[1], -(b0 - a0)[0]]) / max(float(np.linalg.norm(b0 - a0)), 1e-9)   # the street side
+    best = None
+    for a, b in zip(ring[:-1], ring[1:]):
+        e = b - a
+        ln = float(np.linalg.norm(e))
+        if ln < 8.0:
+            continue
+        n = np.array([e[1], -e[0]]) / ln
+        if best is None or np.dot(n, want) > best[0]:
+            best = (float(np.dot(n, want)), a, b, n, ln)
+    if best is None or best[0] < 0.7:
+        return
+    _, a, b, n, ln = best
+    mid = (a + b) / 2 + n * 0.15
+    yaw = math.atan2((b - a)[1], (b - a)[0])
+    mesh.box(f"sign_{int(abs(c.x + c.y)) % 6}", float(mid[0]), float(mid[1]), yaw, ln * 0.5, 0.12,
+             top - CROWN_SIGN[1] - CROWN_SIGN[0], top - CROWN_SIGN[1])
+
+
 ROOF_UNIT = (0.9, 0.35, 0.75)    # [m] an air conditioner's outdoor unit on a roof (length, depth, height)
 
 
@@ -883,6 +913,8 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                 edge = poly.buffer(0.6, join_style="mitre")      # each floor's slab edge, standing out
                 mesh.prism("cornice", "cornice", edge, t1 - 0.45, t1)
         roof, top = tiers[-1][0], tiers[-1][2]
+        if bd.kind == "downtown" and form != "twist":
+            _crown_sign(mesh, bd, roof, top)
         if bd.podium is not None:                       # the podium's roof: a terrace round the tower
             _terrace(mesh, bd.podium[0], tiers[0][0], z + bd.podium[1], wall,
                      trng.random() < TERRACE_SHARE)

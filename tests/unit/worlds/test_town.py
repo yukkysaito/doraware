@@ -711,6 +711,25 @@ def test_glass_towers_stand_on_stone_podiums_with_shop_fronts():
     assert set(PODIUM_STYLES) <= {"granite", "stone", "dark", "slate"}
 
 
+def test_a_crown_sign_hangs_on_the_top_storey_facing_the_street():
+    from doraware.worlds.plugins.town.buildings import CROWN_SIGN, Building, _crown_sign, _street_edge
+    from doraware.worlds.plugins.town.meshkit import Builder
+    hung = 0
+    for k in range(30):
+        fp = shapely.box(k * 61.0, 0.0, k * 61.0 + 30.0, 24.0)
+        bd = Building(fp, 80.0, "glass", kind="downtown")
+        bd.street = _street_edge(fp, shapely.LineString([(-50, 26), (2000, 26)]))   # the street to the north
+        mesh = Builder()
+        _crown_sign(mesh, bd, fp, 80.15)
+        for mat, parts in mesh.parts.items():
+            hung += 1
+            assert mat.startswith("sign_")
+            pos = parts[0][0]
+            assert pos[:, 1].min() >= 24.0 - 1e-6 and pos[:, 1].max() <= 24.3          # on the north wall, out of it
+            assert pos[:, 2].max() == pytest.approx(80.15 - CROWN_SIGN[1])
+    assert 5 <= hung <= 25
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints
