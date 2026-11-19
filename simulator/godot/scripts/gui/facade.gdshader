@@ -131,9 +131,36 @@ void fragment() {
 		vec3 goods = vec3(hash(item + 1.3), hash(item + 7.1), hash(item + 3.7));
 		goods = mix(room, mix(vec3(0.45), goods, 0.35), 0.75) * step(0.15, row) * step(0.3, hash(item + 0.7));
 		goods *= 0.8 + 0.2 * step(0.5, fract(iq.x / 0.11));                  // (packages, not flat blocks)
+		float kind = floor(hash(vec2(cell.x, plane * 7.3 + 2.1)) * 4.0);   // the shop: goods, café, clothes, a konbini
 		float shelves = step(0.3, iq.y) * step(iq.y, 2.2);
-		room = mix(room, goods, shelves * 0.85);
-		room = mix(room, vec3(0.2), shelves * (1.0 - step(0.08, row)));          // the shelf boards
+		if (kind < 0.5) {                                                    // shelves of goods
+			room = mix(room, goods, shelves * 0.85);
+			room = mix(room, vec3(0.2), shelves * (1.0 - step(0.08, row)));      // the shelf boards
+		} else if (kind < 1.5) {                                             // a café: wood, tables, pendant lamps
+			room = mix(vec3(0.30, 0.20, 0.12), vec3(0.42, 0.30, 0.18), hash(vec2(floor(iq.x / 0.18), plane)));
+			float table = band(iq.y, 0.70, 0.76, 0.01) * step(0.35, fract(iq.x / 1.4)) * step(fract(iq.x / 1.4), 0.85);
+			float legs = band(fract(iq.x / 1.4), 0.58, 0.62, 0.01) * step(iq.y, 0.72);
+			float chair = band(iq.y, 0.42, 0.46, 0.01) * band(fract(iq.x / 1.4 + 0.35), 0.0, 0.2, 0.01)
+				+ band(iq.y, 0.46, 0.9, 0.01) * band(fract(iq.x / 1.4 + 0.35), 0.0, 0.03, 0.005);
+			room = mix(room, vec3(0.12, 0.08, 0.05), clamp(table + legs + chair, 0.0, 1.0));
+			float lamp = band(iq.y, 2.0, 2.15, 0.02) * band(fract(iq.x / 1.4), 0.5, 0.7, 0.02);
+			room += vec3(1.0, 0.7, 0.35) * lamp * 1.5;
+			room += vec3(0.9, 0.6, 0.3) * 0.08;                                // warm light
+		} else if (kind < 2.5) {                                             // clothes on rails, a white room
+			room = vec3(0.62, 0.61, 0.58);
+			float x = iq.x / 0.13;
+			vec3 cloth = vec3(hash(vec2(floor(x), 3.0)), hash(vec2(floor(x), 5.0)), hash(vec2(floor(x), 9.0)));
+			cloth = mix(vec3(0.25), cloth, 0.6) * (0.75 + 0.25 * sin(fract(x) * 3.14));
+			float hang = step(0.75, iq.y) * step(iq.y, 1.6 - 0.25 * hash(vec2(floor(x), 1.0)))
+				* step(0.25, fract(iq.x / 2.0));
+			room = mix(room, cloth, hang * 0.9);
+			room = mix(room, vec3(0.3), band(iq.y, 1.6, 1.64, 0.005));              // the rail
+		} else {                                                             // a konbini: bright, tall shelves
+			room = vec3(0.78, 0.8, 0.8);
+			room = mix(room, goods * 1.4 + 0.1, shelves * 0.9);
+			room = mix(room, vec3(0.85), shelves * (1.0 - step(0.08, row)));
+			room *= 1.25;
+		}
 		room += vec3(0.9, 0.88, 0.8) * band(iq.y, 2.75, 2.9, 0.02);           // a light strip under the ceiling
 		glass = mix(room * 0.8, glass, 0.45);   // (dimmer than the street in daylight, the glass reflecting it)
 	}
