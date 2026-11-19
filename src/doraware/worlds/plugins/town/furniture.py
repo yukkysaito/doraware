@@ -14,6 +14,7 @@ the open ground behind the buildings, no tree pit round it).
      "bus_stops": [[x, y, yaw, side]], "benches": [[x, y, yaw]], "bins": [[x, y]],
      "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]], "hydrants": [[x, y, yaw]],
      "aircons": [[x, y, z, yaw]], "bollards": [[x, y]], "road_signs": [[x, y, yaw, kind]],
+     "guide_signs": [[x, y, yaw, arm, left, straight, right]],
      "facades": [[x0, y0, x1, y1, z0, z1, windows, margin, bays, r, g, b]],
      "doors": [[x, y, ux, uy, "entrance" | "house"]], "house_walls": [[x0, y0, x1, y1], ...]}
 
@@ -128,6 +129,53 @@ def _road_signs(net: Network, keep_clear: shapely.Geometry, posts: List[list]) -
     return out
 
 
+GUIDE_TOP = 7.0           # [m] its post's top above the sidewalk (the board's bottom 5 m over the road)
+GUIDE_BEFORE = 25.0       # [m] an arterial's guide sign this far before the junction's stop line
+GUIDE_PLACES = {"n": "北町 Kitamachi", "s": "南町 Minamimachi", "e": "東町 Higashimachi", "w": "西町 Nishimachi"}
+
+
+def _guide_signs(net: Network, keep_clear: shapely.Geometry, posts: List[list]) -> List[list]:
+    """Overhead guide signs (案内標識) on the arterials' approaches to the signalised junctions:
+    a post at the drive-side kerb, its arm over the approach's lanes and a blue board facing the
+    traffic with the places each way: [x, y, yaw, arm, left, straight, right] (the post; yaw the
+    way the board's face looks; arm [m] from the post to the board's middle, positive to the left
+    of yaw; a place "" where the junction has no exit that way)."""
+    side = 1.0 if net.params.drive_side == "left" else -1.0
+    roads = {r.id: r for r in net.roads}
+    taken = shapely.union_all([shapely.Point(p[0], p[1]).buffer(SIGN_CLEAR) for p in posts]) if posts \
+        else shapely.Polygon()
+    by_dir = {v: k for k, v in ARMS.items()}
+    out: List[list] = []
+    for jn in net.junctions:
+        if not jn.signalised:
+            continue
+        c = np.array([jn.x, jn.y])
+        for arm, rid in sorted(jn.arms.items()):
+            r = roads[rid]
+            other = net.junctions[r.b if r.a == jn.id else r.a]
+            if not r.arterial or jn.mouth[arm][2] + GUIDE_BEFORE > math.dist(c, (other.x, other.y)) / 2:
+                continue
+            d = np.array(ARMS[arm])
+            h = -d                                                   # the approach's travel direction
+            kerb = side * np.array([d[1], -d[0]])
+            names = []
+            for turn in (np.array([-h[1], h[0]]) * side, h, np.array([h[1], -h[0]]) * side):   # near, ahead, far
+                exit_arm = by_dir.get((float(turn[0]), float(turn[1])))
+                names.append(GUIDE_PLACES[exit_arm] if exit_arm in jn.arms else "")
+            if side < 0:
+                names = names[::-1]                                  # (left, straight, right as seen)
+            span = r.cls.lanes * r.cls.lane_width
+            for back in (0.0, 3.0, 6.0, 9.0):
+                p = c + d * (jn.mouth[arm][2] + GUIDE_BEFORE + back) + kerb * (r.half_width + SIGN_KERB)
+                pt = shapely.Point(p)
+                if taken.contains(pt) or keep_clear.contains(pt):
+                    continue
+                out.append([round(float(p[0]), 3), round(float(p[1]), 3), round(math.atan2(d[1], d[0]), 4),
+                            round(side * (SIGN_KERB + span / 2), 3)] + names)
+                break
+    return out
+
+
 PARK_PATH = 2.4          # [m] the park's footpaths' width
 PARK_PLAZA = 7.0         # [m] the radius of the round plaza in its middle
 
@@ -225,6 +273,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     signals = _signals(net, side)
     bollards = _bollards(net, layout, trees + lights + hydrants + [s["pole"] for s in signals], bus_stops)
     benches, bins = _park_benches(layout)
+    guide_signs = _guide_signs(net, keep_clear, trees + lights + hydrants + poles + bollards
+                               + [s["pole"] for s in signals])
     road_signs = _road_signs(net, keep_clear, trees + lights + hydrants + poles + bollards
                              + [s["pole"] for s in signals])
     for b in layout.blocks:                                  # the park: scattered trees
@@ -242,7 +292,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                           round(rng.uniform(0.8, 1.3), 3), round(rng.uniform(-math.pi, math.pi), 3), 1])
     return {"frame": "map", "trees": trees, "lights": lights, "signals": signals, "poles": poles,
             "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins,
-            "hedges": hedges, "hydrants": hydrants, "bollards": bollards, "road_signs": road_signs}
+            "hedges": hedges, "hydrants": hydrants, "bollards": bollards, "road_signs": road_signs,
+            "guide_signs": guide_signs}
 
 
 def _bollards(net: Network, layout: Layout, taken: List[list], bus_stops: List[list]) -> List[list]:
@@ -444,6 +495,9 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
         out.append({"id": f"house_wall_{k}", "kind": "house_wall",
                     "points": _rect(c, math.atan2(y1 - y0, x1 - x0), math.hypot(x1 - x0, y1 - y0), 0.12),
                     "base": 0.0, "top": KERB_HEIGHT + 1.1})
+    for k, g in enumerate(f.get("guide_signs", [])):
+        square(g[0], g[1], 0.3, "guide_sign", k)
+        out[-1]["top"] = KERB_HEIGHT + GUIDE_TOP
     for k, rs in enumerate(f.get("road_signs", [])):
         square(rs[0], rs[1], 0.12, "road_sign", k)
         out[-1]["top"] = KERB_HEIGHT + SIGN_TOP

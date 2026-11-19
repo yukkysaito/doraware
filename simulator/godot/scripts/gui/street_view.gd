@@ -142,6 +142,7 @@ func build(furniture: Dictionary, night := false, models: Dictionary = {}) -> vo
 		_build_signal(s)
 	n = _tag(n, "traffic_light")
 	_build_road_signs(furniture.get("road_signs", []))
+	_build_guide_signs(furniture.get("guide_signs", []))
 	n = _tag(n, "traffic_sign")
 	_build_bicycles(furniture.get("bicycles", []))
 	_build_props(furniture, models)
@@ -725,6 +726,71 @@ func _build_road_signs(signs: Array) -> void:
 				head.size = Vector3(0.12, 0.1, 0.004)
 				var at := c + Vector3(0.012, cos(a) * 0.14, sin(a) * 0.14)
 				_part(root, head, white, Transform3D(face * Basis(Vector3(0, 0, 1), a + PI), at))
+
+
+## Overhead guide signs ([x, z, yaw, arm, left, straight, right]): a post at the kerb, an arm
+## over the lanes and a blue board (white border) facing along yaw with an arrow each way that
+## has a place, the place's name at its end (a CJK system font when there is one).
+func _build_guide_signs(signs: Array) -> void:
+	if signs.is_empty():
+		return
+	var grey := _mat(Color(0.62, 0.63, 0.64), 0.45, 0.6)
+	var white := _mat(Color(0.95, 0.95, 0.94), 0.5)
+	var blue := _mat(Color(0.03, 0.2, 0.58), 0.5)
+	var font := SystemFont.new()
+	font.font_names = PackedStringArray(["Noto Sans CJK JP", "Noto Sans JP", "IPAGothic", "TakaoGothic", "Sans"])
+	var face := Basis(Vector3.UP, PI / 2.0)
+	for r in signs:
+		var root := Node3D.new()
+		root.transform = Transform3D(Basis(Vector3.UP, float(r[2])), Vector3(float(r[0]), KERB, float(r[1])))
+		add_child(root)
+		var arm := -float(r[3])                                # (map left of the face: -z here)
+		_part(root, _cyl(0.12, 0.14, 7.0), grey, Transform3D(Basis(), Vector3(0, 3.5, 0)))
+		var beam := BoxMesh.new()
+		beam.size = Vector3(0.18, 0.18, absf(arm) + 1.6)
+		_part(root, beam, grey, Transform3D(Basis(), Vector3(-0.15, 6.75, (arm + signf(arm) * 1.6) / 2.0)))
+		var c := Vector3(0.0, 5.75, arm)
+		var back := BoxMesh.new()                              # a grey metal back, the face in front
+		back.size = Vector3(0.06, 1.9, 3.7)
+		_part(root, back, grey, Transform3D(Basis(), c - Vector3(0.03, 0, 0)))
+		var border := BoxMesh.new()
+		border.size = Vector3(0.006, 1.9, 3.7)
+		_part(root, border, white, Transform3D(Basis(), c + Vector3(0.003, 0, 0)))
+		var board := BoxMesh.new()
+		board.size = Vector3(0.006, 1.78, 3.58)
+		_part(root, board, blue, Transform3D(Basis(), c + Vector3(0.007, 0, 0)))
+		var front := c + Vector3(0.012, -0.2, 0)
+		var names: Array = [str(r[4]), str(r[5]), str(r[6])]        # left, straight, right as seen
+		var bar := func(size: Vector3, at: Vector3) -> void:
+			var b := BoxMesh.new()
+			b.size = size
+			_part(root, b, white, Transform3D(Basis(), at))
+		bar.call(Vector3(0.01, 0.5, 0.12), front + Vector3(0, -0.25, 0))       # the approach's stem
+		for k in 3:
+			if names[k] == "":
+				continue
+			var dir: Vector3 = [Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(0, 0, -1)][k]     # +z: the viewer's left
+			var tip: Vector3 = front + dir * (0.5 if k == 1 else 0.55)
+			bar.call(Vector3(0.01, 0.12 + 0.38 * absf(dir.y), 0.12 + 0.43 * absf(dir.z)),
+					front + dir * (0.25 if k == 1 else 0.27))
+			var head := PrismMesh.new()
+			head.size = Vector3(0.32, 0.22, 0.01)
+			var turn := 0.0 if k == 1 else (PI / 2.0 if k == 0 else -PI / 2.0)
+			_part(root, head, white, Transform3D(face * Basis(Vector3(0, 0, 1), turn), tip))
+			var at: Vector3 = [front + Vector3(0, 0.22, 1.2), front + Vector3(0, 0.82, 0), front + Vector3(0, 0.22, -1.2)][k]
+			var parts: PackedStringArray = names[k].split(" ")
+			for li in parts.size():                            # the kanji, the romaji smaller below
+				var label := Label3D.new()
+				label.text = parts[li]
+				label.font = font
+				label.font_size = 96 if li == 0 else 60
+				label.pixel_size = 0.0027
+				label.modulate = Color(0.97, 0.97, 0.97)
+				label.outline_size = 0
+				label.shaded = true
+				label.double_sided = false
+				label.transform = Transform3D(face, at + Vector3(0.01, 0.1 - 0.24 * li, 0))
+				root.add_child(label)
 
 
 ## --------------------------------------------------------------- props

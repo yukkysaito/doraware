@@ -325,6 +325,33 @@ def test_road_signs_stand_on_the_sidewalk_facing_their_traffic():
     assert sum(fp["kind"] == "road_sign" for fp in furniture_footprints(f)) == len(signs)
 
 
+def test_guide_signs_name_the_places_each_way_over_the_arterial_approaches():
+    # an overhead guide sign on each arterial approach to a signalised junction: its post on the
+    # sidewalk, its board over the approach's lanes, the places of the junction's exits (keep left:
+    # the left turn first) and none where there is no exit
+    from doraware.worlds.plugins.town.furniture import GUIDE_PLACES
+    from doraware.worlds.plugins.town.network import ARMS
+    p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
+    net = build_network(p)
+    lay = build_layout(net)
+    signs = plan_furniture(net, lay, p.seed)["guide_signs"]
+    assert signs
+    for x, y, yaw, arm, left, straight, right in signs:
+        assert lay.sidewalks.buffer(0.05).contains(shapely.Point(x, y))
+        face = np.array([math.cos(yaw), math.sin(yaw)])
+        board = np.array([x, y]) + np.array([-face[1], face[0]]) * arm
+        assert lay.carriageway.contains(shapely.Point(*board))                 # over the lanes
+        travel = -face
+        ahead = [j for j in net.junctions if j.signalised and abs(travel[0] * (j.y - y) - travel[1] * (j.x - x)) < 15.0
+                 and np.dot(travel, [j.x - x, j.y - y]) > 0]               # the junction it is before
+        jn = min(ahead, key=lambda j: math.hypot(j.x - x, j.y - y))
+        want = []
+        for turn in (np.array([-travel[1], travel[0]]), travel, np.array([travel[1], -travel[0]])):
+            exit_arm = next((a for a, v in ARMS.items() if np.allclose(v, turn, atol=1e-3)), None)
+            want.append(GUIDE_PLACES[exit_arm] if exit_arm in jn.arms else "")
+        assert [left, straight, right] == want and any(want)
+
+
 def test_urban_facades_lay_out_whole_bays_per_wall(town):
     # each urban wall's u encodes its row of bays (centred, whole bays only) for the facade
     # shader, and the GUI gets the same rows for the trims

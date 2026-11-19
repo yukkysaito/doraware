@@ -98,7 +98,10 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   Road signs on posts at the drive-side kerb (`furniture.json` `road_signs`, drawn by the GUI, segmentation
   class `traffic_sign`, their posts collision footprints): a speed limit sign on every road leaving a
   junction (30 or 40 km/h, the road class's limit), a crosswalk sign (横断歩道) before every crosswalk
-  and a roundabout sign (環状の交差点) on the roundabouts' approaches, each facing its traffic.
+  and a roundabout sign (環状の交差点) on the roundabouts' approaches, each facing its traffic; on the
+  arterials' approaches to the signalised junctions an overhead guide sign (案内標識, `guide_signs`: a
+  post, an arm over the lanes, a blue board with an arrow and a place name in kanji and romaji each
+  way; a CJK system font when the host has one, e.g. Noto Sans CJK JP).
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
   Street-facing facades get balconies (apartment blocks), shop awnings, A-frame signboards out front (`_aframe`), vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,
