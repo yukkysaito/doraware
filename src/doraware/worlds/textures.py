@@ -39,15 +39,17 @@ def _get(url: str) -> bytes:
 
 def fetch(root: Optional[Path] = None, log: Callable[[str], None] = print,
           get: Callable[[str], bytes] = _get) -> int:
-    """Download the textures not in the cache yet (``get``: the HTTP getter, for tests);
+    """Download the textures not in the cache yet, or there at another resolution (``get``: the
+    HTTP getter, for tests);
     returns how many were downloaded."""
     d = definition()
     res = str(d.get("resolution", "1k"))
     n = 0
     for role, spec in d["textures"].items():
         out = texture_dir(spec["id"], root)
-        if all((out / f"{k}.jpg").is_file() for k in MAPS) and (out / "info.json").is_file():
-            continue
+        if all((out / f"{k}.jpg").is_file() for k in MAPS) and (out / "info.json").is_file() \
+                and json.loads((out / "info.json").read_text(encoding="utf-8")).get("resolution", "1k") == res:
+            continue                                 # (in the cache at this resolution)
         files = json.loads(get(f"{API}/files/{spec['id']}"))
         info = json.loads(get(f"{API}/info/{spec['id']}"))
         out.mkdir(parents=True, exist_ok=True)
@@ -55,7 +57,8 @@ def fetch(root: Optional[Path] = None, log: Callable[[str], None] = print,
             (out / f"{ours}.jpg").write_bytes(get(files[theirs][res]["jpg"]["url"]))
         (out / "info.json").write_text(json.dumps({"id": spec["id"], "name": info.get("name", spec["id"]),
                                                    "authors": sorted(info.get("authors", {})),
-                                                   "license": "CC0", "source": f"https://polyhaven.com/a/{spec['id']}"},
+                                                   "license": "CC0", "source": f"https://polyhaven.com/a/{spec['id']}",
+                                                   "resolution": res},
                                                   indent=1), encoding="utf-8")
         log(f"  {role}: {spec['id']} ({', '.join(sorted(info.get('authors', {})))}, CC0)")
         n += 1
@@ -71,7 +74,7 @@ def fetch_models(root: Optional[Path] = None, log: Callable[[str], None] = print
     """Download the listed models not in the cache yet (the glTF and every file it
     includes); returns how many were downloaded."""
     d = definition()
-    res = str(d.get("resolution", "1k"))
+    res = str(d.get("model_resolution", "1k"))   # (the props are small on screen)
     n = 0
     for role, spec in (d.get("models") or {}).items():
         mid = spec["id"]

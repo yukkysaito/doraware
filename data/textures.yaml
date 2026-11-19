@@ -1,11 +1,12 @@
-# Photo textures (PBR: colour, normal, roughness at 1k) and street prop models (glTF, 1k
+# Photo textures (PBR: colour, normal, roughness at 2k) and street prop models (glTF, 1k
 # textures) the GUI uses on generated worlds when they are downloaded (`doraware world assets`,
 # into $DORAWARE_CACHE_DIR/textures and /models; never into the repository). Without them the
 # GUI draws its procedural surfaces and simple props. All are CC0 (public domain) from Poly
 # Haven (https://polyhaven.com); the authors are credited in THIRD_PARTY_NOTICES.md. Only CC0
 # assets may be listed here.
 source: polyhaven
-resolution: 1k
+resolution: 2k                  # the photo textures
+model_resolution: 1k            # the props' textures
 textures:
   asphalt: {id: asphalt_02, scale: 4.0}                 # carriageways and parking lots; scale: metres per tile
   paving: {id: concrete_pavers_02, scale: 2.0}          # sidewalks and plazas

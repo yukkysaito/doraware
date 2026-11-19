@@ -13,12 +13,13 @@ def test_fetch_downloads_each_map_once_and_available_lists_complete_roles(tmp_pa
         calls.append(url)
         if url.startswith(textures.API + "/files/"):
             tid = url.rsplit("/", 1)[1]
-            return json.dumps({m: {"1k": {"jpg": {"url": f"https://dl.example/{tid}/{m}.jpg"}}}
+            return json.dumps({m: {r: {"jpg": {"url": f"https://dl.example/{tid}/{m}_{r}.jpg"}} for r in ("1k", "2k")}
                                for m in textures.MAPS.values()}).encode()
         if url.startswith(textures.API + "/info/"):
             return json.dumps({"name": "N", "authors": {"Someone": "All"}}).encode()
         return b"\xff\xd8jpeg"
     roles = textures.definition()["textures"]
+    res = textures.definition()["resolution"]
     assert textures.available(tmp_path) == {}
     assert textures.fetch(tmp_path, log=lambda s: None, get=get) == len(roles)
     n = len(calls)
@@ -31,6 +32,11 @@ def test_fetch_downloads_each_map_once_and_available_lists_complete_roles(tmp_pa
         info = json.loads((d / "info.json").read_text())
         assert info["license"] == "CC0" and info["authors"] == ["Someone"]
         assert av[role]["albedo"].endswith("albedo.jpg") and av[role]["scale"] > 0
+    assert all(c.endswith(f"_{res}.jpg") for c in calls if c.startswith("https://dl.example/"))
+    brick = textures.texture_dir(roles["brick"]["id"], tmp_path) / "info.json"     # at another resolution: again
+    brick.write_text(json.dumps({**json.loads(brick.read_text()), "resolution": "0k"}))
+    assert textures.fetch(tmp_path, log=lambda s: None, get=get) == 1
+    assert json.loads(brick.read_text())["resolution"] == res
     (textures.texture_dir(roles["brick"]["id"], tmp_path) / "rough.jpg").unlink()
     assert "brick" not in textures.available(tmp_path)                 # incomplete: not offered
 

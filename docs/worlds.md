@@ -47,7 +47,7 @@ simulation uses.
 
 ```bash
 doraware world prepare town          # generate it (~1 s)
-doraware world assets                # optional: CC0 photo textures and prop models (29 MB), car models (CC-BY downloads, ~60 MB, else generated), facade trims and street props if Blender is installed (into the cache), used by the GUI
+doraware world assets                # optional: CC0 photo textures (2k, 47 MB) and prop models (18 MB), car models (CC-BY downloads, ~60 MB, else generated), facade trims and street props if Blender is installed (into the cache), used by the GUI
 doraware drive town                  # drive among its traffic (spawn points: avenue, downtown, side_street, parking_lot)
 doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.pedestrians=600
 ```
