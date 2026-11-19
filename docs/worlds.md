@@ -104,6 +104,9 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   way; a CJK system font when the host has one, e.g. Noto Sans CJK JP).
   Red post boxes (郵便ポスト, `post_boxes`) stand at the kerb of a third of the streets, their slot to the
   sidewalk (collision footprints).
+  Wheel paths: two strips of each road lane (`wheel_paths`, material `road_surface_wear`, 6 mm over the
+  road and under the markings) that the GUI draws as darker, smoother asphalt, faded at their edges and
+  varying along them (`wear.gdshader`; segmentation `road`; visual only, not in the drivable ground).
   Street trees (zelkova, ginkgo, cherry; the park also pine) in tree pits and street lights are
   instanced by the GUI (`furniture.json`); trunks and poles are collision walls like the buildings.
   Street-facing facades get balconies (apartment blocks), shop awnings, A-frame signboards out front (`_aframe`), vertical signboards (lettered with glyph-like strokes, `sign.gdshader`) and,

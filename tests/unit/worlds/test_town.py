@@ -360,6 +360,25 @@ def test_guide_signs_name_the_places_each_way_over_the_arterial_approaches():
         assert [left, straight, right] == want and any(want)
 
 
+def test_wheel_paths_lie_on_the_lanes_under_the_markings(town):
+    # two strips per road lane on the carriageway, below the markings, faded across by their UV
+    from doraware.worlds.plugins.town.meshkit import Builder
+    from doraware.worlds.plugins.town.source import MARK_Z, WEAR, wheel_paths
+    p, net, lay = town
+    mesh = Builder()
+    wheel_paths(net, mesh)
+    parts = mesh.parts["road_surface_wear"]
+    assert len(parts) == 2 * sum(ln.kind == "road" and len(ln.points) >= 2 for ln in net.lanes)
+    road = lay.carriageway.buffer(0.05)
+    for pos, tris, normals, uv in parts:
+        assert np.all(pos[:, 2] == WEAR[2]) and WEAR[2] < MARK_Z and np.all(normals[:, 2] == 1.0)
+        assert road.contains(shapely.MultiPoint(pos[:, :2]))
+        assert set(np.unique(uv[:, 1])) == {0.0, 1.0}
+        a, b, c = pos[tris[:, 0], :2], pos[tris[:, 1], :2], pos[tris[:, 2], :2]
+        cross = (b - a)[:, 0] * (c - a)[:, 1] - (b - a)[:, 1] * (c - a)[:, 0]
+        assert np.all(cross > 0)                                   # facing up (counter-clockwise)
+
+
 def test_urban_facades_lay_out_whole_bays_per_wall(town):
     # each urban wall's u encodes its row of bays (centred, whole bays only) for the facade
     # shader, and the GUI gets the same rows for the trims

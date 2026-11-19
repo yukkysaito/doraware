@@ -26,6 +26,7 @@ import random
 from pathlib import Path
 from typing import Any, Callable, Dict
 
+import numpy as np
 import shapely
 from shapely.ops import unary_union
 
@@ -69,6 +70,7 @@ MATERIALS = {
     "ground_hill": Material("ground_hill", (0.07, 0.13, 0.05, 1.0), 0.95),     # the distant hills (outskirts.py)
     **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
     "block_wall": Material("block_wall", (0.50, 0.49, 0.46, 1.0), 0.9),
+    "road_surface_wear": Material("road_surface_wear", (0.05, 0.05, 0.055, 1.0), 0.8),
     "solar_panel": Material("solar_panel", (0.05, 0.07, 0.14, 1.0), 0.25),
     **{facade_material(k, w) + r: Material(facade_material(k, w) + r, (*v, 1.0), 0.85) for k, v in STYLES.items()
        for w in range(WINDOWS) for r in ("", REAR)},
@@ -79,6 +81,32 @@ MATERIALS = {
 
 COURT_EDGE = 3.0      # [m] a courtyard's lawn keeps this far from the buildings round it
 COURT_TREES = 8.0     # [m] trees in a courtyard about this far apart
+
+
+WEAR = (0.8, 0.6, 0.006)  # [m] wheel paths: each from its lane's centre line, their width, height over the road
+
+
+def wheel_paths(net, mesh: Builder) -> None:
+    """The darker wheel paths of the road lanes (two strips each, under the markings; their UV
+    v across from 0 to 1, u along in metres: the GUI fades their edges and varies them along)."""
+    for ln in net.lanes:
+        if ln.kind != "road" or len(ln.points) < 2:
+            continue
+        pts = np.asarray(ln.points, float)
+        d = np.gradient(pts, axis=0)
+        d /= np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-9)
+        nl = np.column_stack([-d[:, 1], d[:, 0]])
+        along = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        n = len(pts)
+        for off in (-WEAR[0], WEAR[0]):
+            right = pts + nl * (off - WEAR[1] / 2)
+            left = pts + nl * (off + WEAR[1] / 2)
+            pos = np.vstack([np.column_stack([right, np.full(n, WEAR[2])]), np.column_stack([left, np.full(n, WEAR[2])])])
+            tris = []
+            for i in range(n - 1):                       # right i, right i+1, left i+1 / left i (ccw from above)
+                tris += [[i, i + 1, n + i + 1], [i, n + i + 1, n + i]]
+            uv = np.vstack([np.column_stack([along, np.zeros(n)]), np.column_stack([along, np.ones(n)])])
+            mesh.add("road_surface_wear", pos, np.array(tris), np.tile([0.0, 0.0, 1.0], (2 * n, 1)), uv)
 
 
 GARDEN = (4.0, 0.55, 3.5)   # [m] garden trees of the residential blocks: grid, share of its points, clear of the street
@@ -182,6 +210,7 @@ class TownSource:
             roads.flat("road_parking", lot.difference(carriageway), 0.0)
         drivable = unary_union([layout.carriageway, layout.driveways] + parking)
         paint = markings(net, lot)
+        wheel_paths(net, roads)
         roads.flat("marking_white", paint["white"].intersection(drivable), MARK_Z)
         roads.flat("marking_yellow", paint["yellow"].intersection(drivable), MARK_Z)
         kerb_strip = layout.sidewalks.intersection(layout.carriageway.buffer(KERB_STONE))
