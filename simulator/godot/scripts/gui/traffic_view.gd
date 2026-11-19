@@ -984,9 +984,9 @@ func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
 		w.position = Vector3(x, 0.335, 0)
 		root.add_child(w)
 		_mi(w, _torus(), tyre, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO))
-		_mi(w, _capsule(0.012, 0.6), paint, Transform3D(Basis(Vector3.BACK, 0.6), Vector3.ZERO))   # spokes
-		_mi(w, _capsule(0.012, 0.6), paint, Transform3D(Basis(Vector3.BACK, -0.9), Vector3.ZERO))
+		_mi(w, _bike_wheel_parts(), _mat("spokes", Color(0.72, 0.73, 0.75), 0.3, 0.8))   # rim, spokes, hub
 		wheels.append(w)
+		_mi(root, _bike_fender(), paint, Transform3D(Basis(), Vector3(x, 0.335, 0)))
 	var crank := Vector3(-0.05, 0.3, 0)
 	var seat := Vector3(-0.22, 0.88, 0)
 	var head := Vector3(0.42, 0.82, 0)
@@ -998,13 +998,28 @@ func _cyclist(body: Node3D, spec: Dictionary) -> Dictionary:
 		var y := (b - a).normalized()
 		var x := y.cross(Vector3.BACK).normalized() if absf(y.z) < 0.99 else Vector3.RIGHT
 		_mi(root, _capsule(float(t[2]), a.distance_to(b) + 0.02), paint, Transform3D(Basis(x, y, x.cross(y)), (a + b) / 2.0))
-	var basket := BoxMesh.new()
-	basket.size = Vector3(0.3, 0.24, 0.36)
-	_mi(root, basket, _mat("basket", Color(0.25, 0.25, 0.27), 0.6, 0.5), Transform3D(Basis(), head + Vector3(0.2, 0.08, 0)))
+	_mi(root, _bike_basket(), _mat("basket", Color(0.2, 0.2, 0.22), 0.45, 0.6), Transform3D(Basis(), head + Vector3(0.2, 0.08, 0)))
+	var guard := BoxMesh.new()                               # the chain case (right side), crank to rear axle
+	guard.size = Vector3(0.62, 0.11, 0.025)
+	_mi(root, guard, paint, Transform3D(Basis(Vector3.BACK, 0.06), Vector3(-0.3, 0.32, 0.075)))
+	var crank_node := Node3D.new()                           # the cranks and pedals (turned by _pedal)
+	crank_node.position = crank
+	root.add_child(crank_node)
+	var steel := _mat("crank", Color(0.6, 0.6, 0.62), 0.35, 0.8)
+	for k in 2:
+		var side := -1.0 if k == 0 else 1.0
+		var arm := BoxMesh.new()
+		arm.size = Vector3(0.17, 0.025, 0.015)
+		_mi(crank_node, arm, steel, Transform3D(Basis(Vector3.BACK, PI * k), Vector3(0.085 * (1 - 2 * k), 0, side * 0.1)))
+		var pedal_box := BoxMesh.new()
+		pedal_box.size = Vector3(0.09, 0.025, 0.1)
+		_mi(crank_node, pedal_box, _mat("pedal", Color(0.1, 0.1, 0.1), 0.7), Transform3D(Basis(),
+			Vector3(0.17 * (1 - 2 * k), 0, side * 0.15)))
 	_mi(root, _shoe(), _mat("saddle", Color(0.05, 0.05, 0.05), 0.7), Transform3D(Basis(), seat + Vector3(0, 0.05, 0)))
 	var grips := [head + Vector3(-0.1, 0.2, -0.25), head + Vector3(-0.1, 0.2, 0.25)]    # left, right
 	var rig := _rider_model(root, spec, seat + Vector3(0, 0.05, 0), crank, grips)
 	if not rig.is_empty():                                   # a downloaded person on the saddle
+		rig["crank_node"] = crank_node
 		var phase := float(look % 100) * 0.1
 		_pedal(rig, phase)
 		return {"bike": true, "rig": rig, "legs": [], "knees": [], "wheels": wheels, "body": root,
@@ -1163,6 +1178,8 @@ func _aim_arms(rig: Dictionary) -> void:
 
 ## The rider's legs on the pedals at crank angle `phase` (left; the right half a turn on).
 func _pedal(rig: Dictionary, phase: float) -> void:
+	if rig.has("crank_node"):
+		(rig.crank_node as Node3D).rotation.z = phase       # (the left crank along +X at 0)
 	var sk: Skeleton3D = rig.sk
 	var b: Dictionary = rig.b
 	var spine := sk.get_bone_global_rest(b["Spine"]).basis
@@ -1277,6 +1294,63 @@ static func _head_front(y: float, z: float) -> float:
 	var front := 0.088 * pow(sin(phi), 0.75) * (1.0 - 0.18 * jaw)
 	var w := 0.074 * sin(phi) * (1.0 - 0.3 * jaw)
 	return front * sqrt(maxf(1.0 - (z / maxf(w, 1e-3)) * (z / maxf(w, 1e-3)), 0.0))
+
+
+## A bicycle wheel's rim, 20 spokes and hub (wheel frame: in the XY plane, the axle along Z).
+func _bike_wheel_parts() -> Mesh:
+	if not _meshes.has("bike_spokes"):
+		var st := SurfaceTool.new()
+		var rim := TorusMesh.new()
+		rim.inner_radius = 0.285
+		rim.outer_radius = 0.302
+		rim.rings = 24
+		rim.ring_segments = 4
+		st.append_from(rim, 0, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO))
+		for k in 20:
+			var spoke := CylinderMesh.new()
+			spoke.top_radius = 0.0025
+			spoke.bottom_radius = 0.0025
+			spoke.height = 0.27
+			spoke.radial_segments = 3
+			spoke.rings = 1
+			var a := TAU * k / 20.0
+			var z := 0.02 if k % 2 == 0 else -0.02                # (laced from both hub flanges)
+			st.append_from(spoke, 0, Transform3D(Basis(Vector3.BACK, a), Vector3(-sin(a), cos(a), 0) * 0.15 + Vector3(0, 0, z * 0.5)))
+		var hub := CylinderMesh.new()
+		hub.top_radius = 0.025
+		hub.bottom_radius = 0.025
+		hub.height = 0.08
+		hub.radial_segments = 8
+		st.append_from(hub, 0, Transform3D(Basis(Vector3.RIGHT, PI / 2.0), Vector3.ZERO))
+		_meshes["bike_spokes"] = st.commit()
+	return _meshes["bike_spokes"]
+
+
+## A mudguard over a wheel's upper part (wheel frame, centred on its axle).
+func _bike_fender() -> Mesh:
+	if not _meshes.has("bike_fender"):
+		var st := SurfaceTool.new()
+		for k in 12:
+			var a := deg_to_rad(20.0 + 140.0 * (k + 0.5) / 12.0)
+			var seg := BoxMesh.new()
+			seg.size = Vector3(0.075, 0.006, 0.055)
+			st.append_from(seg, 0, Transform3D(Basis(Vector3.BACK, a - PI / 2.0), Vector3(cos(a), sin(a), 0) * 0.36))
+		_meshes["bike_fender"] = st.commit()
+	return _meshes["bike_fender"]
+
+
+## A wire basket without a top (centred; +X forward).
+func _bike_basket() -> Mesh:
+	if not _meshes.has("bike_basket"):
+		var st := SurfaceTool.new()
+		for part in [[Vector3(0.3, 0.008, 0.36), Vector3(0, -0.12, 0)],
+				[Vector3(0.008, 0.24, 0.36), Vector3(0.15, 0, 0)], [Vector3(0.008, 0.24, 0.36), Vector3(-0.15, 0, 0)],
+				[Vector3(0.3, 0.24, 0.008), Vector3(0, 0, 0.18)], [Vector3(0.3, 0.24, 0.008), Vector3(0, 0, -0.18)]]:
+			var bx := BoxMesh.new()
+			bx.size = part[0]
+			st.append_from(bx, 0, Transform3D(Basis(), part[1]))
+		_meshes["bike_basket"] = st.commit()
+	return _meshes["bike_basket"]
 
 
 func _torus() -> Mesh:
