@@ -1047,7 +1047,7 @@ def _street_details(mesh: Builder, bd: Building, z: float, rng: random.Random) -
     if bd.kind in ("mixed", "downtown", "outer") and bd.podium is None and rng.random() < 0.55:
         w = length * rng.uniform(0.4, 0.85)
         c = a + u * rng.uniform(0.3, length - w - 0.3 if length - w > 0.6 else 0.3) + u * w / 2 + out * 0.5
-        mesh.box(f"awning_{rng.randrange(5)}", float(c[0]), float(c[1]), yaw, w, 1.0, z + 2.55, z + 2.75)
+        mesh.box(f"awning_{rng.randrange(5)}", float(c[0]), float(c[1]), yaw, w, 1.0, z + 2.32, z + 2.5)    # (under the fascia band)
     if bd.kind in ("mixed", "downtown") and rng.random() < 0.65:
         for _ in range(rng.randint(1, 2)):
             s = rng.uniform(0.8, length - 0.8)
