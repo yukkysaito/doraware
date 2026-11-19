@@ -394,6 +394,27 @@ def test_a_podium_terrace_has_a_parapet_and_beds_clear_of_the_tower():
     assert set(bare.parts) == {"wall_x"}
 
 
+def test_solar_panels_lie_on_the_south_slope_of_some_gable_roofs():
+    # a quarter of the gable roofs carry a grid of panels just over their south slope
+    import shapely
+
+    from doraware.worlds.plugins.town.buildings import SOLAR_GRID, _gable
+    from doraware.worlds.plugins.town.meshkit import Builder
+    with_panels = 0
+    for k in range(40):
+        mesh = Builder()
+        fp = shapely.box(k * 37.0, 0.0, k * 37.0 + 10.0, 7.0)
+        assert _gable(mesh, fp, 0.15, 6.15, "wall_x")
+        if "solar_panel" in mesh.parts:
+            with_panels += 1
+            parts = mesh.parts["solar_panel"]
+            assert len(parts) == SOLAR_GRID[0] * SOLAR_GRID[1]
+            for pos, _, normals, _ in parts:
+                assert normals[0][1] < 0.0 and normals[0][2] > 0.5         # south, upwards
+                assert fp.buffer(-0.3).contains(shapely.MultiPoint(pos[:, :2]))
+    assert 4 <= with_panels <= 20
+
+
 def test_houses_get_front_doors_and_block_walls_with_gates():
     # the built-in town (it has residential blocks): a door on each house's street side and a block
     # wall in front, open at the gate before the door; the walls are collision footprints

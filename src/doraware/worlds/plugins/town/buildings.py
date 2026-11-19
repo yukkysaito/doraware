@@ -867,6 +867,34 @@ def _bicycles(bd: Building, rng: random.Random, taken: Optional[Tuple[float, flo
     return rows
 
 
+SOLAR_SHARE = 0.25                # share of the gable roofs with solar panels (on their south slope)
+SOLAR_GRID = (4, 2, 0.06)         # panels along the ridge, up the slope, the gap between them [m]
+
+
+def _solar_panels(mesh: Builder, q: np.ndarray, n: np.ndarray) -> None:
+    """A grid of panels on a roof slope ``q`` (eave corners, then ridge corners), clear of its
+    edges, a few centimetres over the tiles."""
+    if q[0][2] > q[3][2]:                                       # (eave corners first)
+        q = q[[3, 2, 1, 0]]
+    def at(u: float, v: float) -> np.ndarray:                   # u along the ridge, v up the slope
+        low = q[0] + (q[1] - q[0]) * u
+        high = q[3] + (q[2] - q[3]) * u
+        return low + (high - low) * v + n * 0.07
+    nu, nv, gap = SOLAR_GRID
+    span_u, span_v = float(np.linalg.norm(q[1] - q[0])), float(np.linalg.norm(q[3] - q[0]))
+    gu, gv = gap / max(span_u, 1e-6), gap / max(span_v, 1e-6)
+    u0, u1, v0, v1 = 0.15, 0.85, 0.22, 0.88
+    for i in range(nu):
+        for j in range(nv):
+            a0, a1 = u0 + (u1 - u0) * i / nu + gu / 2, u0 + (u1 - u0) * (i + 1) / nu - gu / 2
+            b0, b1 = v0 + (v1 - v0) * j / nv + gv / 2, v0 + (v1 - v0) * (j + 1) / nv - gv / 2
+            panel = np.array([at(a0, b0), at(a1, b0), at(a1, b1), at(a0, b1)])
+            tris = np.array([[0, 1, 2], [0, 2, 3]])
+            if np.dot(np.cross(panel[1] - panel[0], panel[3] - panel[0]), n) < 0:
+                tris = tris[:, ::-1]
+            mesh.add("solar_panel", panel, tris, np.tile(n, (4, 1)), np.array([[0, 0], [1, 0], [1, 1], [0, 1]]))
+
+
 def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: str) -> bool:
     """A gable roof over a rectangular footprint: walls to the eaves, the ridge along
     the long side. False if the footprint is not a rectangle."""
@@ -890,6 +918,7 @@ def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: st
     low = eave - EAVE * rise / (short / 2)                       # the eaves' edge, on the slope's plane
     centre = np.mean(c, axis=0)
     roof = TILE_ROOFS[int(abs(centre[0] * 7.31 + centre[1] * 3.17)) % len(TILE_ROOFS)]
+    solar = int(abs(centre[0] * 2.93 + centre[1] * 5.71)) % 100 < SOLAR_SHARE * 100     # (by its place)
     slopes = [[p(c[0] - uc * EAVE - ue * VERGE, low), p(c[1] - uc * EAVE + ue * VERGE, low),
                p(m1 + ue * VERGE, ridge), p(m0 - ue * VERGE, ridge)],
               [p(c[2] + uc * EAVE + ue * VERGE, low), p(c[3] + uc * EAVE - ue * VERGE, low),
@@ -902,6 +931,8 @@ def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: st
             q = q[::-1]
             n = -n
         mesh.add(roof, q, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(n, (4, 1)), q[:, :2])
+        if solar and n[1] < 0.0:                                 # solar panels on the south slope
+            _solar_panels(mesh, q, n)
         under = q - np.array([0.0, 0.0, SOFFIT])                 # the underside, seen from the street
         mesh.add("balcony", under[::-1], np.array([[0, 1, 2], [0, 2, 3]]), np.tile(-n, (4, 1)), under[::-1, :2])
         for i in range(4):                                       # the roof's edges (fascia boards)
