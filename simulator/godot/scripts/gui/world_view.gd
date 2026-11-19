@@ -272,8 +272,8 @@ func _city_look() -> void:
 	e.glow_intensity = 0.25
 	e.glow_hdr_threshold = 2.5          # bloom only on real highlights, not on a sunlit roof
 	e.adjustment_enabled = true
-	e.adjustment_contrast = 1.1
-	e.adjustment_saturation = 1.0
+	e.adjustment_contrast = 1.18
+	e.adjustment_saturation = 1.12
 	e.ambient_light_color = Color(0.66, 0.67, 0.70)
 	e.ambient_light_sky_contribution = 0.5     # shade between buildings: lit by the sky, greyish blue
 	e.ssao_radius = 2.5
