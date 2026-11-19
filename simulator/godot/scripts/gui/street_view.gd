@@ -146,6 +146,7 @@ func build(furniture: Dictionary, night := false, models: Dictionary = {}) -> vo
 	n = _tag(n, "traffic_sign")
 	_build_bicycles(furniture.get("bicycles", []))
 	_build_props(furniture, models)
+	_build_shrines(furniture.get("shrines", []))
 	n = _tag(n, "static")
 	_build_facades(furniture.get("facades", []), models)
 	_tag(n, "building")
@@ -836,6 +837,46 @@ func _build_guide_signs(signs: Array) -> void:
 				label.double_sided = false
 				label.transform = Transform3D(face, at + Vector3(0.01, 0.1 - 0.24 * li, 0))
 				root.add_child(label)
+
+
+## Shrines ([x, z, yaw]: the torii, facing along yaw; buildings in furniture.py SHRINE): a
+## vermilion torii (two pillars, the black-topped kasagi, the nuki tie beam, a plaque) and,
+## 5 m behind it, a small hall on a stone base with a pitched roof and an offering box.
+func _build_shrines(rows: Array) -> void:
+	if rows.is_empty():
+		return
+	var red := _mat(Color(0.78, 0.16, 0.07), 0.55)
+	var black := _mat(Color(0.06, 0.05, 0.05), 0.6)
+	var wood := _mat(Color(0.42, 0.28, 0.16), 0.75)
+	var stone := _mat(Color(0.52, 0.51, 0.48), 0.9)
+	var roof := _mat(Color(0.2, 0.22, 0.24), 0.7, 0.2)
+	var bx := func(size: Vector3) -> BoxMesh:
+		var m := BoxMesh.new()
+		m.size = size
+		return m
+	for r in rows:
+		var root := Node3D.new()
+		root.transform = Transform3D(Basis(Vector3.UP, float(r[2])), Vector3(float(r[0]), KERB, float(r[1])))
+		add_child(root)
+		for side in [-1.0, 1.0]:                              # the pillars (+x: the way it faces)
+			_part(root, _cyl(0.16, 0.18, 3.3), red, Transform3D(Basis(), Vector3(0, 1.65, side * 1.6)))
+			_part(root, _cyl(0.22, 0.24, 0.25), black, Transform3D(Basis(), Vector3(0, 0.12, side * 1.6)))
+		_part(root, bx.call(Vector3(0.32, 0.18, 4.8)), black, Transform3D(Basis(), Vector3(0, 3.48, 0)))   # kasagi
+		_part(root, bx.call(Vector3(0.3, 0.2, 4.4)), red, Transform3D(Basis(), Vector3(0, 3.3, 0)))       # shimaki
+		_part(root, bx.call(Vector3(0.18, 0.18, 4.0)), red, Transform3D(Basis(), Vector3(0, 2.75, 0)))     # nuki
+		_part(root, bx.call(Vector3(0.08, 0.5, 0.36)), black, Transform3D(Basis(), Vector3(0.05, 3.0, 0)))  # plaque
+		var h := Vector3(-5.0, 0, 0)                          # the hall behind it, facing it
+		_part(root, bx.call(Vector3(2.0, 0.4, 2.4)), stone, Transform3D(Basis(), h + Vector3(0, 0.2, 0)))
+		_part(root, bx.call(Vector3(1.4, 1.3, 1.8)), wood, Transform3D(Basis(), h + Vector3(0, 1.05, 0)))
+		for side in [-1.0, 1.0]:                              # the roof's two slopes (ridge along z)
+			_part(root, bx.call(Vector3(1.25, 0.08, 2.3)), roof,
+				Transform3D(Basis(Vector3(0, 0, 1), side * 0.5), h + Vector3(side * 0.52, 1.98, 0)))
+		_part(root, bx.call(Vector3(0.5, 0.45, 0.8)), wood, Transform3D(Basis(), h + Vector3(1.1, 0.62, 0)))   # offering box
+		for side in [-1.0, 1.0]:                              # a pair of stone lanterns by the path
+			var at := Vector3(-1.8, 0, side * 2.6)
+			_part(root, bx.call(Vector3(0.3, 0.9, 0.3)), stone, Transform3D(Basis(), at + Vector3(0, 0.45, 0)))
+			_part(root, bx.call(Vector3(0.5, 0.35, 0.5)), stone, Transform3D(Basis(), at + Vector3(0, 1.07, 0)))
+			_part(root, bx.call(Vector3(0.6, 0.12, 0.6)), stone, Transform3D(Basis(), at + Vector3(0, 1.3, 0)))
 
 
 ## --------------------------------------------------------------- props

@@ -379,6 +379,28 @@ def test_wheel_paths_lie_on_the_lanes_under_the_markings(town):
         assert np.all(cross > 0)                                   # facing up (counter-clockwise)
 
 
+def test_a_shrine_stands_in_the_park_off_its_paths_and_trees():
+    from doraware.worlds.plugins.town.furniture import SHRINE, furniture_footprints, park_paths
+    p = TownParams.parse(yaml.safe_load((REPO_ROOT / "data" / "worlds" / "town.yaml").read_text())["town"])
+    net = build_network(p)
+    lay = build_layout(net)
+    f = plan_furniture(net, lay, p.seed)
+    parks = [b.lot for b in lay.blocks if b.kind == "park"]
+    assert len(f["shrines"]) == len(parks) >= 1
+    feet = [fp for fp in furniture_footprints(f) if fp["kind"] in ("torii", "shrine")]
+    assert len(feet) == 3 * len(parks)
+    paths = unary_union([park_paths(lot) for lot in parks])
+    trees = unary_union([shapely.Point(t[0], t[1]).buffer(0.2) for t in f["trees"]])
+    for fp in feet:
+        g = shapely.Polygon(fp["points"])
+        assert any(lot.contains(g) for lot in parks)
+        assert not g.intersects(paths) and not g.intersects(trees)
+    for x, y, yaw in f["shrines"]:                       # facing into the park (its plaza)
+        c = next(lot for lot in parks if lot.contains(shapely.Point(x, y))).centroid
+        assert np.dot([math.cos(yaw), math.sin(yaw)], [c.x - x, c.y - y]) > 0
+    assert SHRINE[2] > SHRINE[1]
+
+
 def test_urban_facades_lay_out_whole_bays_per_wall(town):
     # each urban wall's u encodes its row of bays (centred, whole bays only) for the facade
     # shader, and the GUI gets the same rows for the trims

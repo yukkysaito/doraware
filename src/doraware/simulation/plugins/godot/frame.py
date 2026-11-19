@@ -203,6 +203,7 @@ def world_request(directory, manifest) -> Dict:
             "wires": [[int(a), int(b)] for a, b in f.get("wires", [])],
             "bicycles": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("bicycles", [])],
             "hydrants": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("hydrants", [])],
+            "shrines": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("shrines", [])],
             "post_boxes": [[float(t[0]), float(-t[1]), _wrap(t[2])] for t in f.get("post_boxes", [])],
             "road_signs": [[float(t[0]), float(-t[1]), _wrap(t[2]), str(t[3])] for t in f.get("road_signs", [])],
             "guide_signs": [[float(t[0]), float(-t[1]), _wrap(t[2]), float(t[3]), *(str(v) for v in t[4:7])]

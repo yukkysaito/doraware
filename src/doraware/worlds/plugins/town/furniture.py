@@ -15,6 +15,7 @@ the open ground behind the buildings, no tree pit round it).
      "hedges": [[x0, y0, x1, y1], ...], "bicycles": [[x, y, yaw]], "hydrants": [[x, y, yaw]],
      "aircons": [[x, y, z, yaw]], "bollards": [[x, y]], "road_signs": [[x, y, yaw, kind]],
      "guide_signs": [[x, y, yaw, arm, left, straight, right]], "post_boxes": [[x, y, yaw]],
+     "shrines": [[x, y, yaw]],
      "facades": [[x0, y0, x1, y1, z0, z1, windows, margin, bays, r, g, b]],
      "doors": [[x, y, ux, uy, "entrance" | "house"]], "house_walls": [[x0, y0, x1, y1], ...]}
 
@@ -180,6 +181,27 @@ PARK_PATH = 2.4          # [m] the park's footpaths' width
 PARK_PLAZA = 7.0         # [m] the radius of the round plaza in its middle
 
 
+SHRINE = (3.2, 5.0, 6.5)  # [m] a shrine's torii: between its pillars; the hall behind it; its ground's radius
+
+
+def _shrines(layout: Layout) -> List[list]:
+    """A small shrine (神社) in each park: a torii in the quarter between two of its paths,
+    facing the plaza, the hall SHRINE[1] behind it: [x, y, yaw] (the torii; yaw: the way it
+    faces, towards the plaza)."""
+    out = []
+    for b in layout.blocks:
+        if b.kind != "park":
+            continue
+        c = b.lot.centroid
+        x0, y0, x1, y1 = b.lot.bounds
+        corner = np.array([x1, y1])                           # (the north-east quarter)
+        p = np.array([c.x, c.y]) + (corner - np.array([c.x, c.y])) * 0.42
+        d = np.array([c.x, c.y]) - p
+        yaw = math.atan2(d[1], d[0])
+        out.append([round(float(p[0]), 3), round(float(p[1]), 3), round(yaw, 4)])
+    return out
+
+
 def park_paths(lot: shapely.Polygon) -> shapely.Polygon:
     """A park's footpaths (gravel, display only): from the middle of each side of its lot to
     a round plaza in the middle, and the plaza."""
@@ -279,10 +301,14 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
                                + [s["pole"] for s in signals])
     road_signs = _road_signs(net, keep_clear, trees + lights + hydrants + poles + bollards
                              + [s["pole"] for s in signals])
+    shrines = _shrines(layout)
     for b in layout.blocks:                                  # the park: scattered trees
         if b.kind != "park":
             continue
         area = b.lot.buffer(-3.0).difference(park_paths(b.lot).buffer(2.0))     # (not on its paths)
+        for x, y, yaw in shrines:                            # (nor on its shrine's ground)
+            area = area.difference(shapely.Point(x - math.cos(yaw) * SHRINE[1] / 2,
+                                                 y - math.sin(yaw) * SHRINE[1] / 2).buffer(SHRINE[2]))
         x0, y0, x1, y1 = area.bounds
         placed: List[np.ndarray] = []
         for _ in range(600):
@@ -295,7 +321,8 @@ def plan_furniture(net: Network, layout: Layout, seed: int) -> Dict[str, list]:
     return {"frame": "map", "trees": trees, "lights": lights, "signals": signals, "poles": poles,
             "wires": wires, "fences": fences, "bus_stops": bus_stops, "benches": benches, "bins": bins,
             "hedges": hedges, "hydrants": hydrants, "bollards": bollards, "road_signs": road_signs,
-            "guide_signs": guide_signs, "post_boxes": post_boxes}
+            "guide_signs": guide_signs, "post_boxes": post_boxes,
+            "shrines": shrines}
 
 
 def _bollards(net: Network, layout: Layout, taken: List[list], bus_stops: List[list]) -> List[list]:
@@ -533,6 +560,15 @@ def furniture_footprints(f: Dict[str, list]) -> List[dict]:
         out.append({"id": f"house_wall_{k}", "kind": "house_wall",
                     "points": _rect(c, math.atan2(y1 - y0, x1 - x0), math.hypot(x1 - x0, y1 - y0), 0.12),
                     "base": 0.0, "top": KERB_HEIGHT + 1.1})
+    for k, (x, y, yaw) in enumerate(f.get("shrines", [])):      # the torii's pillars and the hall
+        u, n = np.array([math.cos(yaw), math.sin(yaw)]), np.array([-math.sin(yaw), math.cos(yaw)])
+        for j, side in enumerate((-1.0, 1.0)):
+            q = np.array([x, y]) + n * side * SHRINE[0] / 2
+            square(float(q[0]), float(q[1]), 0.35, "torii", 2 * k + j)
+            out[-1]["top"] = KERB_HEIGHT + 3.4
+        h = np.array([x, y]) - u * SHRINE[1]
+        out.append({"id": f"shrine_{k}", "kind": "shrine", "points": _rect(h, yaw, 2.4, 2.0),
+                    "base": 0.0, "top": KERB_HEIGHT + 2.6})
     for k, (x, y, yaw) in enumerate(f.get("post_boxes", [])):
         out.append({"id": f"post_box_{k}", "kind": "post_box", "points": _rect((x, y), yaw + math.pi / 2, POST_BOX[0],
                                                                             POST_BOX[1]),
