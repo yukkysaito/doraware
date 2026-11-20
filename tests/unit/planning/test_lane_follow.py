@@ -437,6 +437,16 @@ def test_a_turn_keeps_clear_of_people_its_front_swings_out_to():
     i1 = int(np.searchsorted(path.s, path.s[k] - 3.0))                # in the turn, the person within reach
     assert lf3.trajectory_at(_state(path.x[i1], path.y[i1], path.yaw[i1], 5.0, 1.5),
                              to_ns(5.0)).longitudinal_velocity[-1] == 0.0
+    # well past the turn (the front past it too): no swing any more, as on any straight (TR-004 stood
+    # for ever after a turn for a bus at its stop in the oncoming lane 13 m on)
+    turn_end = float(path.s[k + int(np.argmax(np.abs(path.curvature[k:]) < 1e-3))])
+    m = int(np.searchsorted(path.s, turn_end + front + 3.0))
+    lf4, _, _, _ = _town_planner("near")
+    nxm, nym = -math.sin(path.yaw[m]), math.cos(path.yaw[m])
+    lf4.on_input("objects", _obj(path.x[m] + outer * nxm * lat, path.y[m] + outer * nym * lat))
+    assert any(ob["k"] == 0 for ob in lf3._corridor_objects(float(path.s[i1]), 1.5))   # (the one just past: in it)
+    lf4.trajectory_at(_state(path.x[i1], path.y[i1], path.yaw[i1], 5.0, 1.5), to_ns(5.0))
+    assert lf4._corridor_objects(float(path.s[i1]), 1.5, reach=float(path.s[m]) + 5.0) == []
 
 
 def _car(x, y, vx, vy, yaw):

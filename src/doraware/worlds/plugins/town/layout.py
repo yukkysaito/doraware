@@ -22,7 +22,7 @@ WALK_OFFSET = 1.4         # [m] the walking line from the edge of a block (mid-s
 DRIVEWAY = 8.0            # [m] width of the parking lot's entrance
 PARK_CELL = (3, 2)        # block cells (i, j) of the park and the parking lot
 PARKING_CELL = (0, 1)
-BUSY = {"downtown": 3.0, "mixed": 2.0, "park": 2.0, "parking": 1.0, "residential": 0.8, "outer": 1.2}  # people
+BUSY = {"downtown": 5.0, "mixed": 2.0, "park": 2.0, "parking": 1.0, "residential": 0.8, "outer": 1.2}  # people
 
 
 @dataclass

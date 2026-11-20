@@ -885,10 +885,6 @@ class LaneFollow:
         if hi <= lo + 1:
             return []
         out = []
-        kseg = path.curvature[lo:hi]                    # the sharpest curve from here to each point, signed
-        at = np.maximum.accumulate(np.where(np.abs(kseg) >= np.maximum.accumulate(np.abs(kseg)),
-                                            np.arange(len(kseg)), 0))
-        kmax = kseg[at]
         for k in range(len(o)):
             best = None
             for dt in (0.0, self.p["prediction_time"]):
@@ -900,9 +896,15 @@ class LaneFollow:
                 along = abs(math.cos(rel)) * o.length[k] / 2 + abs(math.sin(rel)) * o.width[k] / 2
                 nx, ny = -math.sin(yaw_i), math.cos(yaw_i)
                 # on a curve the front corners swing out beyond the rear axle's track (front^2 k / 2) on
-                # the outer side, up to the object: the sharpest curve the vehicle still drives before it
+                # the outer side: the sharpest curve the rear axle drives while the front passes the object
+                # (from ``front`` before its back to its front; not a turn already done: TR-004 stood for
+                # ever after a left turn for a bus at its stop in the oncoming lane 13 m on)
                 lat = (ox - path.x[i]) * nx + (oy - path.y[i]) * ny
-                k_i = float(kmax[i - lo])
+                s_i = float(path.s[i])
+                w0 = max(int(np.searchsorted(path.s, s_i - along - front)), lo)
+                w1 = max(min(int(np.searchsorted(path.s, s_i + along, side="right")), hi), w0 + 1)
+                kwin = path.curvature[w0:w1]
+                k_i = float(kwin[int(np.argmax(np.abs(kwin)))])
                 swing = min(0.5 * front * front * abs(k_i), MAX_SWING) if lat * k_i < 0.0 else 0.0
                 if abs(lat) > half + swing + across + self.p["corridor_margin"]:
                     continue

@@ -141,7 +141,7 @@ doraware drive town --set simulation.traffic.vehicles=120 simulation.traffic.ped
   connectors with their zones (centre lines closer than 3.2 m; two turns, which a long vehicle's body
   sweeps out of, closer than 3.8 m unless they pass side by side in opposite directions), the
   roundabouts' capacities, where connectors cross crosswalks, and the pedestrians' walkways
-  (a loop along every sidewalk, joined by the crosswalks; how busy each block is; the buildings' doors).
+  (a loop along every sidewalk, joined by the crosswalks; how busy each block is: downtown 5, mixed and park 2, outer 1.2, parking 1, residential 0.8 (people per metre of sidewalk, relative); the buildings' doors).
 
 ### Traffic
 
@@ -964,7 +964,7 @@ standing inside the junction),
 and passes a stopped vehicle only where no faster vehicle comes up behind in the other lane; about to
 move back into its own lane, it checks that lane again (behind, beside and ahead) and moves back
 later, or where the lane beside ends waits before moving back, until it is clear. Its corridor
-widens on the outside of curves by the front's swing (up to the sharpest curve before an object),
+widens on the outside of curves by the front's swing (the sharpest curve the rear axle drives while the front passes an object: not a turn already done),
 it stops for a vehicle that cuts in closer than its standstill margin instead of following it, and
 it measures objects past its look-ahead or the route's end where they are (not clamped to the end).
 
