@@ -193,6 +193,15 @@ void fragment() {
 	}
 	vec3 wall = wall_tint * slab * (0.96 + 0.06 * hash(cell * 0.37)) * (1.0 - 0.10 * joint * vertical);
 	wall = mix(wall, wall_color * 1.18 + 0.05, sill);
+	// houses (no shop front, no bay grid): a small hood (霧除け庇) over each window, a light band
+	// standing out a little above the opening and its shadow on the wall just under it
+	if (grid < 0.5 && shopfront < 0.5 && glazing < 0.5) {
+		float span = band(f.x, side - 0.04, 1.0 - side + 0.04, 0.006) * vertical * step(0.6, h) * bays_here;
+		float hood = band(f.y, top + 0.015, top + 0.05, 0.004) * span;
+		float shade = band(f.y, top - 0.0, top + 0.015, 0.004) * span;
+		wall = mix(wall, vec3(0.86, 0.86, 0.84), hood);
+		wall *= 1.0 - 0.35 * shade;
+	}
 	// weathering (not on curtain walls): rain streaks running down from under the windows' sills,
 	// grime near the ground and large soft blotches, all seeded by place
 	if (glazing < 0.5) {
