@@ -132,7 +132,10 @@ On the 31 random routes (TR-000..TR-030, 2026-11-18, without the safety guard) t
 reached the goal on 28 with no collision; it stood for good on three, each a state its samples do
 not cover: TR-003 and TR-001 half way through a turn inside a junction (a far turn begun in front
 of an oncoming car, which then stopped nose to nose with it, as a driver would: the policy has no
-feature for yielding to oncoming traffic before a far turn, lane_follow's `_oncoming_ok`), TR-026 behind a car standing 6.7 m ahead partly
+feature for yielding to oncoming traffic before a far turn, lane_follow's `_oncoming_ok`; adding
+one, the distance to the nearest return on the oncoming carriageway before a far turn, and
+retraining on the same expert runs made it worse: TR-005, fine before, turned into an oncoming
+minivan, so it was not kept), TR-026 behind a car standing 6.7 m ahead partly
 in its lane (the expert would pass or wait for it to go; the policy only follows).
 
 The numbers below are from the earlier town (100 m blocks, 2026-11-12/13, a model trained there).
