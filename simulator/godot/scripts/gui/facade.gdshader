@@ -163,6 +163,16 @@ void fragment() {
 			room *= 1.25;
 		}
 		room += vec3(0.9, 0.88, 0.8) * band(iq.y, 2.75, 2.9, 0.02);           // a light strip under the ceiling
+		// posters and notices stuck on the glass (by shop and pane): a sheet low on some panes
+		float pane_id = hash(vec2(cell.x * 3.7 + plane, 9.1));
+		if (pane_id < 0.45) {
+			vec2 c0 = vec2(0.3 + 0.4 * hash(vec2(pane_id, 2.0)), 0.42);
+			vec2 sz = vec2(0.09 + 0.06 * hash(vec2(pane_id, 3.0)), 0.13 + 0.05 * hash(vec2(pane_id, 4.0)));
+			float sheet = band(f.x, c0.x - sz.x, c0.x + sz.x, 0.004) * band(f.y, c0.y - sz.y, c0.y + sz.y, 0.004);
+			vec3 paper = mix(vec3(0.95, 0.94, 0.9), vec3(hash(vec2(pane_id, 5.0)), hash(vec2(pane_id, 6.0)), 0.3 + 0.5 * hash(vec2(pane_id, 7.0))), step(0.5, hash(vec2(pane_id, 8.0))));
+			float print_ = step(0.5, fract(f.y * 60.0)) * band(f.x, c0.x - sz.x * 0.7, c0.x + sz.x * 0.7, 0.004) * 0.5;
+			room = mix(room, mix(paper, paper * 0.3, print_), sheet * 0.95);
+		}
 		shop_room = room;
 		glass = mix(room * 0.8, glass, 0.45);   // (dimmer than the street in daylight, the glass reflecting it)
 	}
