@@ -130,8 +130,9 @@ its yaw by 80 degrees; the controller crept into a pedestrian).
 
 On the 31 random routes (TR-000..TR-030, 2026-11-18, without the safety guard) the model above
 reached the goal on 28 with no collision; it stood for good on three, each a state its samples do
-not cover: TR-003 and TR-001 half way through a turn inside a junction (people waiting on the
-crosswalk beside it; a car standing beside it), TR-026 behind a car standing 6.7 m ahead partly
+not cover: TR-003 and TR-001 half way through a turn inside a junction (a far turn begun in front
+of an oncoming car, which then stopped nose to nose with it, as a driver would: the policy has no
+feature for yielding to oncoming traffic before a far turn, lane_follow's `_oncoming_ok`), TR-026 behind a car standing 6.7 m ahead partly
 in its lane (the expert would pass or wait for it to go; the policy only follows).
 
 The numbers below are from the earlier town (100 m blocks, 2026-11-12/13, a model trained there).
