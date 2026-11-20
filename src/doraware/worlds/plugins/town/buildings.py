@@ -1267,6 +1267,23 @@ def _gable(mesh: Builder, fp: shapely.Polygon, base: float, top: float, wall: st
             mesh.add("balcony", side, np.array([[0, 1, 2], [0, 2, 3]]), np.tile(sn, (4, 1)), side[:, [0, 2]])
     if int(abs(centre[0] * 6.1 + centre[1] * 1.9)) % 100 < AERIAL_SHARE * 100:   # a TV aerial by one gable end
         _aerial(mesh, m0 + (m1 - m0) * 0.15, ridge, ue)
+    for k, (e0, e1) in enumerate(((c[0], c[1]), (c[2], c[3]))):        # gutters along both eaves (軒樋)
+        out_dir = -uc if k == 0 else uc
+        g0 = e0 + out_dir * (EAVE + 0.06)
+        g1 = e1 + out_dir * (EAVE + 0.06)
+        mid = (g0 + g1) / 2
+        gl = float(np.linalg.norm(g1 - g0)) + 2 * VERGE
+        mesh.box("roof_gutter", float(mid[0]), float(mid[1]), math.atan2(ue[1], ue[0]), gl, 0.12,
+                 low - SOFFIT - 0.1, low - SOFFIT + 0.02)
+        corner = e1 if k == 0 else e0                                    # a rain pipe down one corner: from
+        along = -ue * 0.25                                               # the gutter back to the wall, then
+        top = low - SOFFIT - 0.15                                        # down the wall to the ground
+        wall_p = corner + along + out_dir * 0.08
+        gut_p = corner + along + out_dir * (EAVE + 0.06)
+        link = (wall_p + gut_p) / 2
+        mesh.box("roof_gutter", float(link[0]), float(link[1]), math.atan2(out_dir[1], out_dir[0]),
+                 float(np.linalg.norm(gut_p - wall_p)) + 0.07, 0.07, top - 0.07, top)
+        mesh.box("roof_gutter", float(wall_p[0]), float(wall_p[1]), 0.0, 0.07, 0.07, base, top)
     for a, b, m in ((c[1], c[2], m1), (c[3], c[0], m0)):        # gable ends
         t = np.array([p(a, eave), p(b, eave), p(m, ridge)])
         n = np.cross(t[1] - t[0], t[2] - t[0])

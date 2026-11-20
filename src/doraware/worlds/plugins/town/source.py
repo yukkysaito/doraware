@@ -72,6 +72,7 @@ MATERIALS = {
     **{f"wall_{k}": Material(f"wall_{k}", (*v, 1.0), 0.85) for k, v in STYLES.items()},
     "block_wall": Material("block_wall", (0.50, 0.49, 0.46, 1.0), 0.9),
     "road_surface_wear": Material("road_surface_wear", (0.05, 0.05, 0.055, 1.0), 0.8),
+    "roof_gutter": Material("roof_gutter", (0.55, 0.52, 0.46, 1.0), 0.6),
     "solar_panel": Material("solar_panel", (0.05, 0.07, 0.14, 1.0), 0.25),
     **{facade_material(k, w) + r: Material(facade_material(k, w) + r, (*v, 1.0), 0.85) for k, v in STYLES.items()
        for w in range(WINDOWS) for r in ("", REAR)},

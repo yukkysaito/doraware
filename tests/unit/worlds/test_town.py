@@ -542,6 +542,15 @@ def test_solar_panels_and_aerials_on_some_gable_roofs():
             ridge = 6.15 + 0.29 * 7.0 / 2                           # (the gable's ridge: rise 0.29 x span)
             assert fp.contains(xy) and zs.min() == pytest.approx(ridge) and zs.max() < ridge + 1.7   # on the ridge
     assert 8 <= aerials <= 28
+    mesh = Builder()                                      # gutters along both eaves, a rain pipe down the wall
+    fp = shapely.box(0.0, 0.0, 10.0, 7.0)
+    _gable(mesh, fp, 0.15, 6.15, "wall_x")
+    gut = mesh.parts["roof_gutter"]                       # (a box: its sides and its top as parts)
+    pipes = [pos for pos, *_ in gut if np.ptp(pos[:, 2]) > 2.0]
+    assert len(pipes) == 2
+    for pos in pipes:
+        assert pos[:, 2].min() == pytest.approx(0.15)
+        assert shapely.MultiPoint(pos[:, :2]).distance(fp) < 0.2      # against the wall, not out at the eave
 
 
 def test_plant_pots_stand_beside_the_door_and_clear_of_the_doorway():
