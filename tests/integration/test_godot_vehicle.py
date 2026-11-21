@@ -861,3 +861,33 @@ def test_lidar_noise_and_dropout_are_seeded():
         assert 0.02 < float(np.std(a.x[box] - 10.0)) < 0.1                       # ~5 cm range noise
     finally:
         s.close()
+
+
+def test_lidar_weather_attenuates_and_scatters_seeded():
+    """Fog leaves few returns from a wall 40 m ahead (two-way extinction against the range's
+    budget) and adds near false returns (UNKNOWN) from the droplets; rain thins less and loses
+    grazing returns from the wet ground; clear weather draws nothing (the same scan)."""
+    from doraware.interfaces import PointLabel
+    s = make_sim("test_godot_lidar_weather")
+    try:
+        def scan(weather, seed=1):
+            cfg = dict(LIDAR) if weather is None else dict(LIDAR, weather=weather)
+            s.reset(scene(0.0, 0.0, 0.0, obstacles=[[1.4 + 40.5, 0.0, 0.0, 1.0, 40.0]]), actuator(), HZ, seed,
+                    lidar=cfg)
+            return gf.state_to_point_cloud(s.step(2, 0.0, 0.0, 0, sense=True))
+        plain, clear, fog, fog2, rain = scan(None), scan("clear"), scan("fog"), scan("fog", 2), scan("rain")
+        assert np.array_equal(plain.x, clear.x) and np.array_equal(plain.label, clear.label)
+        assert not np.any(clear.label == int(PointLabel.UNKNOWN))
+
+        def wall(pc):
+            return int(np.sum(pc.label == int(PointLabel.OBSTACLE)))
+        assert wall(fog) < 0.25 * wall(clear)                                    # ~10 % survive at 40 m
+        assert 0.6 * wall(clear) < wall(rain) < wall(clear)
+        near = fog.label == int(PointLabel.UNKNOWN)
+        r = np.sqrt(fog.x[near] ** 2 + fog.y[near] ** 2 + fog.z[near] ** 2)
+        assert near.sum() > 0 and np.all((r >= 1.0 - 1e-3) & (r <= 12.0 + 1e-3))
+        ground = int(PointLabel.GROUND)
+        assert np.sum(rain.label == ground) < np.sum(clear.label == ground)      # wet, grazing: lost
+        assert not np.array_equal(fog.x, fog2.x)                                 # seeded by the run
+    finally:
+        s.close()

@@ -6,6 +6,13 @@
 ## with a semantic label per point (doraware.interfaces.sensing.PointLabel). Optional
 ## noise: Gaussian range noise (`range_noise` [m], 1 sigma) and random dropout of returns
 ## (`dropout`), from the reset's seed: the same seed gives the same noise.
+## Weather (`weather`, simulation.environment.weather; clear and cloudy: none): in fog (visibility
+## FOG_VISIBILITY) and rain the beams are attenuated both ways (Beer-Lambert, extinction from the
+## visibility by Koschmieder): a return is kept with the probability that its echo, falling off
+## with the square of the range too, still reaches the clear-air detection threshold (set by
+## `range`), so far returns thin out; the fog or the drops also scatter some beams back near the
+## sensor (false returns, label UNKNOWN); in the rain the wet road reflects grazing beams away
+## (fewer ground returns at grazing incidence). Clear air draws nothing: its scans are unchanged.
 extends RefCounted
 
 const UNKNOWN := 0
@@ -24,6 +31,14 @@ var max_range := 100.0                   # [m]
 var range_noise := 0.0                   # [m] 1 sigma
 var dropout := 0.0                       # probability a return is lost
 var _rng := RandomNumberGenerator.new()
+var weather := "clear"
+const FOG_VISIBILITY := 100.0            # [m] the GUI's fog (world_view.gd: about 100 m)
+const RAIN_EXTINCTION := 0.002           # [1/m] heavy rain (~10 mm/h; visibility about 2 km)
+const FOG_BACKSCATTER := 0.03            # share of the beams a fog scatters back ...
+const RAIN_BACKSCATTER := 0.004          # ... or the drops: a false return within BACKSCATTER_RANGE
+const BACKSCATTER_RANGE := Vector2(1.0, 12.0)
+const WET_GRAZING := 0.15                # sin of the incidence below which the wet road reflects a beam away ...
+const WET_LOSS := 0.6                    # ... this share of the time
 var level_ground := true                 # no world ground: rays that hit nothing meet the plane y = 0
 var mount := Vector3(1.4, 1.9, 0.0)      # Godot vehicle-local (x forward, y up, z right) of the sensor
 var _dirs := PackedVector3Array()        # unit directions, sensor frame in Godot axes
@@ -33,6 +48,7 @@ var _rings := PackedByteArray()
 func setup(cfg: Dictionary, seed: int = 0) -> void:
 	range_noise = float(cfg.get("range_noise", 0.0))
 	dropout = float(cfg.get("dropout", 0.0))
+	weather = str(cfg.get("weather", "clear"))
 	_rng.seed = hash(seed) ^ 0x5eed1da7
 	channels = int(cfg.get("channels", channels))
 	fov_up = float(cfg.get("fov_up", fov_up))
@@ -86,6 +102,21 @@ func scan(vehicle: Node3D, space: PhysicsDirectSpaceState3D) -> Dictionary:
 			continue
 		if dropout > 0.0 and _rng.randf() < dropout:
 			continue
+		if weather == "fog" or weather == "rain":
+			var r := (p - origin).length()
+			var alpha := 3.912 / FOG_VISIBILITY if weather == "fog" else RAIN_EXTINCTION
+			var echo := exp(-2.0 * alpha * r) * (max_range * max_range) / maxf(r * r, 1e-6)
+			var back := FOG_BACKSCATTER if weather == "fog" else RAIN_BACKSCATTER
+			if _rng.randf() < back:                                  # scattered back by the fog / a drop
+				var rb := lerpf(BACKSCATTER_RANGE.x, BACKSCATTER_RANGE.y, _rng.randf())
+				if rb < r:
+					p = origin + d * rb
+					label = UNKNOWN
+					echo = 1.0
+			if echo < 1.0 and _rng.randf() > echo:                   # too weak to detect: lost
+				continue
+			if weather == "rain" and label == GROUND and -d.y < WET_GRAZING and _rng.randf() < WET_LOSS:
+				continue                                             # the wet road: reflected away
 		if range_noise > 0.0:
 			p = origin + (p - origin) * (1.0 + _rng.randfn(0.0, range_noise) / maxf((p - origin).length(), 1e-6))
 		var loc := inv * (p - origin)                              # Godot local -> sensor (x, -z, y)

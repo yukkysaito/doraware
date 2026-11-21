@@ -173,7 +173,7 @@ simulation:
   screenshot_hud: true           # with the HUD and the overlays (false: the scene alone, e.g. to compare looks)
   screenshot_pose: null          # [x, y, z, yaw_deg, pitch_deg] (map frame): the free camera's for screenshots
   keyboard_operator: false       # GUI only: report the keyboard's driving controls (OperatorInput; configs/drive.yaml)
-  environment:                   # how a city world looks (GUI and camera; physics unchanged; the weather also the traffic's driving)
+  environment:                   # how a city world looks (GUI and camera; physics unchanged; the weather also the traffic's driving and the LiDAR)
     time_of_day: day             # day | evening | night (street lights and windows lit)
     weather: clear               # clear | cloudy | rain (overcast, wet roads, rain streaks) | fog (about 100 m);
                                  # in rain and fog the traffic's drivers also take more care (simulation/traffic)
@@ -188,6 +188,9 @@ simulation:
       mount: [1.4, 0.0, 1.9]     # [m] base_link x, y, z of the sensor (yaw 0)
       range_noise: 0.0           # [m] 1 sigma Gaussian range noise (seeded by the run's seed)
       dropout: 0.0               # probability a return is lost (seeded)
+      # simulation.environment.weather also reaches the LiDAR (lidar.gd): fog (100 m visibility) and rain
+      # attenuate the beams both ways and scatter some into near false returns (label UNKNOWN); rain
+      # loses grazing returns from the wet ground. Clear weather draws nothing (scans unchanged).
     radar:                       # a front radar by ray casts (sim/radar.gd), published at timing.planner_hz
       enabled: false             # sim_bridge/radar_scan (RadarScan: range, azimuth, elevation, range rate)
       fov_azimuth: 90.0          # [deg] total, centred ahead

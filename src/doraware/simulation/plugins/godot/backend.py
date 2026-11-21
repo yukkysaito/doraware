@@ -59,6 +59,8 @@ class GodotBackend:
         if env.get("time_of_day", "day") not in TIMES_OF_DAY or env.get("weather", "clear") not in WEATHERS:
             raise ValueError(f"simulation.environment: time_of_day in {TIMES_OF_DAY}, weather in {WEATHERS}")
         self.environment = env
+        if self.lidar is not None:                    # the weather attenuates and scatters its beams (lidar.gd)
+            self.lidar["weather"] = str(env.get("weather", "clear"))
         if self.camera is not None and bool(sim_cfg.get("headless", True)):
             raise ValueError("simulation.sensors.camera needs the GUI's renderer (doraware run --gui)")
         if self.keyboard_operator and bool(sim_cfg.get("headless", True)):
