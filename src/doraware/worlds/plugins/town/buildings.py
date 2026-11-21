@@ -995,9 +995,12 @@ def building_meshes(buildings: List[Building], mesh: Builder, seed: int) -> Tupl
                     (grid and windows == CLASSIC) or int(abs(c.x * 4.1 + c.y * 2.3)) % 10 < 1):
                 _dentils(mesh, bd, depth, top - height)              # (classic facades and a tenth of the others)
         rim = roof.difference(roof.buffer(-0.35, join_style="mitre"))
-        if not rim.is_empty:                                     # parapet
+        if not rim.is_empty:                                     # parapet, a metal coping on it (笠木)
             for g in getattr(rim, "geoms", [rim]):
                 mesh.prism(wall, wall, g, top, top + 0.9)
+            cap = roof.buffer(0.04, join_style="mitre").difference(roof.buffer(-0.39, join_style="mitre"))
+            for g in getattr(cap, "geoms", [cap]):
+                mesh.prism("roof_gutter", "roof_gutter", g, top + 0.9, top + 0.96)
         if form == "crown":                                      # a spire on the crown
             c = roof.centroid
             mesh.box("roof_rooftop", c.x, c.y, 0.0, 0.9, 0.9, top, top + frng.uniform(8.0, 16.0))
