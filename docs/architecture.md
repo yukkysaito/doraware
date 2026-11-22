@@ -349,7 +349,7 @@ step arms the camera (`gui/sensor_camera.gd`), which is placed at the body's pos
 step and drawn with that frame; the reply waits for that frame's draw
 (`RenderingServer.frame_post_draw`; after 200 ticks without one, e.g. a hidden window, it goes without
 the frame) and reads it: the frame shows the scene at the end of the step; the sim bridge adds the
-camera's pixel noise (`noise_std`, `simulation/sensor_noise.py`, seeded) before publishing it.
+camera's lens, shutter, glass (dirt, rain drops, flare: `simulation/sensor_optics.py`) and pixel noise (`noise_std`, `shot_noise`, `low_light_gain`: `simulation/sensor_noise.py`), all seeded, before publishing it.
 Overlays (paths, markers, LiDAR points, radar detections) are on visual layer 2, which the camera does not see.
 
 `state`: `{"type":"state","step","time","x","z","rot_y","y","pitch","ground_misses","v_local":[vx,vy,vz],"ang_vel_y","accel_local":[ax,ay,az],"steer","accel_actual","gear","turn_indicator","hazard_lights","left_lamp_on","right_lamp_on","contacts","contact_names":[…],"step_wall_time"}`

@@ -31,6 +31,7 @@ from doraware.interfaces.sensing import flow_px
 from doraware.simulation.sensor_flow import motion_blurred
 from doraware.simulation.sensor_lens import lens_camera_image, lens_depth_image
 from doraware.simulation.sensor_noise import noisy_camera_image
+from doraware.simulation.sensor_optics import LensSurface
 
 INPUTS = {"scene": SimulationScene, "control_command": ControlCommand, "scenario_done": ScenarioDone,
           "trajectory": Trajectory, "control_debug": ControlDebug, "planning_result": PlanningResult,
@@ -66,6 +67,10 @@ class Bridge:
         self.lens = (int(cam.get("width", 640)), int(cam.get("height", 360)), math.radians(float(cam.get("fov_deg", 75.0))),
                      [float(c) for c in (cam.get("distortion") or [])])   # sensor_lens.py
         self.noise_rng = np.random.default_rng([self.seed, 0x6E015E])
+        env = cfg["simulation"].get("environment") or {}
+        self.glass = LensSurface(cam, self.seed, str(env.get("weather", "clear")),   # sensor_optics.py
+                                 str(env.get("time_of_day", "day")))
+        self.camera_shot = float(cam.get("shot_noise", 0.0))
         self.imu_cfg = dict(sensors.get("imu") or {}) if (sensors.get("imu") or {}).get("enabled") else None
         self.gnss_cfg = dict(sensors.get("gnss") or {}) if (sensors.get("gnss") or {}).get("enabled") else None
         self.imu = self.gnss = None                                 # sensor_inertial.py, made with the scene
@@ -219,11 +224,13 @@ class Bridge:
                 if self.motion_blur > 0.0 and fl is not None:   # the shutter (sensor_flow.py), then
                     image = motion_blurred(image, flow_px(fl), self.motion_blur / self.flow.last_dt,
                                            self.camera_quality)
+                image = self.glass.apply(image, t * 1e-9, self.camera_quality)   # the glass: flare, dirt, drops
                 if self.dvs is not None:                 # (the event camera sees the frames before the noise)
                     ev = self.dvs.events(image, self.rt.header(t, "dvs_events", frame_id="camera"))
                     if ev is not None:
                         self.rt.send("dvs_events", ev)
-                image = noisy_camera_image(image, self.camera_noise, self.noise_rng, self.camera_quality)   # the sensor
+                image = noisy_camera_image(image, self.camera_noise, self.noise_rng, self.camera_quality,   # the sensor
+                                           self.camera_shot, self.glass.gain)
                 self.rt.send("camera_image", dataclasses.replace(
                     image, header=self.rt.header(t, "camera_image", frame_id="camera")))
             if inst_image is not None:

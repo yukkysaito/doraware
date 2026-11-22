@@ -32,3 +32,15 @@ def test_camera_noise_is_seeded_and_of_the_given_size():
     assert (a.width, a.height, a.encoding) == (80, 60, "jpeg")
     d = _pixels(a) - _pixels(im)
     assert abs(d.mean()) < 1.0 and 5.0 < d.std() < 9.0       # JPEG smooths a little of the 8 levels
+
+
+def test_shot_noise_grows_with_the_signal_and_the_gain():
+    """Shot noise: the variance grows with the level (sqrt(shot * level) at 1 sigma); the sensor's
+    gain at night multiplies it."""
+    def std(level, gain=1.0):
+        im = _frame(level)
+        return float((_pixels(noisy_camera_image(im, 0.0, np.random.default_rng(3), 0.95, shot=0.5, gain=gain))
+                      - _pixels(im)).std())
+    dark, bright = std(30), std(200)
+    assert dark < bright and 0.7 * np.sqrt(0.5 * 200) < bright < 1.1 * np.sqrt(0.5 * 200)
+    assert 2.5 * dark < std(30, gain=4.0) < 4.5 * dark

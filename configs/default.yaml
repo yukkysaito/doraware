@@ -211,7 +211,12 @@ simulation:
       fov_deg: 75.0              # horizontal
       mount: [1.8, 0.0, 1.45]    # [m] base_link x, y, z (looking forward, level)
       quality: 0.85              # JPEG quality
-      noise_std: 0.0             # [8-bit levels] 1 sigma Gaussian pixel noise (simulation/sensor_noise.py; seeded)
+      noise_std: 0.0             # [8-bit levels] 1 sigma Gaussian read noise (simulation/sensor_noise.py; seeded)
+      shot_noise: 0.0            # [levels per level] shot noise: 1 sigma sqrt(noise_std^2 + shot_noise * level)
+      low_light_gain: 1.0        # the sensor's gain on both noises at night (half way in the evening)
+      dirt: 0.0                  # 0..1 lens dirt: seeded smudges fixed on the glass (simulation/sensor_optics.py)
+      rain_drops: 0              # drops on the glass at a time in rain (arrive, run down, dry; seeded)
+      flare: 0.0                 # strength of the glow, streak and ghosts round saturated lights
       distortion: [0.0, 0.0, 0.0, 0.0, 0.0]   # lens [k1, k2, p1, p2, k3] (Brown-Conrady / OpenCV; zero: a pinhole;
                                  # simulation/sensor_lens.py: the GUI renders a wider pinhole frame, remapped)
       auto_exposure: false       # the camera adapts its exposure to the scene's brightness (Godot's auto exposure:

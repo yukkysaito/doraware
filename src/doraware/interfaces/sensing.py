@@ -26,7 +26,8 @@ class CameraImage:
     ``width`` x ``height`` pixels, horizontal field of view ``fov`` [rad]; ``sensor_pose``:
     the camera in the map frame at the stamp. A simulated frame is rendered at that instant
     (the GUI's renderer: no lens distortion, no motion blur), with Gaussian pixel noise when
-    configured (``simulation.sensors.camera.noise_std``). The lens: focal length
+    configured (``simulation.sensors.camera.noise_std``, ``shot_noise``, ``low_light_gain``) and
+    what is on the glass (``dirt``, ``rain_drops``, ``flare``: ``simulation/sensor_optics.py``). The lens: focal length
     ``width / 2 / tan(fov / 2)`` in both axes, the principal point at the image centre and the
     Brown-Conrady (OpenCV) ``distortion`` [k1, k2, p1, p2, k3] (zero: a pinhole;
     ``simulation.sensors.camera.distortion``, ``simulation/sensor_lens.py``).
