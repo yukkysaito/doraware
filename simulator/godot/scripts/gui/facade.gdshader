@@ -319,11 +319,11 @@ void fragment() {
 		vec3 nv = normalize((VIEW_MATRIX * vec4(normalize(mix(n, wn, vertical * (1.0 - open))), 0.0)).xyz);
 		NORMAL = FRONT_FACING ? nv : -nv;
 	}
-	float on = step(1.0 - lit * 0.45, hash(cell * 1.7 + floor(t.xz * 3.0) + 3.1));
+	float on = step(1.0 - lit * 0.45, hash(cell * 1.7 + floor(t.xz * 3.0 + 0.5) + 3.1));
 	if (shop) { on = step(0.2, lit); }
 	// each lit window its own light: warm (homes) or cool white (offices, fluorescent), dimmer or
 	// brighter, brighter towards the ceiling (a lamp in the room), some behind a drawn curtain
-	vec2 wid = cell * 1.7 + floor(t.xz * 3.0);
+	vec2 wid = cell * 1.7 + floor(t.xz * 3.0 + 0.5);
 	vec3 tint = mix(vec3(1.0, 0.74, 0.46), vec3(0.86, 0.93, 1.0), step(0.55, hash(wid + 11.3)));
 	float level = 0.12 + 0.22 * hash(wid + 17.9);
 	level *= mix(1.0, 0.45, step(0.75, hash(wid + 23.1)));             // a curtain
