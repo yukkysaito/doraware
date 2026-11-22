@@ -6,7 +6,8 @@
 // glass with reflections and, behind some, blinds or curtains. Per wall plane: a
 // window type and wall joints (tiles or panels). The ground floor of urban buildings
 // is a shop front: tall glass in frames under a fascia (sign band) in a colour of the
-// wall plane. Horizontal faces keep the plain wall colour. Generated towns' facades (`grid`)
+// wall plane, with a room behind the glass (interior mapping: back wall, side walls, floor and
+// ceiling where the view ray meets them). Horizontal faces keep the plain wall colour. Generated towns' facades (`grid`)
 // lay their bays out per wall in UV.x (whole bays centred on it, meshkit.facade_u) with a
 // window type per building (`windows`), where the GUI sets trims and sills (street_view.gd).
 shader_type spatial;
@@ -31,6 +32,8 @@ uniform vec3 tex_mean = vec3(0.5);         // its mean colour (linear)
 uniform sampler2D tex_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;   // OpenGL (+Y up)
 uniform float use_normal = 0.0;            // 1: the photo's normal map lights its relief
 uniform float normal_strength = 1.0;
+
+const float ROOM_DEPTH = 4.5;   // [m] a shop's room behind its glass
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -124,9 +127,29 @@ void fragment() {
 	vec3 blind_col = mix(vec3(0.75, 0.72, 0.64), vec3(0.55, 0.60, 0.62), hash(cell * 3.1));
 	glass = mix(glass, blind_col * (0.8 + 0.2 * sin(f.y * 160.0)), cover * 0.85);
 	vec3 shop_room = vec3(0.0);             // (its inside, lit at night)
-	if (shop) {                             // the shop inside: its back wall 3 m behind the glass (parallax),
-		vec2 iq = vec2(ub, h) - vec2(dot(V, t), V.y) / vn * (depth + 3.0);   // shelves of goods, a lit ceiling
+	vec3 room_floor = vec3(0.0);
+	float face = 0.0;                       // the room's surface the view meets: 0 back, 1 side, 2 floor, 3 ceiling
+	vec3 rh = vec3(0.0);                    // where (along the wall, height, depth behind the glass)
+	float shade_in = 1.0;
+	if (shop) {                             // the shop inside: a room per bay (interior mapping): the view ray
+		// from the glass meets its back wall (ROOM_DEPTH behind), a side wall, the floor or the ceiling
+		vec3 dir = vec3(-dot(V, t), -V.y, vn);
+		vec3 p0 = vec3(gq, 0.0);
+		vec2 lo = vec2(cell.x * bay + 0.02, 0.10);
+		vec2 hi = vec2((cell.x + 1.0) * bay - 0.02, top * storey + 0.35);
+		float tx = dir.x > 0.0 ? (hi.x - p0.x) / dir.x : (lo.x - p0.x) / min(dir.x, -1e-4);
+		float ty = dir.y > 0.0 ? (hi.y - p0.y) / dir.y : (lo.y - p0.y) / min(dir.y, -1e-4);
+		float tz = ROOM_DEPTH / dir.z;
+		float th = min(tz, min(max(tx, 0.0), max(ty, 0.0)));
+		rh = p0 + dir * th;
+		face = th == tz ? 0.0 : (th == max(tx, 0.0) ? 1.0 : (dir.y > 0.0 ? 3.0 : 2.0));
+		// less light deeper in and into the corners (the light is at the front, under the ceiling)
+		vec2 e = min(rh.xy - lo, hi - rh.xy);
+		float corner = smoothstep(0.0, 0.5, min(min(e.x, e.y), ROOM_DEPTH - rh.z));
+		shade_in = (1.0 - 0.35 * rh.z / ROOM_DEPTH) * (0.7 + 0.3 * corner);
+		vec2 iq = rh.xy;                                                   // the back wall's own coordinates
 		vec3 room = mix(vec3(0.10, 0.11, 0.12), vec3(0.35, 0.33, 0.28), hash(cell * 1.9 + plane));
+		room_floor = room;
 		float row = fract(iq.y / 0.42);
 		vec2 item = floor(vec2(iq.x / 0.22, iq.y / 0.42));
 		vec3 goods = vec3(hash(item + 1.3), hash(item + 7.1), hash(item + 3.7));
@@ -162,7 +185,40 @@ void fragment() {
 			room = mix(room, vec3(0.85), shelves * (1.0 - step(0.08, row)));
 			room *= 1.25;
 		}
-		room += vec3(0.9, 0.88, 0.8) * band(iq.y, 2.75, 2.9, 0.02);           // a light strip under the ceiling
+		// the other faces: side walls (the goods go on along them), floor tiles, a ceiling with lights
+		vec3 base = kind < 0.5 ? room_floor : (kind < 1.5 ? vec3(0.36, 0.25, 0.15) : (kind < 2.5 ? vec3(0.62, 0.61, 0.58) : vec3(0.8, 0.82, 0.82)));
+		if (face > 0.5 && face < 1.5) {                                      // a side wall: along it, shelves
+			vec2 sq = vec2(rh.z, rh.y);
+			float srow = fract(sq.y / 0.42);
+			vec2 sitem = floor(vec2(sq.x / 0.22, sq.y / 0.42));
+			vec3 sgoods = vec3(hash(sitem + 2.3), hash(sitem + 5.1), hash(sitem + 8.7));
+			float on = (kind < 0.5 || kind > 2.5) ? step(0.3, sq.y) * step(sq.y, 2.0) * step(0.6, sq.x) : 0.0;
+			room = mix(base * 0.9, mix(vec3(0.45), sgoods, 0.35) * step(0.12, srow), on * 0.85);
+			if (kind > 1.5 && kind < 2.5) {                                  // clothes on a rail along the wall
+				float xs = sq.x / 0.13;
+				vec3 cloth = vec3(hash(vec2(floor(xs), 13.0)), hash(vec2(floor(xs), 15.0)), hash(vec2(floor(xs), 19.0)));
+				cloth = mix(vec3(0.25), cloth, 0.6) * (0.75 + 0.25 * sin(fract(xs) * 3.14));
+				float hang = step(0.8, sq.y) * step(sq.y, 1.7 - 0.3 * hash(vec2(floor(xs), 2.0))) * step(0.5, sq.x);
+				room = mix(room, cloth, hang * 0.9);
+				room = mix(room, vec3(0.3), band(sq.y, 1.7, 1.74, 0.005) * step(0.5, sq.x));
+			} else if (kind > 0.5 && kind < 1.5) {                           // a café: wainscot, pictures
+				room = mix(vec3(0.55, 0.47, 0.38), vec3(0.28, 0.18, 0.10), step(sq.y, 0.95));
+				float pic = band(fract(sq.x / 1.5), 0.3, 0.7, 0.01) * band(sq.y, 1.4, 1.9, 0.01);
+				room = mix(room, vec3(hash(vec2(floor(sq.x / 1.5), 31.0)), 0.4, 0.35) * 0.6, pic);
+			}
+		} else if (face > 1.5 && face < 2.5) {                               // the floor
+			vec2 fq = vec2(rh.x, rh.z) / (kind > 0.5 && kind < 1.5 ? vec2(0.15, 1.2) : vec2(0.6, 0.6));
+			float fj = 1.0 - band(fract(fq.x), 0.03, 0.97, 0.01) * band(fract(fq.y), 0.03, 0.97, 0.01);
+			vec3 fl = kind > 0.5 && kind < 1.5 ? vec3(0.32, 0.21, 0.12) * (0.85 + 0.3 * hash(floor(fq))) : vec3(0.62, 0.62, 0.6);
+			room = fl * (1.0 - 0.25 * fj) * (0.9 + 0.1 * hash(floor(fq) + 4.0));
+		} else if (face > 2.5) {                                             // the ceiling: light panels
+			vec2 cq = vec2(rh.x / 1.2, rh.z / 1.8);
+			float panel = band(fract(cq.x), 0.3, 0.7, 0.02) * band(fract(cq.y), 0.2, 0.8, 0.02);
+			room = mix(vec3(0.75, 0.75, 0.72), vec3(1.6, 1.55, 1.4), panel);
+		} else {
+			room += vec3(0.9, 0.88, 0.8) * band(iq.y, 2.75, 2.9, 0.02);       // a light strip under the ceiling
+		}
+		room *= shade_in;
 		// posters and notices stuck on the glass (by shop and pane): a sheet low on some panes
 		float pane_id = hash(vec2(cell.x * 3.7 + plane, 9.1));
 		if (pane_id < 0.45) {
@@ -272,7 +328,7 @@ void fragment() {
 	float level = 0.12 + 0.22 * hash(wid + 17.9);
 	level *= mix(1.0, 0.45, step(0.75, hash(wid + 23.1)));             // a curtain
 	level *= 0.75 + 0.5 * fract(h / storey);                           // the ceiling light
-	if (shop) { tint = shop_room * 1.6 + vec3(0.04); level = 0.55; }    // its inside, lit (not a white pane)
+	if (shop) { tint = shop_room * 1.0 + vec3(0.03); level = 0.55; }    // its inside, lit (not a white pane)
 	EMISSION = glass_mask * open * on * tint * level * lit + fascia * sign_col * 0.25 * lit;
 	float g = glass_mask * open * (1.0 - cover);
 	ROUGHNESS = mix(mix(wall_rough, 0.5, frame + bars), 0.06, g);
