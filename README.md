@@ -217,7 +217,7 @@ src/doraware/
   recording/       MCAP recorder node, replay, dataset export and policy training
   app/             the app (`doraware`): menu catalog, menu <-> run loop
   cli.py           the `doraware` command
-dataflows/         Dora dataflows: closed_loop.yml (path planner), trajectory_planner.yml, manual(_scripted).yml
+dataflows/         Dora dataflows: closed_loop.yml (path planner), trajectory_planner.yml, manual(_scripted).yml, zenoh.json5 (transport settings)
 configs/           parameters, one section per package; setups as overlays (road.yaml, town.yaml, town_e2e.yaml, drive.yaml)
 data/maps/         example map files (Lanelet2, OpenDRIVE)
 data/worlds/       world definitions (references to city model data; the data itself is never committed)

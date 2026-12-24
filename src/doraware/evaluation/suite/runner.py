@@ -27,6 +27,7 @@ from doraware.evaluation.scenarios.registry import make_scenario_source
 
 DEFAULT_DATAFLOW = REPO_ROOT / "dataflows" / "closed_loop.yml"
 RECORDER_ID = "recorder"
+ZENOH_OVERLAY = REPO_ROOT / "dataflows" / "zenoh.json5"
 
 
 def recorder_node(nodes: List[Dict]) -> Dict:
@@ -170,10 +171,12 @@ def run_scenario(scenario_id: str, out_dir: Path, overrides: List[str] = (), gui
         record = bool(cfg["recording"]["enabled"])
     (out_dir / "config.yaml").write_text(yaml.safe_dump(cfg, sort_keys=False))
     (out_dir / "dataflow.yml").write_text(render_dataflow(record, dataflow))
-    for stale in ("result.json", "scenario.json"):
+    for stale in ("result.json", "scenario.json", "recording_gaps.json"):
         (out_dir / stale).unlink(missing_ok=True)
     env = dict(os.environ)
     env.pop("PYTHONPATH", None)   # keep host (e.g. ROS) packages out of the nodes
+    if ZENOH_OVERLAY.exists():
+        env.setdefault("DORA_ZENOH_CONFIG_OVERLAY", str(ZENOH_OVERLAY))   # block, never drop, under load
     env.update(DORAWARE_CONFIG=str(out_dir / "config.yaml"), DORAWARE_SCENARIO=scenario_id,
                DORAWARE_RUN_DIR=str(out_dir), DORAWARE_SEED=str(seed), DORAWARE_GUI="1" if gui else "0",
                PATH=f"{Path(sys.executable).parent}:{env.get('PATH', '')}")
@@ -193,6 +196,9 @@ def run_scenario(scenario_id: str, out_dir: Path, overrides: List[str] = (), gui
         result = {"scenario_id": scenario_id, "passed": False, "outcome": "no_result",
                   "reasons": [f"no result.json (dora exit {code}); see {out_dir / 'dora.log'}"]}
     result.update(infra_retries=retries)
+    gaps_path = out_dir / "recording_gaps.json"   # messages sent but never recorded (recording/node.py)
+    if gaps_path.exists():
+        result.update(recording_gaps=json.loads(gaps_path.read_text()))
     result.update(run_dir=str(out_dir), dora_exit=code, run_wall_time=wall, seed=seed, overrides=list(overrides))
     if code not in (0, "0") and result.get("passed"):
         result["passed"] = False

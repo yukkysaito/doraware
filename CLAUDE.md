@@ -83,6 +83,9 @@ or when reference numbers may move. After that, update `docs/evaluation.md`.
 * Idle dataflows stop after ~120 s, so the dataflow has a `dora/timer/secs/5` heartbeat.
 * Restarted nodes do not get inputs redelivered, so the planner announces the restart and the request is re-sent.
 * There is an occasional startup hang, handled by the runner watchdog with reported retries.
+* Zenoh drops puts under congestion by default (large sensor payloads went missing under load), so the runner
+  points `DORA_ZENOH_CONFIG_OVERLAY` at `dataflows/zenoh.json5` (publishers block), and the recorder reports any
+  sequence gaps in `recording_gaps.json` / `result.json`.
 
 ## Release
 

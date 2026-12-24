@@ -1,0 +1,9 @@
+// Zenoh settings for every dataflow run (doraware sets DORA_ZENOH_CONFIG_OVERLAY to this file unless it
+// is already set). Zenoh drops a put by default when its transmit queue stays full for about a
+// millisecond; under load that silently lost large payloads (camera, depth, segmentation, LiDAR).
+// Blocking makes the publisher wait instead: no message is lost (the sim runs in lockstep anyway).
+{
+  qos: {
+    publication: [{ key_exprs: ["**"], config: { congestion_control: "block" } }],
+  },
+}

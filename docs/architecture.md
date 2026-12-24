@@ -147,7 +147,8 @@ Conventions:
 * `dataflows/closed_loop.yml` is the base dataflow; variants build on it
   (`extends` / `remove` / `rewire` / `connect`, composed and wiring-checked by the
   runner; inputs of removed nodes that are not rewired are dropped):
-  `trajectory_planner.yml`, `manual.yml` and `manual_scripted.yml`.
+  `trajectory_planner.yml`, `manual.yml` and `manual_scripted.yml`. `zenoh.json5` is the transport's
+  settings for every run (publishers block instead of dropping, §10).
 * A component that hosts several algorithms has a `registry.py` and a
   `plugins/<name>/` directory. The plugin is chosen by a config key, its own
   parameters live under its name in the component's config section, and external
@@ -540,7 +541,11 @@ The runner appends the recorder node to the dataflow and subscribes it to every 
 components are recorded without configuration. It writes MCAP: topic = output name (`<node>_<output>` when
 several nodes share the name, e.g. `controller_diagnostics`), schema name = message class,
 encoding JSON with a JSON-Schema derived from the same dataclass as the Arrow schema, log time = header stamp
-(sim clock). Replay (`doraware.recording.replay`) distinguishes **state playback** (recorded VehicleState →
+(sim clock). Lost messages are reported, never hidden: per topic the header sequence ids that never arrived
+are logged and written to `recording_gaps.json`, which the runner adds to `result.json` (`recording_gaps`).
+The runner sets `DORA_ZENOH_CONFIG_OVERLAY` to `dataflows/zenoh.json5` (unless it is set): zenoh's default
+congestion control drops a put whose transmit queue stays full for about a millisecond, which under load lost
+large sensor payloads; publishers block instead. Replay (`doraware.recording.replay`) distinguishes **state playback** (recorded VehicleState →
 offline metrics/plots, no physics) from **command re-simulation** (recorded ControlCommand → a fresh
 simulator backend with the recorded scene, actuator config and seed, together with the recorded VehicleSignalCommand;
 vehicle states and signal states are verified bit-identical to the recording).
